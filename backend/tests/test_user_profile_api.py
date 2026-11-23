@@ -1,0 +1,215 @@
+﻿from datetime import datetime, timezone
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.core import security
+
+
+client = TestClient(app)
+
+TEST_USER = {
+    "uid": "test-user-123",
+    "email": "test@example.com",
+    "email_verified": True,
+}
+
+TEST_TIMESTAMP = datetime.now(timezone.utc)
+
+ACTIVE_PROFILE = {
+    "uid": "test-user-123",
+    "email": "test@example.com",
+    "displayName": "Test Student",
+    "photoURL": None,
+    "role": "STUDENT",
+    "status": "ACTIVE",
+    "emailVerified": True,
+    "department": "CSE",
+    "year": 3,
+    "createdAt": TEST_TIMESTAMP,
+    "updatedAt": TEST_TIMESTAMP,
+}
+
+SUSPENDED_PROFILE = {
+    **ACTIVE_PROFILE,
+    "status": "SUSPENDED",
+}
+
+
+@pytest.fixture
+def authenticated_client():
+    with patch.object(
+        security,
+        "get_firebase_app",
+        return_value=object(),
+    ), patch.object(
+        security.auth,
+        "verify_id_token",
+        return_value=TEST_USER,
+    ):
+        yield client
+
+
+def test_sync_creates_and_returns_student_profile(authenticated_client):
+    with patch(
+        "app.api.v1.auth.sync_user_profile",
+        return_value=ACTIVE_PROFILE,
+    ) as mock_sync:
+        response = authenticated_client.post(
+            "/api/v1/auth/profile/sync",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["uid"] == TEST_USER["uid"]
+    assert response.json()["role"] == "STUDENT"
+    assert response.json()["status"] == "ACTIVE"
+    mock_sync.assert_called_once()
+
+
+def test_sync_blocks_suspended_profile(authenticated_client):
+    with patch(
+        "app.api.v1.auth.sync_user_profile",
+        return_value=SUSPENDED_PROFILE,
+    ):
+        response = authenticated_client.post(
+            "/api/v1/auth/profile/sync",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "ACCOUNT_SUSPENDED"
+
+
+def test_get_profile_returns_existing_profile(authenticated_client):
+    with patch(
+        "app.core.security.get_user_profile",
+        return_value=ACTIVE_PROFILE,
+    ) as mock_get:
+        response = authenticated_client.get(
+            "/api/v1/auth/profile",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["uid"] == TEST_USER["uid"]
+    assert response.json()["display_name"] == "Test Student"
+    assert response.json()["role"] == "STUDENT"
+    mock_get.assert_called_once_with(TEST_USER["uid"])
+
+
+def test_get_profile_returns_404_when_missing(authenticated_client):
+    with patch(
+        "app.core.security.get_user_profile",
+        return_value=None,
+    ):
+        response = authenticated_client.get(
+            "/api/v1/auth/profile",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "PROFILE_NOT_FOUND"
+
+
+def test_get_profile_blocks_suspended_account(authenticated_client):
+    with patch(
+        "app.core.security.get_user_profile",
+        return_value=SUSPENDED_PROFILE,
+    ):
+        response = authenticated_client.get(
+            "/api/v1/auth/profile",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "ACCOUNT_SUSPENDED"
+
+
+def test_update_profile_successfully(authenticated_client):
+    updated_profile = {
+        **ACTIVE_PROFILE,
+        "displayName": "Updated Student",
+        "department": "IT",
+        "year": 4,
+    }
+
+    with patch(
+        "app.core.security.get_user_profile",
+        return_value=ACTIVE_PROFILE,
+    ), patch(
+        "app.api.v1.auth.update_user_profile",
+        return_value=updated_profile,
+    ) as mock_update:
+        response = authenticated_client.put(
+            "/api/v1/auth/profile",
+            headers={"Authorization": "Bearer valid-test-token"},
+            json={
+                "display_name": "Updated Student",
+                "department": "IT",
+                "year": 4,
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["display_name"] == "Updated Student"
+    assert response.json()["department"] == "IT"
+    assert response.json()["year"] == 4
+
+    mock_update.assert_called_once_with(
+        TEST_USER["uid"],
+        {
+            "displayName": "Updated Student",
+            "department": "IT",
+            "year": 4,
+        },
+    )
+
+
+def test_update_profile_rejects_role_assignment(authenticated_client):
+    with patch(
+        "app.core.security.get_user_profile",
+        return_value=ACTIVE_PROFILE,
+    ):
+        response = authenticated_client.put(
+            "/api/v1/auth/profile",
+            headers={"Authorization": "Bearer valid-test-token"},
+            json={"role": "ADMIN"},
+        )
+
+    assert response.status_code == 422
+
+
+def test_update_profile_rejects_empty_payload(authenticated_client):
+    with patch(
+        "app.core.security.get_user_profile",
+        return_value=ACTIVE_PROFILE,
+    ):
+        response = authenticated_client.put(
+            "/api/v1/auth/profile",
+            headers={"Authorization": "Bearer valid-test-token"},
+            json={},
+        )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "EMPTY_PROFILE_UPDATE"
+
+
+def test_update_profile_blocks_suspended_account(authenticated_client):
+    with patch(
+        "app.core.security.get_user_profile",
+        return_value=SUSPENDED_PROFILE,
+    ), patch(
+        "app.api.v1.auth.update_user_profile",
+    ) as mock_update:
+        response = authenticated_client.put(
+            "/api/v1/auth/profile",
+            headers={"Authorization": "Bearer valid-test-token"},
+            json={"display_name": "Updated Student"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "ACCOUNT_SUSPENDED"
+    mock_update.assert_not_called()
