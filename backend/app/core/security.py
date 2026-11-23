@@ -6,7 +6,7 @@ from firebase_admin import auth
 from firebase_admin.exceptions import FirebaseError
 
 from app.core.firebase import get_firebase_app
-from app.modules.auth.enums import UserStatus
+from app.modules.auth.enums import UserRole, UserStatus
 from app.modules.auth.service import get_user_profile
 
 
@@ -160,3 +160,37 @@ def get_active_campus_user(
         "firebase_user": current_user,
         "profile": profile,
     }
+
+
+def require_roles(*allowed_roles: UserRole):
+    """
+    Create a dependency that restricts access to specific CampusLoop roles.
+
+    Example:
+        Depends(require_roles(UserRole.ADMIN))
+        Depends(require_roles(UserRole.ADMIN, UserRole.STAFF))
+    """
+
+    if not allowed_roles:
+        raise ValueError("At least one allowed role must be provided.")
+
+    allowed_role_values = {role.value for role in allowed_roles}
+
+    def role_checker(
+        campus_user: dict[str, Any] = Depends(get_active_campus_user),
+    ) -> dict[str, Any]:
+        profile = campus_user["profile"]
+        current_role = profile.get("role")
+
+        if current_role not in allowed_role_values:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "INSUFFICIENT_PERMISSIONS",
+                    "message": "You do not have permission to access this resource.",
+                },
+            )
+
+        return campus_user
+
+    return role_checker
