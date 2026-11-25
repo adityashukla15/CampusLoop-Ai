@@ -1,0 +1,295 @@
+﻿from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.core import security
+
+
+TEST_USER = {
+    "uid": "campus-test-user",
+    "email": "campus@example.com",
+    "email_verified": True,
+}
+
+CAMPUS_PAYLOAD = {
+    "name": "Techno India University",
+    "code": "TIU-001",
+    "description": "A university campus.",
+    "address": {
+        "address_line1": "EM 4, Sector V",
+        "city": "Kolkata",
+        "state": "West Bengal",
+        "postal_code": "700091",
+        "country": "India",
+    },
+    "contact_email": "contact@tiu.example",
+    "contact_phone": "+919876543210",
+}
+
+CAMPUS_RESPONSE = {
+    "id": "campus-123",
+    **CAMPUS_PAYLOAD,
+    "is_active": True,
+    "created_at": "2026-11-25T10:00:00Z",
+    "updated_at": "2026-11-25T10:00:00Z",
+}
+
+
+@pytest.fixture
+def authenticated_client():
+    with patch.object(
+        security,
+        "get_firebase_app",
+        return_value=object(),
+    ), patch.object(
+        security.auth,
+        "verify_id_token",
+        return_value=TEST_USER,
+    ):
+        yield TestClient(app)
+
+
+def make_profile(role, status="ACTIVE"):
+    return {
+        "uid": TEST_USER["uid"],
+        "role": role,
+        "status": status,
+    }
+
+
+def authenticate_role(role, status="ACTIVE"):
+    return patch(
+        "app.core.security.get_user_profile",
+        return_value=make_profile(role, status),
+    )
+
+
+@pytest.mark.parametrize(
+    "role",
+    ["STUDENT", "FACULTY", "STAFF"],
+)
+def test_active_users_can_list_campuses(authenticated_client, role):
+    with authenticate_role(role), patch(
+        "app.api.v1.campuses.list_campuses",
+        return_value=[CAMPUS_RESPONSE],
+    ) as mock_list:
+        response = authenticated_client.get(
+            "/api/v1/campuses",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()[0]["id"] == "campus-123"
+    mock_list.assert_called_once_with(active_only=True, limit=50)
+
+
+def test_non_admin_cannot_list_inactive_campuses(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.campuses.list_campuses",
+        return_value=[CAMPUS_RESPONSE],
+    ) as mock_list:
+        response = authenticated_client.get(
+            "/api/v1/campuses?active_only=false",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    mock_list.assert_called_once_with(active_only=True, limit=50)
+
+
+def test_admin_can_list_inactive_campuses(authenticated_client):
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.campuses.list_campuses",
+        return_value=[CAMPUS_RESPONSE],
+    ) as mock_list:
+        response = authenticated_client.get(
+            "/api/v1/campuses?active_only=false",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    mock_list.assert_called_once_with(active_only=False, limit=50)
+
+
+def test_admin_can_create_campus(authenticated_client):
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.campuses.create_campus",
+        return_value=CAMPUS_RESPONSE,
+    ) as mock_create:
+        response = authenticated_client.post(
+            "/api/v1/campuses",
+            json=CAMPUS_PAYLOAD,
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 201
+    assert response.json()["id"] == "campus-123"
+    mock_create.assert_called_once()
+
+
+def test_student_cannot_create_campus(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.campuses.create_campus",
+    ) as mock_create:
+        response = authenticated_client.post(
+            "/api/v1/campuses",
+            json=CAMPUS_PAYLOAD,
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "INSUFFICIENT_PERMISSIONS"
+    mock_create.assert_not_called()
+
+
+def test_duplicate_campus_code_returns_409(authenticated_client):
+    from app.modules.campuses.service import CampusCodeAlreadyExistsError
+
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.campuses.create_campus",
+        side_effect=CampusCodeAlreadyExistsError,
+    ):
+        response = authenticated_client.post(
+            "/api/v1/campuses",
+            json=CAMPUS_PAYLOAD,
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "CAMPUS_CODE_ALREADY_EXISTS"
+
+
+def test_active_user_can_get_campus(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.campuses.get_campus",
+        return_value=CAMPUS_RESPONSE,
+    ):
+        response = authenticated_client.get(
+            "/api/v1/campuses/campus-123",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["name"] == CAMPUS_PAYLOAD["name"]
+
+
+def test_missing_campus_returns_404(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.campuses.get_campus",
+        return_value=None,
+    ):
+        response = authenticated_client.get(
+            "/api/v1/campuses/missing-campus",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "CAMPUS_NOT_FOUND"
+
+
+def test_student_cannot_get_inactive_campus(authenticated_client):
+    inactive_campus = {
+        **CAMPUS_RESPONSE,
+        "is_active": False,
+    }
+
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.campuses.get_campus",
+        return_value=inactive_campus,
+    ):
+        response = authenticated_client.get(
+            "/api/v1/campuses/campus-123",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 404
+
+
+def test_admin_can_get_inactive_campus(authenticated_client):
+    inactive_campus = {
+        **CAMPUS_RESPONSE,
+        "is_active": False,
+    }
+
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.campuses.get_campus",
+        return_value=inactive_campus,
+    ):
+        response = authenticated_client.get(
+            "/api/v1/campuses/campus-123",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+
+
+def test_admin_can_update_campus(authenticated_client):
+    updated_campus = {
+        **CAMPUS_RESPONSE,
+        "name": "Updated University",
+    }
+
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.campuses.update_campus",
+        return_value=updated_campus,
+    ) as mock_update:
+        response = authenticated_client.patch(
+            "/api/v1/campuses/campus-123",
+            json={"name": "Updated University"},
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "Updated University"
+    mock_update.assert_called_once_with(
+        "campus-123",
+        {"name": "Updated University"},
+    )
+
+
+def test_student_cannot_update_campus(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.campuses.update_campus",
+    ) as mock_update:
+        response = authenticated_client.patch(
+            "/api/v1/campuses/campus-123",
+            json={"name": "Updated University"},
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 403
+    mock_update.assert_not_called()
+
+
+def test_suspended_admin_cannot_create_campus(authenticated_client):
+    with authenticate_role("ADMIN", "SUSPENDED"), patch(
+        "app.api.v1.campuses.create_campus",
+    ) as mock_create:
+        response = authenticated_client.post(
+            "/api/v1/campuses",
+            json=CAMPUS_PAYLOAD,
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "ACCOUNT_SUSPENDED"
+    mock_create.assert_not_called()
+
+
+def test_unauthenticated_user_cannot_list_campuses(authenticated_client):
+    response = authenticated_client.get("/api/v1/campuses")
+
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "MISSING_TOKEN"
+
+
+def test_invalid_campus_limit_returns_422(authenticated_client):
+    with authenticate_role("STUDENT"):
+        response = authenticated_client.get(
+            "/api/v1/campuses?limit=500",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 422

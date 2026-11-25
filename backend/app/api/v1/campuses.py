@@ -1,0 +1,133 @@
+﻿from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from app.core.security import get_active_campus_user, require_roles
+from app.modules.auth.enums import UserRole
+from app.modules.campuses.schemas import (
+    CampusCreate,
+    CampusResponse,
+    CampusUpdate,
+)
+from app.modules.campuses.service import (
+    CampusCodeAlreadyExistsError,
+    CampusNotFoundError,
+    create_campus,
+    get_campus,
+    list_campuses,
+    update_campus,
+)
+
+
+router = APIRouter(
+    prefix="/campuses",
+    tags=["Campus Management"],
+)
+
+
+@router.post(
+    "",
+    response_model=CampusResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_new_campus(
+    campus_data: CampusCreate,
+    campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
+):
+    try:
+        return create_campus(
+            campus_data.model_dump()
+        )
+    except CampusCodeAlreadyExistsError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "CAMPUS_CODE_ALREADY_EXISTS",
+                "message": "A campus with this code already exists.",
+            },
+        )
+
+
+@router.get(
+    "",
+    response_model=list[CampusResponse],
+)
+def get_all_campuses(
+    active_only: bool = Query(default=True),
+    limit: int = Query(default=50, ge=1, le=100),
+    campus_user: dict = Depends(get_active_campus_user),
+):
+    is_admin = (
+        campus_user["profile"].get("role") == UserRole.ADMIN.value
+    )
+
+    return list_campuses(
+        active_only=True if not is_admin else active_only,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/{campus_id}",
+    response_model=CampusResponse,
+)
+def get_campus_by_id(
+    campus_id: str,
+    campus_user: dict = Depends(get_active_campus_user),
+):
+    campus = get_campus(campus_id)
+
+    if campus is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "CAMPUS_NOT_FOUND",
+                "message": "Campus does not exist.",
+            },
+        )
+
+    is_admin = (
+        campus_user["profile"].get("role") == UserRole.ADMIN.value
+    )
+
+    if not campus["is_active"] and not is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "CAMPUS_NOT_FOUND",
+                "message": "Campus does not exist.",
+            },
+        )
+
+    return campus
+
+
+@router.patch(
+    "/{campus_id}",
+    response_model=CampusResponse,
+)
+def update_existing_campus(
+    campus_id: str,
+    campus_data: CampusUpdate,
+    campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
+):
+    updates = campus_data.model_dump(exclude_unset=True)
+
+    try:
+        return update_campus(campus_id, updates)
+
+    except CampusNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "CAMPUS_NOT_FOUND",
+                "message": "Campus does not exist.",
+            },
+        )
+
+    except CampusCodeAlreadyExistsError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "CAMPUS_CODE_ALREADY_EXISTS",
+                "message": "A campus with this code already exists.",
+            },
+        )
