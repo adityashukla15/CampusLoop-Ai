@@ -1,0 +1,343 @@
+from datetime import datetime, timezone
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from app.modules.queues.entry_service import (
+    QueueEntryCampusMismatchError,
+    QueueEntryNotFoundError,
+    QueueEntryOwnershipError,
+    QueueEntryStateError,
+    cancel_queue_entry,
+    complete_queue_entry,
+    list_my_active_entries,
+    start_serving,
+)
+
+
+NOW = datetime.now(timezone.utc)
+
+
+def make_snapshot(
+    exists=True,
+    data=None,
+    document_id="entry-123",
+):
+    snapshot = MagicMock()
+    snapshot.exists = exists
+    snapshot.id = document_id
+    snapshot.to_dict.return_value = data or {}
+    return snapshot
+
+
+@pytest.fixture
+def mock_lifecycle_firestore():
+    db = MagicMock()
+
+    collections = {
+        "queue_entries": MagicMock(),
+        "queues": MagicMock(),
+        "queue_counters": MagicMock(),
+        "queue_active_entries": MagicMock(),
+    }
+
+    references = {
+        name: MagicMock()
+        for name in collections
+    }
+
+    for name, collection in collections.items():
+        collection.document.return_value = references[name]
+
+    db.collection.side_effect = lambda name: collections[name]
+
+    entry_data = {
+        "queueId": "queue-123",
+        "campusId": "campus-123",
+        "studentUid": "student-123",
+        "tokenNumber": 7,
+        "status": "WAITING",
+        "estimatedWaitMinutes": 10,
+        "joinedAt": NOW,
+    }
+
+    references["queue_entries"].get.return_value = (
+        make_snapshot(data=entry_data)
+    )
+
+    references["queues"].get.return_value = make_snapshot(
+        data={
+            "campusId": "campus-123",
+            "isActive": True,
+        },
+        document_id="queue-123",
+    )
+
+    references["queue_counters"].get.return_value = (
+        make_snapshot(
+            data={
+                "lastTokenNumber": 7,
+                "activeCount": 1,
+            }
+        )
+    )
+
+    references["queue_active_entries"].get.return_value = (
+        make_snapshot(
+            data={
+                "queueId": "queue-123",
+                "studentUid": "student-123",
+                "entryId": "entry-123",
+                "status": "WAITING",
+            }
+        )
+    )
+
+    with (
+        patch(
+            "app.modules.queues.entry_service.get_firestore_client",
+            return_value=db,
+        ),
+        patch(
+            "app.modules.queues.entry_service.firestore.transactional",
+            new=lambda function: function,
+        ),
+        patch(
+            "app.modules.queues.entry_service.firestore.SERVER_TIMESTAMP",
+            NOW,
+        ),
+    ):
+        yield db, collections, references
+
+
+def test_start_serving_transitions_waiting_entry(
+    mock_lifecycle_firestore,
+):
+    db, _, _ = mock_lifecycle_firestore
+
+    result = start_serving(
+        "entry-123",
+        "campus-123",
+    )
+
+    assert result["status"] == "SERVING"
+
+    transaction = db.transaction.return_value
+
+    assert transaction.update.call_count == 2
+
+    for call in transaction.update.call_args_list:
+        assert call.args[1]["status"] == "SERVING"
+
+    # Starting service must not decrement activeCount.
+    assert transaction.update.call_count == 2
+
+
+def test_cancel_queue_entry_decrements_active_count(
+    mock_lifecycle_firestore,
+):
+    db, _, _ = mock_lifecycle_firestore
+
+    result = cancel_queue_entry(
+        "entry-123",
+        "student-123",
+    )
+
+    assert result["status"] == "CANCELLED"
+
+    transaction = db.transaction.return_value
+
+    assert transaction.update.call_count == 3
+
+    counter_write = transaction.update.call_args_list[2]
+
+    assert counter_write.args[1]["activeCount"] == 0
+
+
+def test_complete_queue_entry_decrements_active_count(
+    mock_lifecycle_firestore,
+):
+    db, _, references = mock_lifecycle_firestore
+
+    references["queue_entries"].get.return_value = (
+        make_snapshot(
+            data={
+                "queueId": "queue-123",
+                "campusId": "campus-123",
+                "studentUid": "student-123",
+                "tokenNumber": 7,
+                "status": "SERVING",
+                "estimatedWaitMinutes": 10,
+                "joinedAt": NOW,
+            }
+        )
+    )
+
+    references["queue_active_entries"].get.return_value = (
+        make_snapshot(
+            data={
+                "queueId": "queue-123",
+                "studentUid": "student-123",
+                "entryId": "entry-123",
+                "status": "SERVING",
+            }
+        )
+    )
+
+    result = complete_queue_entry(
+        "entry-123",
+        "campus-123",
+    )
+
+    assert result["status"] == "COMPLETED"
+
+    transaction = db.transaction.return_value
+
+    assert transaction.update.call_count == 3
+
+    counter_write = transaction.update.call_args_list[2]
+
+    assert counter_write.args[1]["activeCount"] == 0
+
+
+def test_cancel_rejects_another_students_entry(
+    mock_lifecycle_firestore,
+):
+    db, _, _ = mock_lifecycle_firestore
+
+    with pytest.raises(QueueEntryOwnershipError):
+        cancel_queue_entry(
+            "entry-123",
+            "another-student",
+        )
+
+    db.transaction.return_value.update.assert_not_called()
+
+
+def test_staff_cannot_manage_another_campus_entry(
+    mock_lifecycle_firestore,
+):
+    db, _, _ = mock_lifecycle_firestore
+
+    with pytest.raises(QueueEntryCampusMismatchError):
+        start_serving(
+            "entry-123",
+            "another-campus",
+        )
+
+    db.transaction.return_value.update.assert_not_called()
+
+
+def test_cannot_cancel_entry_that_is_already_serving(
+    mock_lifecycle_firestore,
+):
+    db, _, references = mock_lifecycle_firestore
+
+    references["queue_entries"].get.return_value = (
+        make_snapshot(
+            data={
+                "queueId": "queue-123",
+                "campusId": "campus-123",
+                "studentUid": "student-123",
+                "tokenNumber": 7,
+                "status": "SERVING",
+                "estimatedWaitMinutes": 10,
+                "joinedAt": NOW,
+            }
+        )
+    )
+
+    with pytest.raises(QueueEntryStateError):
+        cancel_queue_entry(
+            "entry-123",
+            "student-123",
+        )
+
+    db.transaction.return_value.update.assert_not_called()
+
+
+def test_cannot_complete_waiting_entry(
+    mock_lifecycle_firestore,
+):
+    db, _, _ = mock_lifecycle_firestore
+
+    with pytest.raises(QueueEntryStateError):
+        complete_queue_entry(
+            "entry-123",
+            "campus-123",
+        )
+
+    db.transaction.return_value.update.assert_not_called()
+
+
+def test_rejects_missing_queue_entry(
+    mock_lifecycle_firestore,
+):
+    db, _, references = mock_lifecycle_firestore
+
+    references["queue_entries"].get.return_value = (
+        make_snapshot(exists=False)
+    )
+
+    with pytest.raises(QueueEntryNotFoundError):
+        cancel_queue_entry(
+            "entry-123",
+            "student-123",
+        )
+
+    db.transaction.return_value.update.assert_not_called()
+
+
+def test_rejects_inconsistent_active_entry_mapping(
+    mock_lifecycle_firestore,
+):
+    db, _, references = mock_lifecycle_firestore
+
+    references["queue_active_entries"].get.return_value = (
+        make_snapshot(
+            data={
+                "queueId": "queue-123",
+                "studentUid": "student-123",
+                "entryId": "different-entry",
+                "status": "WAITING",
+            }
+        )
+    )
+
+    with pytest.raises(QueueEntryStateError):
+        cancel_queue_entry(
+            "entry-123",
+            "student-123",
+        )
+
+    db.transaction.return_value.update.assert_not_called()
+
+
+def test_list_my_active_entries(mock_lifecycle_firestore):
+    _, collections, _ = mock_lifecycle_firestore
+
+    snapshot = make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "tokenNumber": 7,
+            "status": "WAITING",
+            "estimatedWaitMinutes": 10,
+            "joinedAt": NOW,
+        },
+        document_id="entry-123",
+    )
+
+    query = collections["queue_entries"].where.return_value
+    query.where.return_value.stream.return_value = [snapshot]
+
+    result = list_my_active_entries("student-123")
+
+    assert len(result) == 1
+    assert result[0]["id"] == "entry-123"
+    assert result[0]["status"] == "WAITING"
+
+    collections["queue_entries"].where.assert_called_once_with(
+        "studentUid",
+        "==",
+        "student-123",
+    )

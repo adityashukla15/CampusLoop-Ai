@@ -30,6 +30,7 @@ def sync_user_profile(firebase_user: dict[str, Any]) -> dict[str, Any]:
         "emailVerified": bool(firebase_user.get("email_verified", False)),
         "department": None,
         "year": None,
+        "campusId": None,
         "createdAt": firestore.SERVER_TIMESTAMP,
         "updatedAt": firestore.SERVER_TIMESTAMP,
     }

@@ -1,0 +1,573 @@
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.core import security
+
+
+TEST_USER = {
+    "uid": "queue-test-user",
+    "email": "queue@example.com",
+    "email_verified": True,
+}
+
+QUEUE_RESPONSE = {
+    "id": "queue-123",
+    "campus_id": "campus-123",
+    "name": "Library Queue",
+    "description": "Library service counter",
+    "estimated_service_minutes": 10,
+    "max_capacity": 50,
+    "is_active": True,
+    "is_paused": False,
+    "created_at": "2026-11-25T10:00:00Z",
+    "updated_at": "2026-11-25T10:00:00Z",
+}
+
+QUEUE_PAYLOAD = {
+    "name": "Library Queue",
+    "description": "Library service counter",
+    "estimated_service_minutes": 10,
+    "max_capacity": 50,
+}
+
+
+@pytest.fixture
+def authenticated_client():
+    with patch.object(
+        security,
+        "get_firebase_app",
+        return_value=object(),
+    ), patch.object(
+        security.auth,
+        "verify_id_token",
+        return_value=TEST_USER,
+    ):
+        yield TestClient(app)
+
+
+def make_profile(role, status="ACTIVE", campus_id="campus-123"):
+    return {
+        "uid": TEST_USER["uid"],
+        "role": role,
+        "status": status,
+        "campusId": campus_id,
+    }
+
+
+def authenticate_role(role, status="ACTIVE", campus_id="campus-123"):
+    return patch(
+        "app.core.security.get_user_profile",
+        return_value=make_profile(role, status, campus_id),
+    )
+
+
+def test_admin_can_create_queue(authenticated_client):
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.create_queue",
+        return_value=QUEUE_RESPONSE,
+    ) as mock_create:
+        response = authenticated_client.post(
+            "/api/v1/queues?campus_id=campus-123",
+            json=QUEUE_PAYLOAD,
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 201
+    assert response.json()["id"] == "queue-123"
+    mock_create.assert_called_once_with(
+        campus_id="campus-123",
+        queue_data=QUEUE_PAYLOAD,
+    )
+
+
+def test_admin_must_provide_campus_id(authenticated_client):
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.create_queue",
+    ) as mock_create:
+        response = authenticated_client.post(
+            "/api/v1/queues",
+            json=QUEUE_PAYLOAD,
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "CAMPUS_ID_REQUIRED"
+    mock_create.assert_not_called()
+
+
+def test_staff_can_create_queue_for_assigned_campus(authenticated_client):
+    with authenticate_role("STAFF"), patch(
+        "app.api.v1.queues.create_queue",
+        return_value=QUEUE_RESPONSE,
+    ) as mock_create:
+        response = authenticated_client.post(
+            "/api/v1/queues",
+            json=QUEUE_PAYLOAD,
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 201
+    mock_create.assert_called_once_with(
+        campus_id="campus-123",
+        queue_data=QUEUE_PAYLOAD,
+    )
+
+
+def test_student_cannot_create_queue(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.create_queue",
+    ) as mock_create:
+        response = authenticated_client.post(
+            "/api/v1/queues",
+            json=QUEUE_PAYLOAD,
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 403
+    mock_create.assert_not_called()
+
+
+def test_staff_without_campus_cannot_create_queue(authenticated_client):
+    with authenticate_role("STAFF", campus_id=None), patch(
+        "app.api.v1.queues.create_queue",
+    ) as mock_create:
+        response = authenticated_client.post(
+            "/api/v1/queues",
+            json=QUEUE_PAYLOAD,
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "CAMPUS_NOT_ASSIGNED"
+    mock_create.assert_not_called()
+
+
+def test_student_can_list_own_campus_queues(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.list_queues",
+        return_value=[QUEUE_RESPONSE],
+    ) as mock_list:
+        response = authenticated_client.get(
+            "/api/v1/queues",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    mock_list.assert_called_once_with(
+        campus_id="campus-123",
+        active_only=True,
+        limit=50,
+    )
+
+
+def test_admin_can_list_all_queues(authenticated_client):
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.list_queues",
+        return_value=[QUEUE_RESPONSE],
+    ) as mock_list:
+        response = authenticated_client.get(
+            "/api/v1/queues?active_only=false",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    mock_list.assert_called_once_with(
+        campus_id=None,
+        active_only=False,
+        limit=50,
+    )
+
+
+def test_student_cannot_request_inactive_queues(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.list_queues",
+        return_value=[QUEUE_RESPONSE],
+    ) as mock_list:
+        response = authenticated_client.get(
+            "/api/v1/queues?active_only=false",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    mock_list.assert_called_once_with(
+        campus_id="campus-123",
+        active_only=True,
+        limit=50,
+    )
+
+
+def test_user_can_get_queue_from_own_campus(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_queue",
+        return_value=QUEUE_RESPONSE,
+    ):
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["id"] == "queue-123"
+
+
+def test_user_cannot_get_queue_from_another_campus(authenticated_client):
+    other_campus_queue = {
+        **QUEUE_RESPONSE,
+        "campus_id": "another-campus",
+    }
+
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_queue",
+        return_value=other_campus_queue,
+    ):
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "QUEUE_NOT_FOUND"
+
+
+def test_staff_can_update_own_campus_queue(authenticated_client):
+    updated_queue = {
+        **QUEUE_RESPONSE,
+        "name": "Updated Library Queue",
+    }
+
+    with authenticate_role("STAFF"), patch(
+        "app.api.v1.queues.update_queue",
+        return_value=updated_queue,
+    ) as mock_update:
+        response = authenticated_client.patch(
+            "/api/v1/queues/queue-123",
+            json={"name": "Updated Library Queue"},
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    mock_update.assert_called_once_with(
+        queue_id="queue-123",
+        update_data={"name": "Updated Library Queue"},
+        campus_id="campus-123",
+    )
+
+
+def test_student_cannot_update_queue(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.update_queue",
+    ) as mock_update:
+        response = authenticated_client.patch(
+            "/api/v1/queues/queue-123",
+            json={"name": "Updated Library Queue"},
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 403
+    mock_update.assert_not_called()
+
+
+def test_admin_can_update_queue_globally(authenticated_client):
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.update_queue",
+        return_value=QUEUE_RESPONSE,
+    ) as mock_update:
+        response = authenticated_client.patch(
+            "/api/v1/queues/queue-123",
+            json={"is_active": False},
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    mock_update.assert_called_once_with(
+        queue_id="queue-123",
+        update_data={"is_active": False},
+        campus_id=None,
+    )
+
+
+def test_staff_can_pause_own_campus_queue(authenticated_client):
+    paused_queue = {
+        **QUEUE_RESPONSE,
+        "is_paused": True,
+    }
+
+    with authenticate_role("STAFF"), patch(
+        "app.api.v1.queues.set_queue_paused",
+        return_value=paused_queue,
+    ) as mock_pause:
+        response = authenticated_client.patch(
+            "/api/v1/queues/queue-123/pause?is_paused=true",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["is_paused"] is True
+    mock_pause.assert_called_once_with(
+        queue_id="queue-123",
+        is_paused=True,
+        campus_id="campus-123",
+    )
+
+
+def test_student_cannot_pause_queue(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.set_queue_paused",
+    ) as mock_pause:
+        response = authenticated_client.patch(
+            "/api/v1/queues/queue-123/pause?is_paused=true",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 403
+    mock_pause.assert_not_called()
+
+
+def test_suspended_staff_cannot_access_queues(authenticated_client):
+    with authenticate_role("STAFF", status="SUSPENDED"), patch(
+        "app.api.v1.queues.list_queues",
+    ) as mock_list:
+        response = authenticated_client.get(
+            "/api/v1/queues",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "ACCOUNT_SUSPENDED"
+    mock_list.assert_not_called()
+
+
+def test_unauthenticated_user_cannot_list_queues(authenticated_client):
+    response = authenticated_client.get("/api/v1/queues")
+
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "MISSING_TOKEN"
+
+
+def test_missing_queue_returns_404(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_queue",
+        return_value=None,
+    ):
+        response = authenticated_client.get(
+            "/api/v1/queues/missing-queue",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "QUEUE_NOT_FOUND"
+
+# Queue entry lifecycle API tests
+
+ENTRY_RESPONSE = {
+    "id": "entry-123",
+    "queue_id": "queue-123",
+    "token_number": 7,
+    "status": "WAITING",
+    "estimated_wait_minutes": 20,
+    "joined_at": "2026-11-27T10:00:00Z",
+}
+
+AUTH_HEADERS = {"Authorization": "Bearer valid-test-token"}
+
+
+def test_student_can_list_own_active_entries(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.list_my_active_entries",
+        return_value=[ENTRY_RESPONSE],
+    ) as mock_list:
+        response = authenticated_client.get(
+            "/api/v1/queues/my-entries",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    mock_list.assert_called_once_with(student_uid=TEST_USER["uid"])
+
+
+def test_staff_cannot_list_student_entries(authenticated_client):
+    with authenticate_role("STAFF"), patch(
+        "app.api.v1.queues.list_my_active_entries",
+    ) as mock_list:
+        response = authenticated_client.get(
+            "/api/v1/queues/my-entries",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 403
+    mock_list.assert_not_called()
+
+
+def test_student_can_cancel_own_entry(authenticated_client):
+    cancelled_entry = {**ENTRY_RESPONSE, "status": "CANCELLED"}
+
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.cancel_queue_entry",
+        return_value=cancelled_entry,
+    ) as mock_cancel:
+        response = authenticated_client.patch(
+            "/api/v1/queues/entries/entry-123/cancel",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "CANCELLED"
+    mock_cancel.assert_called_once_with(
+        entry_id="entry-123",
+        student_uid=TEST_USER["uid"],
+    )
+
+
+def test_staff_cannot_cancel_student_entry(authenticated_client):
+    with authenticate_role("STAFF"), patch(
+        "app.api.v1.queues.cancel_queue_entry",
+    ) as mock_cancel:
+        response = authenticated_client.patch(
+            "/api/v1/queues/entries/entry-123/cancel",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 403
+    mock_cancel.assert_not_called()
+
+
+def test_staff_can_start_serving_own_campus_entry(authenticated_client):
+    serving_entry = {**ENTRY_RESPONSE, "status": "SERVING"}
+
+    with authenticate_role("STAFF"), patch(
+        "app.api.v1.queues.start_serving",
+        return_value=serving_entry,
+    ) as mock_serve:
+        response = authenticated_client.patch(
+            "/api/v1/queues/entries/entry-123/serve",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "SERVING"
+    mock_serve.assert_called_once_with(
+        entry_id="entry-123",
+        campus_id="campus-123",
+    )
+
+
+def test_admin_can_start_serving_entry_globally(authenticated_client):
+    serving_entry = {**ENTRY_RESPONSE, "status": "SERVING"}
+
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.start_serving",
+        return_value=serving_entry,
+    ) as mock_serve:
+        response = authenticated_client.patch(
+            "/api/v1/queues/entries/entry-123/serve",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    mock_serve.assert_called_once_with(
+        entry_id="entry-123",
+        campus_id=None,
+    )
+
+
+def test_staff_without_campus_cannot_start_serving(authenticated_client):
+    with authenticate_role("STAFF", campus_id=None), patch(
+        "app.api.v1.queues.start_serving",
+    ) as mock_serve:
+        response = authenticated_client.patch(
+            "/api/v1/queues/entries/entry-123/serve",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "CAMPUS_NOT_ASSIGNED"
+    mock_serve.assert_not_called()
+
+
+def test_student_cannot_start_serving(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.start_serving",
+    ) as mock_serve:
+        response = authenticated_client.patch(
+            "/api/v1/queues/entries/entry-123/serve",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 403
+    mock_serve.assert_not_called()
+
+
+def test_staff_can_complete_serving_entry(authenticated_client):
+    completed_entry = {**ENTRY_RESPONSE, "status": "COMPLETED"}
+
+    with authenticate_role("STAFF"), patch(
+        "app.api.v1.queues.complete_queue_entry",
+        return_value=completed_entry,
+    ) as mock_complete:
+        response = authenticated_client.patch(
+            "/api/v1/queues/entries/entry-123/complete",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "COMPLETED"
+    mock_complete.assert_called_once_with(
+        entry_id="entry-123",
+        campus_id="campus-123",
+    )
+
+
+def test_admin_can_complete_entry_globally(authenticated_client):
+    completed_entry = {**ENTRY_RESPONSE, "status": "COMPLETED"}
+
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.complete_queue_entry",
+        return_value=completed_entry,
+    ) as mock_complete:
+        response = authenticated_client.patch(
+            "/api/v1/queues/entries/entry-123/complete",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    mock_complete.assert_called_once_with(
+        entry_id="entry-123",
+        campus_id=None,
+    )
+
+
+def test_serving_missing_entry_returns_404(authenticated_client):
+    from app.modules.queues.entry_service import QueueEntryNotFoundError
+
+    with authenticate_role("STAFF"), patch(
+        "app.api.v1.queues.start_serving",
+        side_effect=QueueEntryNotFoundError(),
+    ):
+        response = authenticated_client.patch(
+            "/api/v1/queues/entries/missing-entry/serve",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "ENTRY_NOT_FOUND"
+
+
+def test_serving_invalid_entry_state_returns_409(authenticated_client):
+    from app.modules.queues.entry_service import QueueEntryStateError
+
+    with authenticate_role("STAFF"), patch(
+        "app.api.v1.queues.start_serving",
+        side_effect=QueueEntryStateError(),
+    ):
+        response = authenticated_client.patch(
+            "/api/v1/queues/entries/entry-123/serve",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "INVALID_ENTRY_STATE"

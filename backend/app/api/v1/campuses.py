@@ -1,4 +1,5 @@
-﻿from fastapi import APIRouter, Depends, HTTPException, Query, status
+﻿
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.security import get_active_campus_user, require_roles
 from app.modules.auth.enums import UserRole
@@ -9,7 +10,10 @@ from app.modules.campuses.schemas import (
 )
 from app.modules.campuses.service import (
     CampusCodeAlreadyExistsError,
+    CampusInactiveError,
     CampusNotFoundError,
+    UserNotFoundError,
+    assign_user_to_campus,
     create_campus,
     get_campus,
     list_campuses,
@@ -129,5 +133,48 @@ def update_existing_campus(
             detail={
                 "code": "CAMPUS_CODE_ALREADY_EXISTS",
                 "message": "A campus with this code already exists.",
+            },
+        )
+
+
+@router.put(
+    "/{campus_id}/members/{uid}",
+    status_code=status.HTTP_200_OK,
+)
+def assign_campus_member(
+    campus_id: str,
+    uid: str,
+    campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
+):
+    try:
+        return assign_user_to_campus(
+            campus_id=campus_id,
+            uid=uid,
+        )
+
+    except CampusNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "CAMPUS_NOT_FOUND",
+                "message": "Campus does not exist.",
+            },
+        )
+
+    except UserNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "USER_NOT_FOUND",
+                "message": "User does not exist.",
+            },
+        )
+
+    except CampusInactiveError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "CAMPUS_INACTIVE",
+                "message": "Cannot assign a user to an inactive campus.",
             },
         )

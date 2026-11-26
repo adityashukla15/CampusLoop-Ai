@@ -1,0 +1,355 @@
+﻿from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from app.core.security import get_active_campus_user, require_roles
+from app.modules.auth.enums import UserRole
+from app.modules.queues.schemas import QueueCreate, QueueResponse, QueueUpdate
+from app.modules.queues.service import (
+    CampusInactiveError,
+    CampusNotFoundError,
+    QueueCampusMismatchError,
+    QueueNotFoundError,
+    create_queue,
+    get_queue,
+    list_queues,
+    set_queue_paused,
+    update_queue,
+)
+
+
+from app.modules.queues.entry_schemas import QueueEntryResponse
+from app.modules.queues.entry_service import (
+    QueueEntryCampusMismatchError,
+    QueueEntryNotFoundError,
+    QueueEntryOwnershipError,
+    QueueEntryStateError,
+    cancel_queue_entry,
+    complete_queue_entry,
+    list_my_active_entries,
+    start_serving,
+)
+router = APIRouter(
+    prefix="/queues",
+    tags=["Queue Management"],
+)
+
+
+def get_profile_campus_id(campus_user: dict) -> str:
+    campus_id = campus_user["profile"].get("campusId")
+
+    if not campus_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "CAMPUS_NOT_ASSIGNED",
+                "message": "Your account is not assigned to a campus.",
+            },
+        )
+
+    return campus_id
+
+
+def ensure_queue_access(queue: dict, campus_user: dict) -> None:
+    profile = campus_user["profile"]
+
+    if profile.get("role") == UserRole.ADMIN.value:
+        return
+
+    campus_id = get_profile_campus_id(campus_user)
+
+    if queue["campus_id"] != campus_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "QUEUE_NOT_FOUND",
+                "message": "Queue does not exist.",
+            },
+        )
+
+
+@router.post(
+    "",
+    response_model=QueueResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_new_queue(
+    queue_data: QueueCreate,
+    campus_id: str | None = Query(default=None),
+    campus_user: dict = Depends(
+        require_roles(UserRole.ADMIN, UserRole.STAFF)
+    ),
+):
+    profile = campus_user["profile"]
+
+    if profile.get("role") == UserRole.ADMIN.value:
+        if not campus_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={
+                    "code": "CAMPUS_ID_REQUIRED",
+                    "message": "Admin must provide a campus_id.",
+                },
+            )
+        target_campus_id = campus_id
+    else:
+        target_campus_id = get_profile_campus_id(campus_user)
+
+    try:
+        return create_queue(
+            campus_id=target_campus_id,
+            queue_data=queue_data.model_dump(),
+        )
+
+    except CampusNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "CAMPUS_NOT_FOUND",
+                "message": "Campus does not exist.",
+            },
+        )
+
+    except CampusInactiveError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "CAMPUS_INACTIVE",
+                "message": "Cannot create a queue for an inactive campus.",
+            },
+        )
+
+
+@router.get(
+    "",
+    response_model=list[QueueResponse],
+)
+def get_all_queues(
+    active_only: bool = Query(default=True),
+    limit: int = Query(default=50, ge=1, le=100),
+    campus_user: dict = Depends(get_active_campus_user),
+):
+    profile = campus_user["profile"]
+    is_admin = profile.get("role") == UserRole.ADMIN.value
+
+    campus_id = None if is_admin else get_profile_campus_id(campus_user)
+
+    return list_queues(
+        campus_id=campus_id,
+        active_only=active_only if is_admin else True,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/my-entries",
+    response_model=list[QueueEntryResponse],
+)
+def get_my_queue_entries(
+    campus_user: dict = Depends(require_roles(UserRole.STUDENT)),
+):
+    return list_my_active_entries(
+        student_uid=campus_user["firebase_user"]["uid"],
+    )
+
+
+@router.patch(
+    "/entries/{entry_id}/cancel",
+    response_model=QueueEntryResponse,
+)
+def cancel_my_queue_entry(
+    entry_id: str,
+    campus_user: dict = Depends(require_roles(UserRole.STUDENT)),
+):
+    try:
+        return cancel_queue_entry(
+            entry_id=entry_id,
+            student_uid=campus_user["firebase_user"]["uid"],
+        )
+    except QueueEntryNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "ENTRY_NOT_FOUND", "message": "Queue entry does not exist."},
+        )
+    except QueueEntryOwnershipError:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "ENTRY_NOT_OWNED", "message": "You cannot cancel another student's entry."},
+        )
+    except QueueEntryStateError:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "INVALID_ENTRY_STATE", "message": "Only waiting entries can be cancelled."},
+        )
+
+
+@router.patch(
+    "/entries/{entry_id}/serve",
+    response_model=QueueEntryResponse,
+)
+def serve_queue_entry(
+    entry_id: str,
+    campus_user: dict = Depends(require_roles(UserRole.STAFF, UserRole.ADMIN)),
+):
+    profile = campus_user["profile"]
+    is_admin = profile.get("role") == UserRole.ADMIN.value
+    campus_id = None if is_admin else get_profile_campus_id(campus_user)
+
+    try:
+        return start_serving(
+            entry_id=entry_id,
+            campus_id=campus_id,
+        )
+    except (QueueEntryNotFoundError, QueueNotFoundError):
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "ENTRY_NOT_FOUND", "message": "Queue entry or its queue does not exist."},
+        )
+    except QueueEntryCampusMismatchError:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CAMPUS_MISMATCH", "message": "This entry belongs to another campus."},
+        )
+    except QueueEntryStateError:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "INVALID_ENTRY_STATE", "message": "Only waiting entries can be served."},
+        )
+
+
+@router.patch(
+    "/entries/{entry_id}/complete",
+    response_model=QueueEntryResponse,
+)
+def complete_serving_entry(
+    entry_id: str,
+    campus_user: dict = Depends(require_roles(UserRole.STAFF, UserRole.ADMIN)),
+):
+    profile = campus_user["profile"]
+    is_admin = profile.get("role") == UserRole.ADMIN.value
+    campus_id = None if is_admin else get_profile_campus_id(campus_user)
+
+    try:
+        return complete_queue_entry(
+            entry_id=entry_id,
+            campus_id=campus_id,
+        )
+    except (QueueEntryNotFoundError, QueueNotFoundError):
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "ENTRY_NOT_FOUND", "message": "Queue entry or its queue does not exist."},
+        )
+    except QueueEntryCampusMismatchError:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CAMPUS_MISMATCH", "message": "This entry belongs to another campus."},
+        )
+    except QueueEntryStateError:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "INVALID_ENTRY_STATE", "message": "Only serving entries can be completed."},
+        )
+@router.get(
+    "/{queue_id}",
+    response_model=QueueResponse,
+)
+def get_queue_by_id(
+    queue_id: str,
+    campus_user: dict = Depends(get_active_campus_user),
+):
+    queue = get_queue(queue_id)
+
+    if queue is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "QUEUE_NOT_FOUND",
+                "message": "Queue does not exist.",
+            },
+        )
+
+    ensure_queue_access(queue, campus_user)
+
+    return queue
+
+
+@router.patch(
+    "/{queue_id}",
+    response_model=QueueResponse,
+)
+def update_existing_queue(
+    queue_id: str,
+    queue_data: QueueUpdate,
+    campus_user: dict = Depends(
+        require_roles(UserRole.ADMIN, UserRole.STAFF)
+    ),
+):
+    profile = campus_user["profile"]
+    is_admin = profile.get("role") == UserRole.ADMIN.value
+
+    campus_id = None if is_admin else get_profile_campus_id(campus_user)
+
+    try:
+        return update_queue(
+            queue_id=queue_id,
+            update_data=queue_data.model_dump(exclude_unset=True),
+            campus_id=campus_id,
+        )
+
+    except QueueNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "QUEUE_NOT_FOUND",
+                "message": "Queue does not exist.",
+            },
+        )
+
+    except QueueCampusMismatchError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "QUEUE_NOT_FOUND",
+                "message": "Queue does not exist.",
+            },
+        )
+
+
+@router.patch(
+    "/{queue_id}/pause",
+    response_model=QueueResponse,
+)
+def pause_or_resume_queue(
+    queue_id: str,
+    is_paused: bool = Query(...),
+    campus_user: dict = Depends(
+        require_roles(UserRole.ADMIN, UserRole.STAFF)
+    ),
+):
+    profile = campus_user["profile"]
+    is_admin = profile.get("role") == UserRole.ADMIN.value
+
+    campus_id = None if is_admin else get_profile_campus_id(campus_user)
+
+    try:
+        return set_queue_paused(
+            queue_id=queue_id,
+            is_paused=is_paused,
+            campus_id=campus_id,
+        )
+
+    except QueueNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "QUEUE_NOT_FOUND",
+                "message": "Queue does not exist.",
+            },
+        )
+
+    except QueueCampusMismatchError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "QUEUE_NOT_FOUND",
+                "message": "Queue does not exist.",
+            },
+        )

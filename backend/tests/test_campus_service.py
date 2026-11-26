@@ -280,3 +280,143 @@ def test_update_changes_campus_code(mock_firestore):
     transaction.delete.assert_called_once()
     assert transaction.set.call_count == 1
     transaction.update.assert_called_once()
+
+@pytest.fixture
+def mock_assignment_firestore():
+    db = MagicMock()
+
+    campus_ref = MagicMock()
+    user_ref = MagicMock()
+
+    def get_collection(name):
+        collection = MagicMock()
+
+        if name == "campuses":
+            collection.document.return_value = campus_ref
+        elif name == "users":
+            collection.document.return_value = user_ref
+        else:
+            raise ValueError(f"Unexpected collection: {name}")
+
+        return collection
+
+    db.collection.side_effect = get_collection
+
+    with (
+        patch(
+            "app.modules.campuses.service.get_firestore_client",
+            return_value=db,
+        ),
+        patch(
+            "app.modules.campuses.service.firestore.transactional",
+            new=lambda function: function,
+        ),
+    ):
+        yield db, campus_ref, user_ref
+
+
+def test_assign_user_to_campus_successfully(mock_assignment_firestore):
+    from app.modules.campuses.service import assign_user_to_campus
+
+    db, campus_ref, user_ref = mock_assignment_firestore
+
+    campus_snapshot = MagicMock()
+    campus_snapshot.exists = True
+    campus_snapshot.to_dict.return_value = {
+        "name": "Techno India University",
+        "isActive": True,
+    }
+
+    user_snapshot = MagicMock()
+    user_snapshot.exists = True
+
+    campus_ref.get.return_value = campus_snapshot
+    user_ref.get.return_value = user_snapshot
+
+    result = assign_user_to_campus(
+        campus_id="campus-123",
+        uid="student-456",
+    )
+
+    assert result == {
+        "uid": "student-456",
+        "campus_id": "campus-123",
+        "campus_name": "Techno India University",
+    }
+
+    transaction = db.transaction.return_value
+
+    transaction.update.assert_called_once()
+    update_args = transaction.update.call_args
+
+    assert update_args.args[0] == user_ref
+    assert update_args.args[1]["campusId"] == "campus-123"
+    assert "updatedAt" in update_args.args[1]
+
+
+def test_assign_user_to_missing_campus(mock_assignment_firestore):
+    from app.modules.campuses.service import (
+        CampusNotFoundError,
+        assign_user_to_campus,
+    )
+
+    _, campus_ref, user_ref = mock_assignment_firestore
+
+    campus_snapshot = MagicMock()
+    campus_snapshot.exists = False
+    campus_ref.get.return_value = campus_snapshot
+
+    with pytest.raises(CampusNotFoundError):
+        assign_user_to_campus("missing-campus", "student-456")
+
+    user_ref.get.assert_not_called()
+
+
+def test_assign_user_to_inactive_campus(mock_assignment_firestore):
+    from app.modules.campuses.service import (
+        CampusInactiveError,
+        assign_user_to_campus,
+    )
+
+    _, campus_ref, user_ref = mock_assignment_firestore
+
+    campus_snapshot = MagicMock()
+    campus_snapshot.exists = True
+    campus_snapshot.to_dict.return_value = {
+        "name": "Inactive University",
+        "isActive": False,
+    }
+
+    campus_ref.get.return_value = campus_snapshot
+
+    with pytest.raises(CampusInactiveError):
+        assign_user_to_campus("campus-123", "student-456")
+
+    user_ref.get.assert_not_called()
+
+
+def test_assign_missing_user(mock_assignment_firestore):
+    from app.modules.campuses.service import (
+        UserNotFoundError,
+        assign_user_to_campus,
+    )
+
+    db, campus_ref, user_ref = mock_assignment_firestore
+
+    campus_snapshot = MagicMock()
+    campus_snapshot.exists = True
+    campus_snapshot.to_dict.return_value = {
+        "name": "Techno India University",
+        "isActive": True,
+    }
+
+    user_snapshot = MagicMock()
+    user_snapshot.exists = False
+
+    campus_ref.get.return_value = campus_snapshot
+    user_ref.get.return_value = user_snapshot
+
+    with pytest.raises(UserNotFoundError):
+        assign_user_to_campus("campus-123", "missing-user")
+
+    db.transaction.return_value.update.assert_not_called()

@@ -43,6 +43,7 @@ def serialize_profile(profile: dict[str, Any]) -> dict[str, Any]:
         "email_verified": profile.get("emailVerified", False),
         "department": profile.get("department"),
         "year": profile.get("year"),
+        "campus_id": profile.get("campusId"),
         "created_at": profile.get("createdAt"),
         "updated_at": profile.get("updatedAt"),
     }

@@ -14,6 +14,7 @@ class UserProfileUpdate(BaseModel):
     year: int | None = Field(default=None, ge=1, le=10)
 
 
+
 class UserProfileResponse(BaseModel):
     uid: str
     email: str | None = None
@@ -24,5 +25,6 @@ class UserProfileResponse(BaseModel):
     email_verified: bool = False
     department: str | None = None
     year: int | None = None
+    campus_id: str | None = None
     created_at: datetime
     updated_at: datetime

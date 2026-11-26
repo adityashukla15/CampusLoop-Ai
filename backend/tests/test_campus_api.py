@@ -293,3 +293,88 @@ def test_invalid_campus_limit_returns_422(authenticated_client):
         )
 
     assert response.status_code == 422
+
+def test_admin_can_assign_user_to_campus(authenticated_client):
+    expected_response = {
+        "uid": "student-456",
+        "campus_id": "campus-123",
+        "campus_name": "Techno India University",
+    }
+
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.campuses.assign_user_to_campus",
+        return_value=expected_response,
+    ) as mock_assign:
+        response = authenticated_client.put(
+            "/api/v1/campuses/campus-123/members/student-456",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == expected_response
+    mock_assign.assert_called_once_with(
+        campus_id="campus-123",
+        uid="student-456",
+    )
+
+
+def test_student_cannot_assign_user_to_campus(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.campuses.assign_user_to_campus",
+    ) as mock_assign:
+        response = authenticated_client.put(
+            "/api/v1/campuses/campus-123/members/student-456",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "INSUFFICIENT_PERMISSIONS"
+    mock_assign.assert_not_called()
+
+
+def test_assign_user_to_missing_campus_returns_404(authenticated_client):
+    from app.modules.campuses.service import CampusNotFoundError
+
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.campuses.assign_user_to_campus",
+        side_effect=CampusNotFoundError,
+    ):
+        response = authenticated_client.put(
+            "/api/v1/campuses/missing-campus/members/student-456",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "CAMPUS_NOT_FOUND"
+
+
+def test_assign_missing_user_returns_404(authenticated_client):
+    from app.modules.campuses.service import UserNotFoundError
+
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.campuses.assign_user_to_campus",
+        side_effect=UserNotFoundError,
+    ):
+        response = authenticated_client.put(
+            "/api/v1/campuses/campus-123/members/missing-user",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "USER_NOT_FOUND"
+
+
+def test_assign_user_to_inactive_campus_returns_409(authenticated_client):
+    from app.modules.campuses.service import CampusInactiveError
+
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.campuses.assign_user_to_campus",
+        side_effect=CampusInactiveError,
+    ):
+        response = authenticated_client.put(
+            "/api/v1/campuses/campus-123/members/student-456",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "CAMPUS_INACTIVE"

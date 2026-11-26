@@ -1,4 +1,5 @@
-﻿from typing import Any
+﻿
+from typing import Any
 
 from firebase_admin import firestore
 
@@ -7,6 +8,7 @@ from app.database.firestore import get_firestore_client
 
 CAMPUSES_COLLECTION = "campuses"
 CAMPUS_CODES_COLLECTION = "campus_codes"
+USERS_COLLECTION = "users"
 
 
 class CampusNotFoundError(Exception):
@@ -14,6 +16,14 @@ class CampusNotFoundError(Exception):
 
 
 class CampusCodeAlreadyExistsError(Exception):
+    pass
+
+
+class UserNotFoundError(Exception):
+    pass
+
+
+class CampusInactiveError(Exception):
     pass
 
 
@@ -202,3 +212,59 @@ def update_campus(
         updated_snapshot.id,
         updated_snapshot.to_dict(),
     )
+
+
+def assign_user_to_campus(
+    campus_id: str,
+    uid: str,
+) -> dict[str, Any]:
+    """Assign an existing user to an active campus transactionally."""
+
+    db = get_firestore_client()
+
+    campus_ref = (
+        db.collection(CAMPUSES_COLLECTION)
+        .document(campus_id)
+    )
+
+    user_ref = (
+        db.collection(USERS_COLLECTION)
+        .document(uid)
+    )
+
+    transaction = db.transaction()
+
+    @firestore.transactional
+    def assign_transaction(transaction):
+        campus_snapshot = campus_ref.get(transaction=transaction)
+
+        if not campus_snapshot.exists:
+            raise CampusNotFoundError("Campus does not exist.")
+
+        campus_data = campus_snapshot.to_dict()
+
+        if not campus_data.get("isActive", True):
+            raise CampusInactiveError("Campus is inactive.")
+
+        user_snapshot = user_ref.get(transaction=transaction)
+
+        if not user_snapshot.exists:
+            raise UserNotFoundError("User does not exist.")
+
+        transaction.update(
+            user_ref,
+            {
+                "campusId": campus_id,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
+            },
+        )
+
+        return campus_data["name"]
+
+    campus_name = assign_transaction(transaction)
+
+    return {
+        "uid": uid,
+        "campus_id": campus_id,
+        "campus_name": campus_name,
+    }
