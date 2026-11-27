@@ -16,7 +16,11 @@ from app.modules.queues.service import (
 )
 
 
-from app.modules.queues.entry_schemas import QueueEntryResponse
+from app.modules.queues.entry_schemas import (
+    QueueEntryResponse,
+    QueueStatusResponse,
+)
+from app.modules.queues.prediction_service import get_queue_status
 from app.modules.queues.entry_service import (
     QueueEntryCampusMismatchError,
     QueueEntryNotFoundError,
@@ -247,6 +251,46 @@ def complete_serving_entry(
             status_code=409,
             detail={"code": "INVALID_ENTRY_STATE", "message": "Only serving entries can be completed."},
         )
+@router.get(
+    "/{queue_id}/status",
+    response_model=QueueStatusResponse,
+)
+def get_queue_status_endpoint(
+    queue_id: str,
+    campus_user: dict = Depends(get_active_campus_user),
+):
+    profile = campus_user["profile"]
+    is_admin = profile.get("role") == UserRole.ADMIN.value
+
+    campus_id = (
+        None if is_admin else get_profile_campus_id(campus_user)
+    )
+
+    try:
+        return get_queue_status(
+            queue_id=queue_id,
+            campus_id=campus_id,
+        )
+
+    except QueueNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "QUEUE_NOT_FOUND",
+                "message": "Queue does not exist.",
+            },
+        )
+
+    except QueueCampusMismatchError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "QUEUE_NOT_FOUND",
+                "message": "Queue does not exist.",
+            },
+        )
+
+
 @router.get(
     "/{queue_id}",
     response_model=QueueResponse,

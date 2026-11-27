@@ -1,0 +1,144 @@
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from app.modules.queues.prediction_service import get_queue_status
+from app.modules.queues.service import (
+    QueueCampusMismatchError,
+    QueueNotFoundError,
+)
+
+
+def make_snapshot(exists=True, data=None, document_id="queue-123"):
+    snapshot = MagicMock()
+    snapshot.exists = exists
+    snapshot.id = document_id
+    snapshot.to_dict.return_value = data or {}
+    return snapshot
+
+
+@pytest.fixture
+def mock_prediction_firestore():
+    db = MagicMock()
+
+    queue_collection = MagicMock()
+    entries_collection = MagicMock()
+    queue_ref = MagicMock()
+
+    queue_collection.document.return_value = queue_ref
+
+    def get_collection(name):
+        if name == "queues":
+            return queue_collection
+        if name == "queue_entries":
+            return entries_collection
+        raise ValueError(f"Unexpected collection: {name}")
+
+    db.collection.side_effect = get_collection
+
+    queue_ref.get.return_value = make_snapshot(
+        data={
+            "campusId": "campus-123",
+            "estimatedServiceMinutes": 5,
+            "isActive": True,
+            "isPaused": False,
+        }
+    )
+
+    entries_collection.where.return_value = entries_collection
+    entries_collection.stream.return_value = []
+
+    with patch(
+        "app.modules.queues.prediction_service.get_firestore_client",
+        return_value=db,
+    ):
+        yield db, queue_ref, entries_collection
+
+
+def test_get_queue_status_with_waiting_and_serving_entries(
+    mock_prediction_firestore,
+):
+    _, _, entries_collection = mock_prediction_firestore
+
+    waiting_query = MagicMock()
+    serving_query = MagicMock()
+
+    entries_collection.where.side_effect = [
+        entries_collection,
+        waiting_query,
+        serving_query,
+    ]
+
+    waiting_query.stream.return_value = [
+        make_snapshot(data={"tokenNumber": 3}),
+        make_snapshot(data={"tokenNumber": 4}),
+        make_snapshot(data={"tokenNumber": 5}),
+    ]
+
+    serving_query.stream.return_value = [
+        make_snapshot(data={"tokenNumber": 2}),
+    ]
+
+    result = get_queue_status("queue-123", "campus-123")
+
+    assert result == {
+        "queue_id": "queue-123",
+        "waiting_count": 3,
+        "serving_token_number": 2,
+        "estimated_wait_minutes": 20,
+        "is_paused": False,
+        "is_active": True,
+    }
+
+
+def test_get_queue_status_with_empty_queue(
+    mock_prediction_firestore,
+):
+    result = get_queue_status("queue-123", "campus-123")
+
+    assert result["waiting_count"] == 0
+    assert result["serving_token_number"] is None
+    assert result["estimated_wait_minutes"] == 0
+
+
+def test_get_queue_status_rejects_missing_queue(
+    mock_prediction_firestore,
+):
+    _, queue_ref, _ = mock_prediction_firestore
+    queue_ref.get.return_value = make_snapshot(exists=False)
+
+    with pytest.raises(QueueNotFoundError):
+        get_queue_status("missing-queue", "campus-123")
+
+
+def test_get_queue_status_rejects_different_campus(
+    mock_prediction_firestore,
+):
+    with pytest.raises(QueueCampusMismatchError):
+        get_queue_status("queue-123", "another-campus")
+
+
+def test_get_queue_status_allows_admin_without_campus_filter(
+    mock_prediction_firestore,
+):
+    result = get_queue_status("queue-123", campus_id=None)
+
+    assert result["queue_id"] == "queue-123"
+
+
+def test_get_queue_status_uses_default_service_time(
+    mock_prediction_firestore,
+):
+    _, queue_ref, _ = mock_prediction_firestore
+    queue_ref.get.return_value = make_snapshot(
+        data={
+            "campusId": "campus-123",
+            "isActive": True,
+            "isPaused": True,
+        }
+    )
+
+    result = get_queue_status("queue-123", "campus-123")
+
+    assert result["estimated_wait_minutes"] == 0
+    assert result["is_paused"] is True

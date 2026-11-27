@@ -571,3 +571,113 @@ def test_serving_invalid_entry_state_returns_409(authenticated_client):
 
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "INVALID_ENTRY_STATE"
+
+# Queue status and prediction API tests
+
+QUEUE_STATUS_RESPONSE = {
+    "queue_id": "queue-123",
+    "waiting_count": 4,
+    "serving_token_number": 5,
+    "estimated_wait_minutes": 25,
+    "is_paused": False,
+    "is_active": True,
+}
+
+
+def test_student_can_get_own_campus_queue_status(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_queue_status",
+        return_value=QUEUE_STATUS_RESPONSE,
+    ) as mock_status:
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123/status",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    assert response.json() == QUEUE_STATUS_RESPONSE
+
+    mock_status.assert_called_once_with(
+        queue_id="queue-123",
+        campus_id="campus-123",
+    )
+
+
+def test_admin_can_get_queue_status_globally(authenticated_client):
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.get_queue_status",
+        return_value=QUEUE_STATUS_RESPONSE,
+    ) as mock_status:
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123/status",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    mock_status.assert_called_once_with(
+        queue_id="queue-123",
+        campus_id=None,
+    )
+
+
+def test_staff_without_campus_cannot_get_queue_status(authenticated_client):
+    with authenticate_role("STAFF", campus_id=None), patch(
+        "app.api.v1.queues.get_queue_status",
+    ) as mock_status:
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123/status",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "CAMPUS_NOT_ASSIGNED"
+    mock_status.assert_not_called()
+
+
+def test_queue_status_from_another_campus_returns_404(authenticated_client):
+    from app.modules.queues.service import QueueCampusMismatchError
+
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_queue_status",
+        side_effect=QueueCampusMismatchError(),
+    ) as mock_status:
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123/status",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "QUEUE_NOT_FOUND"
+    mock_status.assert_called_once_with(
+        queue_id="queue-123",
+        campus_id="campus-123",
+    )
+
+
+def test_missing_queue_status_returns_404(authenticated_client):
+    from app.modules.queues.service import QueueNotFoundError
+
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_queue_status",
+        side_effect=QueueNotFoundError(),
+    ):
+        response = authenticated_client.get(
+            "/api/v1/queues/missing-queue/status",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "QUEUE_NOT_FOUND"
+
+
+def test_unauthenticated_user_cannot_get_queue_status(authenticated_client):
+    with patch(
+        "app.api.v1.queues.get_queue_status",
+    ) as mock_status:
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123/status",
+        )
+
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "MISSING_TOKEN"
+    mock_status.assert_not_called()
