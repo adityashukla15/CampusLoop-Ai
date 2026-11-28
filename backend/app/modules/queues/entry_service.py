@@ -1,4 +1,5 @@
 import hashlib
+from datetime import datetime, timezone
 from typing import Any
 
 from firebase_admin import firestore
@@ -50,7 +51,33 @@ def serialize_queue_entry(
         "status": data["status"],
         "estimated_wait_minutes": data["estimatedWaitMinutes"],
         "joined_at": data["joinedAt"],
+        "started_at": data.get("startedAt"),
+        "completed_at": data.get("completedAt"),
+        "service_duration_seconds": data.get("serviceDurationSeconds"),
     }
+
+
+def _calculate_service_duration_seconds(
+    started_at: datetime | None,
+    completed_at: datetime,
+) -> int | None:
+    """Calculate actual service duration, if a valid start time exists."""
+
+    if not isinstance(started_at, datetime):
+        return None
+
+    # Firestore timestamps are normally timezone-aware.
+    # Treat legacy naive timestamps as UTC for safe comparison.
+    if started_at.tzinfo is None:
+        started_at = started_at.replace(tzinfo=timezone.utc)
+
+    if completed_at.tzinfo is None:
+        completed_at = completed_at.replace(tzinfo=timezone.utc)
+
+    duration = int((completed_at - started_at).total_seconds())
+
+    # Protect against negative durations caused by clock inconsistencies.
+    return max(0, duration)
 
 
 def join_queue(
@@ -170,6 +197,9 @@ def join_queue(
 
         estimated_wait = active_count * service_minutes
 
+        # Capture features available at the exact time of joining.
+        joined_at_utc = datetime.now(timezone.utc)
+
         entry_data = {
             "queueId": queue_id,
             "campusId": student_campus_id,
@@ -177,6 +207,10 @@ def join_queue(
             "tokenNumber": token_number,
             "status": "WAITING",
             "estimatedWaitMinutes": estimated_wait,
+            "queueLoadAtJoin": active_count,
+            "estimatedServiceMinutesAtJoin": service_minutes,
+            "joinedHourUtc": joined_at_utc.hour,
+            "joinedDayOfWeekUtc": joined_at_utc.weekday(),
             "joinedAt": firestore.SERVER_TIMESTAMP,
         }
 
@@ -368,13 +402,32 @@ def _transition_queue_entry(
                 "Queue active count is inconsistent."
             )
 
-        # All reads are complete. Perform atomic writes.
+        # All reads are complete. Prepare lifecycle timestamps.
+        completed_at = None
+        transition_updates = {
+            "status": target_status,
+            "updatedAt": firestore.SERVER_TIMESTAMP,
+        }
+
+        if target_status == "SERVING":
+            transition_updates["startedAt"] = datetime.now(timezone.utc)
+
+        elif target_status == "COMPLETED":
+            completed_at = datetime.now(timezone.utc)
+            started_at = entry_data.get("startedAt")
+
+            transition_updates["completedAt"] = completed_at
+            transition_updates["serviceDurationSeconds"] = (
+                _calculate_service_duration_seconds(
+                    started_at,
+                    completed_at,
+                )
+            )
+
+        # Perform atomic writes.
         transaction.update(
             entry_ref,
-            {
-                "status": target_status,
-                "updatedAt": firestore.SERVER_TIMESTAMP,
-            },
+            transition_updates,
         )
 
         transaction.update(
@@ -394,13 +447,13 @@ def _transition_queue_entry(
                 },
             )
 
-        return entry_data
+        return entry_data, transition_updates
 
-    original_data = transition_transaction(transaction)
+    original_data, transition_updates = transition_transaction(transaction)
 
     updated_data = {
         **original_data,
-        "status": target_status,
+        **transition_updates,
     }
 
     return serialize_queue_entry(

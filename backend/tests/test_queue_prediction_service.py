@@ -142,3 +142,71 @@ def test_get_queue_status_uses_default_service_time(
 
     assert result["estimated_wait_minutes"] == 0
     assert result["is_paused"] is True
+
+@patch("app.modules.queues.prediction_service._predict_with_approved_model")
+def test_get_queue_status_uses_ml_prediction(
+    mock_ml_prediction,
+    mock_prediction_firestore,
+):
+    mock_ml_prediction.return_value = 3
+
+    result = get_queue_status("queue-123", "campus-123")
+
+    assert result["estimated_wait_minutes"] == 3
+    mock_ml_prediction.assert_called_once_with(
+        queue_id="queue-123",
+        queue_load=0,
+        estimated_service_minutes=5,
+    )
+
+
+@patch("app.modules.queues.prediction_service._predict_with_approved_model")
+def test_get_queue_status_falls_back_when_ml_unavailable(
+    mock_ml_prediction,
+    mock_prediction_firestore,
+):
+    mock_ml_prediction.return_value = None
+
+    result = get_queue_status("queue-123", "campus-123")
+
+    assert result["estimated_wait_minutes"] == 0
+
+
+@patch("app.modules.queues.prediction_service._predict_with_approved_model")
+def test_get_queue_status_uses_ml_with_active_queue_entries(
+    mock_ml_prediction,
+    mock_prediction_firestore,
+):
+    _, _, entries_collection = mock_prediction_firestore
+
+    waiting_query = MagicMock()
+    serving_query = MagicMock()
+
+    entries_collection.where.side_effect = [
+        entries_collection,
+        waiting_query,
+        serving_query,
+    ]
+
+    waiting_query.stream.return_value = [
+        make_snapshot(data={"tokenNumber": 3}),
+        make_snapshot(data={"tokenNumber": 4}),
+    ]
+
+    serving_query.stream.return_value = [
+        make_snapshot(data={"tokenNumber": 2}),
+    ]
+
+    mock_ml_prediction.return_value = 8
+
+    result = get_queue_status("queue-123", "campus-123")
+
+    assert result["waiting_count"] == 2
+    assert result["serving_token_number"] == 2
+    assert result["estimated_wait_minutes"] == 8
+
+    mock_ml_prediction.assert_called_once_with(
+        queue_id="queue-123",
+        queue_load=3,
+        estimated_service_minutes=5,
+    )

@@ -341,3 +341,108 @@ def test_list_my_active_entries(mock_lifecycle_firestore):
         "==",
         "student-123",
     )
+
+
+def test_start_serving_records_started_at(mock_lifecycle_firestore):
+    db, _, _ = mock_lifecycle_firestore
+
+    result = start_serving("entry-123", "campus-123")
+
+    assert result["status"] == "SERVING"
+    assert isinstance(result["started_at"], datetime)
+    assert result["started_at"].tzinfo is not None
+
+    entry_updates = db.transaction.return_value.update.call_args_list[0].args[1]
+    assert isinstance(entry_updates["startedAt"], datetime)
+
+
+def test_complete_records_service_duration(mock_lifecycle_firestore):
+    db, _, references = mock_lifecycle_firestore
+
+    references["queue_entries"].get.return_value = make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "campusId": "campus-123",
+            "studentUid": "student-123",
+            "tokenNumber": 7,
+            "status": "SERVING",
+            "estimatedWaitMinutes": 10,
+            "joinedAt": NOW,
+            "startedAt": NOW,
+        }
+    )
+
+    references["queue_active_entries"].get.return_value = make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "studentUid": "student-123",
+            "entryId": "entry-123",
+            "status": "SERVING",
+        }
+    )
+
+    result = complete_queue_entry("entry-123", "campus-123")
+
+    assert result["status"] == "COMPLETED"
+    assert isinstance(result["completed_at"], datetime)
+    assert result["service_duration_seconds"] is not None
+    assert result["service_duration_seconds"] >= 0
+
+    expected_duration = int(
+        (result["completed_at"] - NOW).total_seconds()
+    )
+    assert result["service_duration_seconds"] == expected_duration
+
+    entry_updates = db.transaction.return_value.update.call_args_list[0].args[1]
+    assert entry_updates["completedAt"] == result["completed_at"]
+    assert entry_updates["serviceDurationSeconds"] == result["service_duration_seconds"]
+
+
+def test_complete_legacy_entry_without_started_at_has_no_duration(
+    mock_lifecycle_firestore,
+):
+    _, _, references = mock_lifecycle_firestore
+
+    references["queue_entries"].get.return_value = make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "campusId": "campus-123",
+            "studentUid": "student-123",
+            "tokenNumber": 7,
+            "status": "SERVING",
+            "estimatedWaitMinutes": 10,
+            "joinedAt": NOW,
+        }
+    )
+
+    references["queue_active_entries"].get.return_value = make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "studentUid": "student-123",
+            "entryId": "entry-123",
+            "status": "SERVING",
+        }
+    )
+
+    result = complete_queue_entry("entry-123", "campus-123")
+
+    assert result["status"] == "COMPLETED"
+    assert isinstance(result["completed_at"], datetime)
+    assert result["service_duration_seconds"] is None
+
+
+def test_cancel_does_not_record_service_completion_metrics(
+    mock_lifecycle_firestore,
+):
+    db, _, _ = mock_lifecycle_firestore
+
+    result = cancel_queue_entry("entry-123", "student-123")
+
+    assert result["status"] == "CANCELLED"
+    assert result["completed_at"] is None
+    assert result["service_duration_seconds"] is None
+
+    entry_updates = db.transaction.return_value.update.call_args_list[0].args[1]
+    assert "startedAt" not in entry_updates
+    assert "completedAt" not in entry_updates
+    assert "serviceDurationSeconds" not in entry_updates

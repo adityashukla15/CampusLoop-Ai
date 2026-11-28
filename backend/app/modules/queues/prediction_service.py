@@ -1,4 +1,8 @@
+﻿from datetime import datetime, timezone
+from math import ceil, isfinite
+
 from app.database.firestore import get_firestore_client
+from app.modules.queues.model_registry import load_approved_model
 from app.modules.queues.prediction import predict_wait_time
 from app.modules.queues.service import (
     QUEUES_COLLECTION,
@@ -9,15 +13,51 @@ from app.modules.queues.service import (
 QUEUE_ENTRIES_COLLECTION = "queue_entries"
 
 
+def _predict_with_approved_model(
+    queue_id: str,
+    queue_load: int,
+    estimated_service_minutes: int,
+) -> int | None:
+    """Return an ML estimate in minutes, or None when unavailable."""
+
+    artifact = load_approved_model(queue_id)
+
+    if artifact is None:
+        return None
+
+    now = datetime.now(timezone.utc)
+
+    features = [
+        [
+            queue_load,
+            estimated_service_minutes,
+            now.hour,
+            now.weekday(),
+        ]
+    ]
+
+    try:
+        prediction = artifact["model"].predict(features)[0]
+
+        if (
+            isinstance(prediction, bool)
+            or not isinstance(prediction, (int, float))
+            or not isfinite(prediction)
+            or prediction < 0
+        ):
+            return None
+
+        return ceil(prediction / 60)
+
+    except Exception:
+        return None
+
+
 def get_queue_status(
     queue_id: str,
     campus_id: str | None = None,
 ) -> dict:
-    """
-    Return current queue status and a baseline wait-time estimate.
-
-    The estimate is for a new student joining at the back of the queue.
-    """
+    """Return queue status with ML prediction and baseline fallback."""
 
     db = get_firestore_client()
 
@@ -64,14 +104,30 @@ def get_queue_status(
         min(serving_tokens) if serving_tokens else None
     )
 
+    serving_count = len(serving_tokens)
+
     estimated_service_minutes = queue_data.get(
         "estimatedServiceMinutes", 5
     )
 
-    estimated_wait_minutes = predict_wait_time(
+    baseline_wait_minutes = predict_wait_time(
         waiting_count=waiting_count,
-        serving_count=len(serving_tokens),
+        serving_count=serving_count,
         estimated_service_minutes=estimated_service_minutes,
+    )
+
+    queue_load = waiting_count + serving_count
+
+    ml_wait_minutes = _predict_with_approved_model(
+        queue_id=queue_id,
+        queue_load=queue_load,
+        estimated_service_minutes=estimated_service_minutes,
+    )
+
+    estimated_wait_minutes = (
+        ml_wait_minutes
+        if ml_wait_minutes is not None
+        else baseline_wait_minutes
     )
 
     return {

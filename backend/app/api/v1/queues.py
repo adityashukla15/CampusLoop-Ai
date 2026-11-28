@@ -3,6 +3,16 @@
 from app.core.security import get_active_campus_user, require_roles
 from app.modules.auth.enums import UserRole
 from app.modules.queues.schemas import QueueCreate, QueueResponse, QueueUpdate
+from app.modules.queues.analytics_schemas import QueueAnalyticsResponse
+from app.modules.queues.insights_schemas import (
+    QueueInsightsResponse,
+    CampusQueueInsightsResponse,
+)
+from app.modules.queues.insights_service import (
+    get_queue_insights,
+    get_campus_queue_insights,
+)
+from app.modules.campuses.service import get_campus
 from app.modules.queues.service import (
     CampusInactiveError,
     CampusNotFoundError,
@@ -21,6 +31,9 @@ from app.modules.queues.entry_schemas import (
     QueueStatusResponse,
 )
 from app.modules.queues.prediction_service import get_queue_status
+from app.modules.queues.analytics_service import get_queue_analytics
+from app.modules.queues.training import train_wait_time_model
+from app.modules.queues.model_registry import save_approved_model
 from app.modules.queues.entry_service import (
     QueueEntryCampusMismatchError,
     QueueEntryNotFoundError,
@@ -252,6 +265,39 @@ def complete_serving_entry(
             detail={"code": "INVALID_ENTRY_STATE", "message": "Only serving entries can be completed."},
         )
 @router.get(
+    "/{queue_id}/analytics",
+    response_model=QueueAnalyticsResponse,
+)
+def get_queue_analytics_endpoint(
+    queue_id: str,
+    days: int = Query(default=7, ge=1, le=90),
+    campus_user: dict = Depends(get_active_campus_user),
+):
+    profile = campus_user["profile"]
+    is_admin = profile.get("role") == UserRole.ADMIN.value
+
+    campus_id = (
+        None if is_admin else get_profile_campus_id(campus_user)
+    )
+
+    try:
+        return get_queue_analytics(
+            queue_id=queue_id,
+            campus_id=campus_id,
+            days=days,
+        )
+
+    except (QueueNotFoundError, QueueCampusMismatchError):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "QUEUE_NOT_FOUND",
+                "message": "Queue does not exist.",
+            },
+        )
+
+
+@router.get(
     "/{queue_id}/status",
     response_model=QueueStatusResponse,
 )
@@ -282,6 +328,124 @@ def get_queue_status_endpoint(
         )
 
     except QueueCampusMismatchError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "QUEUE_NOT_FOUND",
+                "message": "Queue does not exist.",
+            },
+        )
+
+
+
+
+@router.post("/{queue_id}/train-model")
+def train_queue_model(
+    queue_id: str,
+    campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
+):
+    queue = get_queue(queue_id)
+
+    if queue is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "QUEUE_NOT_FOUND",
+                "message": "Queue does not exist.",
+            },
+        )
+
+    result = train_wait_time_model(queue_id)
+    artifact_saved = False
+
+    if result["status"] == "approved":
+        save_approved_model(result)
+        artifact_saved = True
+
+    response = {
+        key: value
+        for key, value in result.items()
+        if key != "model"
+    }
+    response["artifact_saved"] = artifact_saved
+
+    return response
+
+
+
+
+@router.get(
+    "/insights/campus",
+    response_model=CampusQueueInsightsResponse,
+)
+def get_campus_queue_insights_endpoint(
+    days: int = Query(default=7, ge=1, le=90),
+    campus_id: str | None = Query(default=None, min_length=1),
+    campus_user: dict = Depends(get_active_campus_user),
+):
+    profile = campus_user["profile"]
+    is_admin = profile.get("role") == UserRole.ADMIN.value
+
+    if is_admin:
+        if not campus_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={
+                    "code": "CAMPUS_ID_REQUIRED",
+                    "message": "Admin must provide a campus ID.",
+                },
+            )
+        target_campus_id = campus_id
+    else:
+        target_campus_id = get_profile_campus_id(campus_user)
+
+        if campus_id is not None and campus_id != target_campus_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={
+                    "code": "CAMPUS_NOT_FOUND",
+                    "message": "Campus does not exist.",
+                },
+            )
+
+    if get_campus(target_campus_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "CAMPUS_NOT_FOUND",
+                "message": "Campus does not exist.",
+            },
+        )
+
+    return get_campus_queue_insights(
+        campus_id=target_campus_id,
+        days=days,
+    )
+
+
+@router.get(
+    "/{queue_id}/insights",
+    response_model=QueueInsightsResponse,
+)
+def get_queue_insights_endpoint(
+    queue_id: str,
+    days: int = Query(default=7, ge=1, le=90),
+    campus_user: dict = Depends(get_active_campus_user),
+):
+    profile = campus_user["profile"]
+    is_admin = profile.get("role") == UserRole.ADMIN.value
+
+    campus_id = (
+        None if is_admin else get_profile_campus_id(campus_user)
+    )
+
+    try:
+        return get_queue_insights(
+            queue_id=queue_id,
+            campus_id=campus_id,
+            days=days,
+        )
+    except (QueueNotFoundError, QueueCampusMismatchError):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={

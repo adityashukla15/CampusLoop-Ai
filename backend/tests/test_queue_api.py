@@ -1,4 +1,4 @@
-from unittest.mock import patch
+﻿from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -681,3 +681,525 @@ def test_unauthenticated_user_cannot_get_queue_status(authenticated_client):
     assert response.status_code == 401
     assert response.json()["detail"]["code"] == "MISSING_TOKEN"
     mock_status.assert_not_called()
+
+# Queue analytics API tests
+
+QUEUE_ANALYTICS_RESPONSE = {
+    "queue_id": "queue-123",
+    "campus_id": "campus-123",
+    "period_days": 7,
+    "total_entries": 10,
+    "completed_count": 7,
+    "cancelled_count": 1,
+    "waiting_count": 1,
+    "serving_count": 1,
+    "average_wait_seconds": 300.0,
+    "average_service_seconds": 240.0,
+    "completion_rate_percent": 70.0,
+    "hourly_distribution": [0] * 24,
+    "daily_stats": [
+        {
+            "date": "2026-11-29",
+            "total_entries": 10,
+            "completed_count": 7,
+            "cancelled_count": 1,
+            "average_wait_seconds": 300.0,
+            "average_service_seconds": 240.0,
+        }
+    ],
+}
+
+
+def test_student_can_get_own_campus_queue_analytics(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_queue_analytics",
+        return_value=QUEUE_ANALYTICS_RESPONSE,
+    ) as mock_analytics:
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123/analytics?days=7",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    assert response.json() == QUEUE_ANALYTICS_RESPONSE
+    mock_analytics.assert_called_once_with(
+        queue_id="queue-123",
+        campus_id="campus-123",
+        days=7,
+    )
+
+
+def test_admin_can_get_queue_analytics_globally(authenticated_client):
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.get_queue_analytics",
+        return_value=QUEUE_ANALYTICS_RESPONSE,
+    ) as mock_analytics:
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123/analytics",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    mock_analytics.assert_called_once_with(
+        queue_id="queue-123",
+        campus_id=None,
+        days=7,
+    )
+
+
+def test_staff_without_campus_cannot_get_queue_analytics(authenticated_client):
+    with authenticate_role("STAFF", campus_id=None), patch(
+        "app.api.v1.queues.get_queue_analytics",
+    ) as mock_analytics:
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123/analytics",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "CAMPUS_NOT_ASSIGNED"
+    mock_analytics.assert_not_called()
+
+
+def test_queue_analytics_from_another_campus_returns_404(authenticated_client):
+    from app.modules.queues.service import QueueCampusMismatchError
+
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_queue_analytics",
+        side_effect=QueueCampusMismatchError(),
+    ) as mock_analytics:
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123/analytics",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "QUEUE_NOT_FOUND"
+    mock_analytics.assert_called_once_with(
+        queue_id="queue-123",
+        campus_id="campus-123",
+        days=7,
+    )
+
+
+def test_missing_queue_analytics_returns_404(authenticated_client):
+    from app.modules.queues.service import QueueNotFoundError
+
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_queue_analytics",
+        side_effect=QueueNotFoundError(),
+    ):
+        response = authenticated_client.get(
+            "/api/v1/queues/missing-queue/analytics",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "QUEUE_NOT_FOUND"
+
+
+@pytest.mark.parametrize("days", [0, 91, -1])
+def test_queue_analytics_rejects_invalid_period(authenticated_client, days):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_queue_analytics",
+    ) as mock_analytics:
+        response = authenticated_client.get(
+            f"/api/v1/queues/queue-123/analytics?days={days}",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 422
+    mock_analytics.assert_not_called()
+
+# Queue ML model training API tests
+
+def test_student_cannot_train_queue_model(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.train_wait_time_model",
+    ) as mock_train:
+        response = authenticated_client.post(
+            "/api/v1/queues/queue-123/train-model",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 403
+    mock_train.assert_not_called()
+
+
+def test_staff_cannot_train_queue_model(authenticated_client):
+    with authenticate_role("STAFF"), patch(
+        "app.api.v1.queues.train_wait_time_model",
+    ) as mock_train:
+        response = authenticated_client.post(
+            "/api/v1/queues/queue-123/train-model",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 403
+    mock_train.assert_not_called()
+
+
+def test_missing_queue_training_returns_404(authenticated_client):
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.get_queue",
+        return_value=None,
+    ), patch(
+        "app.api.v1.queues.train_wait_time_model",
+    ) as mock_train:
+        response = authenticated_client.post(
+            "/api/v1/queues/missing-queue/train-model",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "QUEUE_NOT_FOUND"
+    mock_train.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "training_status",
+    ["insufficient_data", "rejected"],
+)
+def test_unapproved_model_is_not_saved(
+    authenticated_client,
+    training_status,
+):
+    training_result = {
+        "status": training_status,
+        "queue_id": "queue-123",
+        "valid_records": 12,
+        "minimum_required": 30,
+    }
+
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.get_queue",
+        return_value=QUEUE_RESPONSE,
+    ), patch(
+        "app.api.v1.queues.train_wait_time_model",
+        return_value=training_result,
+    ) as mock_train, patch(
+        "app.api.v1.queues.save_approved_model",
+    ) as mock_save:
+        response = authenticated_client.post(
+            "/api/v1/queues/queue-123/train-model",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == training_status
+    assert response.json()["artifact_saved"] is False
+    mock_train.assert_called_once_with("queue-123")
+    mock_save.assert_not_called()
+
+
+def test_approved_model_is_saved_and_returned_without_model_object(
+    authenticated_client,
+):
+    model = object()
+    training_result = {
+        "status": "approved",
+        "queue_id": "queue-123",
+        "total_records": 100,
+        "training_records": 80,
+        "testing_records": 20,
+        "evaluation": {
+            "mae_seconds": 120.0,
+            "rmse_seconds": 150.0,
+            "r2_score": 0.75,
+            "baseline_mae_seconds": 200.0,
+            "approved": True,
+        },
+        "model": model,
+    }
+
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.get_queue",
+        return_value=QUEUE_RESPONSE,
+    ), patch(
+        "app.api.v1.queues.train_wait_time_model",
+        return_value=training_result,
+    ) as mock_train, patch(
+        "app.api.v1.queues.save_approved_model",
+    ) as mock_save:
+        response = authenticated_client.post(
+            "/api/v1/queues/queue-123/train-model",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "approved"
+    assert response.json()["artifact_saved"] is True
+    assert response.json()["evaluation"]["approved"] is True
+    assert "model" not in response.json()
+
+    mock_train.assert_called_once_with("queue-123")
+    mock_save.assert_called_once_with(training_result)
+
+# Queue insights API tests
+
+QUEUE_INSIGHTS_RESPONSE = {
+    "queue_id": "queue-123",
+    "campus_id": "campus-123",
+    "period_days": 7,
+    "total_entries": 10,
+    "peak_hour_utc": 10,
+    "peak_hour_entries": 5,
+    "average_wait_seconds": 300.0,
+    "average_service_seconds": 240.0,
+    "completion_rate_percent": 70.0,
+    "recommendations": ["Consider additional staffing around 10:00 UTC."],
+}
+
+CAMPUS_INSIGHTS_RESPONSE = {
+    "campus_id": "campus-123",
+    "period_days": 7,
+    "total_queues": 1,
+    "total_entries": 10,
+    "busiest_queue_id": "queue-123",
+    "busiest_queue_name": "Library Queue",
+    "busiest_queue_entries": 10,
+    "peak_hour_utc": 10,
+    "peak_hour_entries": 5,
+    "average_wait_seconds": 300.0,
+    "average_service_seconds": 240.0,
+    "completion_rate_percent": 70.0,
+    "queues": [
+        {
+            "queue_id": "queue-123",
+            "name": "Library Queue",
+            "total_entries": 10,
+            "completed_count": 7,
+            "average_wait_seconds": 300.0,
+            "average_service_seconds": 240.0,
+            "completion_rate_percent": 70.0,
+        }
+    ],
+    "recommendations": ["Review the busiest queue's staffing."],
+}
+
+
+def test_student_can_get_own_queue_insights(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_queue_insights",
+        return_value=QUEUE_INSIGHTS_RESPONSE,
+    ) as mock_insights:
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123/insights?days=7",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    assert response.json() == QUEUE_INSIGHTS_RESPONSE
+    mock_insights.assert_called_once_with(
+        queue_id="queue-123",
+        campus_id="campus-123",
+        days=7,
+    )
+
+
+def test_admin_can_get_queue_insights_globally(authenticated_client):
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.get_queue_insights",
+        return_value=QUEUE_INSIGHTS_RESPONSE,
+    ) as mock_insights:
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123/insights",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    mock_insights.assert_called_once_with(
+        queue_id="queue-123",
+        campus_id=None,
+        days=7,
+    )
+
+
+def test_queue_insights_from_another_campus_returns_404(authenticated_client):
+    from app.modules.queues.service import QueueCampusMismatchError
+
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_queue_insights",
+        side_effect=QueueCampusMismatchError(),
+    ) as mock_insights:
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123/insights",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "QUEUE_NOT_FOUND"
+    mock_insights.assert_called_once_with(
+        queue_id="queue-123",
+        campus_id="campus-123",
+        days=7,
+    )
+
+
+def test_staff_without_campus_cannot_get_queue_insights(authenticated_client):
+    with authenticate_role("STAFF", campus_id=None), patch(
+        "app.api.v1.queues.get_queue_insights",
+    ) as mock_insights:
+        response = authenticated_client.get(
+            "/api/v1/queues/queue-123/insights",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "CAMPUS_NOT_ASSIGNED"
+    mock_insights.assert_not_called()
+
+
+@pytest.mark.parametrize("days", [0, 91, -1])
+def test_queue_insights_reject_invalid_period(authenticated_client, days):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_queue_insights",
+    ) as mock_insights:
+        response = authenticated_client.get(
+            f"/api/v1/queues/queue-123/insights?days={days}",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 422
+    mock_insights.assert_not_called()
+
+
+def test_student_can_get_own_campus_queue_insights(authenticated_client):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_campus",
+        return_value={"id": "campus-123"},
+    ) as mock_get_campus, patch(
+        "app.api.v1.queues.get_campus_queue_insights",
+        return_value=CAMPUS_INSIGHTS_RESPONSE,
+    ) as mock_insights:
+        response = authenticated_client.get(
+            "/api/v1/queues/insights/campus?days=7",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    assert response.json() == CAMPUS_INSIGHTS_RESPONSE
+    mock_get_campus.assert_called_once_with("campus-123")
+    mock_insights.assert_called_once_with(
+        campus_id="campus-123",
+        days=7,
+    )
+
+
+def test_student_cannot_override_campus_for_campus_insights(
+    authenticated_client,
+):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_campus",
+    ) as mock_get_campus, patch(
+        "app.api.v1.queues.get_campus_queue_insights",
+    ) as mock_insights:
+        response = authenticated_client.get(
+            "/api/v1/queues/insights/campus?campus_id=another-campus",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "CAMPUS_NOT_FOUND"
+    mock_get_campus.assert_not_called()
+    mock_insights.assert_not_called()
+
+
+def test_admin_must_provide_campus_id_for_campus_insights(
+    authenticated_client,
+):
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.get_campus",
+    ) as mock_get_campus, patch(
+        "app.api.v1.queues.get_campus_queue_insights",
+    ) as mock_insights:
+        response = authenticated_client.get(
+            "/api/v1/queues/insights/campus",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "CAMPUS_ID_REQUIRED"
+    mock_get_campus.assert_not_called()
+    mock_insights.assert_not_called()
+
+
+def test_admin_can_get_insights_for_requested_campus(authenticated_client):
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.get_campus",
+        return_value={"id": "campus-456"},
+    ) as mock_get_campus, patch(
+        "app.api.v1.queues.get_campus_queue_insights",
+        return_value={
+            **CAMPUS_INSIGHTS_RESPONSE,
+            "campus_id": "campus-456",
+            "period_days": 14,
+        },
+    ) as mock_insights:
+        response = authenticated_client.get(
+            "/api/v1/queues/insights/campus?campus_id=campus-456&days=14",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 200
+    assert response.json()["campus_id"] == "campus-456"
+    assert response.json()["period_days"] == 14
+    mock_get_campus.assert_called_once_with("campus-456")
+    mock_insights.assert_called_once_with(
+        campus_id="campus-456",
+        days=14,
+    )
+
+
+def test_admin_getting_insights_for_missing_campus_returns_404(
+    authenticated_client,
+):
+    with authenticate_role("ADMIN"), patch(
+        "app.api.v1.queues.get_campus",
+        return_value=None,
+    ) as mock_get_campus, patch(
+        "app.api.v1.queues.get_campus_queue_insights",
+    ) as mock_insights:
+        response = authenticated_client.get(
+            "/api/v1/queues/insights/campus?campus_id=missing-campus",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "CAMPUS_NOT_FOUND"
+    mock_get_campus.assert_called_once_with("missing-campus")
+    mock_insights.assert_not_called()
+
+
+def test_staff_without_campus_cannot_get_campus_insights(authenticated_client):
+    with authenticate_role("STAFF", campus_id=None), patch(
+        "app.api.v1.queues.get_campus",
+    ) as mock_get_campus, patch(
+        "app.api.v1.queues.get_campus_queue_insights",
+    ) as mock_insights:
+        response = authenticated_client.get(
+            "/api/v1/queues/insights/campus",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "CAMPUS_NOT_ASSIGNED"
+    mock_get_campus.assert_not_called()
+    mock_insights.assert_not_called()
+
+
+@pytest.mark.parametrize("days", [0, 91, -1])
+def test_campus_insights_reject_invalid_period(authenticated_client, days):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.get_campus",
+    ) as mock_get_campus, patch(
+        "app.api.v1.queues.get_campus_queue_insights",
+    ) as mock_insights:
+        response = authenticated_client.get(
+            f"/api/v1/queues/insights/campus?days={days}",
+            headers=AUTH_HEADERS,
+        )
+
+    assert response.status_code == 422
+    mock_get_campus.assert_not_called()
+    mock_insights.assert_not_called()

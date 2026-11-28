@@ -293,3 +293,28 @@ def test_join_queue_calculates_wait_from_active_count(
 
     assert entry_write.args[1]["estimatedWaitMinutes"] == 15
     assert entry_write.args[1]["tokenNumber"] == 6
+
+def test_join_queue_captures_ml_training_features(
+    mock_entry_firestore,
+):
+    db, _, _ = mock_entry_firestore
+
+    with patch(
+        "app.modules.queues.entry_service.datetime"
+    ) as mock_datetime:
+        mock_datetime.now.return_value = NOW
+
+        join_queue(
+            "queue-123",
+            "student-789",
+            "campus-123",
+        )
+
+    entry_write = db.transaction.return_value.set.call_args_list[1]
+    entry_data = entry_write.args[1]
+
+    assert entry_data["queueLoadAtJoin"] == 0
+    assert entry_data["estimatedServiceMinutesAtJoin"] == 5
+    assert entry_data["joinedHourUtc"] == NOW.hour
+    assert entry_data["joinedDayOfWeekUtc"] == NOW.weekday()
+    assert entry_data["joinedAt"] == NOW

@@ -106,7 +106,7 @@ def get_queue(queue_id: str) -> dict[str, Any] | None:
 def list_queues(
     campus_id: str | None = None,
     active_only: bool = True,
-    limit: int = 50,
+    limit: int | None = 50,
 ) -> list[dict[str, Any]]:
     """List queues with optional campus and active-status filters."""
 
@@ -119,7 +119,10 @@ def list_queues(
     if active_only:
         query = query.where("isActive", "==", True)
 
-    snapshots = query.limit(limit).stream()
+    if limit is not None:
+        query = query.limit(limit)
+
+    snapshots = query.stream()
 
     return [
         serialize_queue(snapshot.id, snapshot.to_dict())

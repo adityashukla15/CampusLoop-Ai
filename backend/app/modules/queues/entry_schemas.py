@@ -18,6 +18,9 @@ class QueueEntryResponse(BaseModel):
     status: QueueEntryStatus
     estimated_wait_minutes: int = Field(ge=0)
     joined_at: datetime
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    service_duration_seconds: int | None = Field(default=None, ge=0)
 
 
 class QueueStatusResponse(BaseModel):
