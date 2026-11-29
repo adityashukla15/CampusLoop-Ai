@@ -5,6 +5,11 @@ from typing import Any
 from firebase_admin import firestore
 
 from app.database.firestore import get_firestore_client
+from app.modules.notifications.schemas import (
+    NotificationCreate,
+    NotificationType,
+)
+from app.modules.notifications.service import create_notification_safely
 from app.modules.queues.service import (
     QUEUES_COLLECTION,
     QueueNotFoundError,
@@ -14,6 +19,39 @@ from app.modules.queues.service import (
 QUEUE_ENTRIES_COLLECTION = "queue_entries"
 QUEUE_COUNTERS_COLLECTION = "queue_counters"
 QUEUE_ACTIVE_ENTRIES_COLLECTION = "queue_active_entries"
+
+
+def _notify_queue_entry_event(
+    entry_id: str,
+    entry_data: dict[str, Any],
+    notification_type: NotificationType,
+    title: str,
+    body: str,
+) -> None:
+    """Create an in-app notification and attempt push delivery safely."""
+
+    student_uid = entry_data.get("studentUid")
+
+    if not student_uid:
+        return
+
+    queue_id = entry_data.get("queueId", "")
+    token_number = entry_data.get("tokenNumber", 0)
+
+    notification_data = NotificationCreate(
+        user_id=student_uid,
+        type=notification_type,
+        title=title,
+        body=body,
+        event_key=f"queue-entry:{entry_id}:{notification_type.value.lower()}",
+        data={
+            "entry_id": entry_id,
+            "queue_id": queue_id,
+            "token_number": token_number,
+        },
+    )
+
+    create_notification_safely(notification_data)
 
 
 class QueueInactiveError(Exception):
@@ -249,9 +287,19 @@ def join_queue(
             "Queue entry creation could not be verified."
         )
 
+    entry_data = entry_snapshot.to_dict()
+
+    _notify_queue_entry_event(
+        entry_id=entry_snapshot.id,
+        entry_data=entry_data,
+        notification_type=NotificationType.QUEUE_JOINED,
+        title="Queue joined successfully",
+        body=f"You joined the queue with token #{entry_data.get('tokenNumber', 0)}.",
+    )
+
     return serialize_queue_entry(
         entry_snapshot.id,
-        entry_snapshot.to_dict(),
+        entry_data,
     )
 
 class QueueEntryNotFoundError(Exception):
@@ -268,6 +316,45 @@ class QueueEntryOwnershipError(Exception):
 
 class QueueEntryCampusMismatchError(Exception):
     pass
+
+
+
+def _notify_next_waiting_student(queue_id: str) -> None:
+    """Notify the next waiting student after a queue entry starts serving."""
+
+    try:
+        db = get_firestore_client()
+
+        next_waiting_entries = (
+            db.collection(QUEUE_ENTRIES_COLLECTION)
+            .where("queueId", "==", queue_id)
+            .where("status", "==", "WAITING")
+            .order_by("tokenNumber")
+            .limit(1)
+            .stream()
+        )
+
+        next_entry = next(iter(next_waiting_entries), None)
+
+        if next_entry is None:
+            return
+
+        entry_data = next_entry.to_dict() or {}
+
+        _notify_queue_entry_event(
+            entry_id=next_entry.id,
+            entry_data=entry_data,
+            notification_type=NotificationType.QUEUE_APPROACHING,
+            title="You're next in line",
+            body=(
+                f"Your queue token #{entry_data.get('tokenNumber', 0)} "
+                "is approaching. Please be ready."
+            ),
+        )
+
+    except Exception:
+        # An approaching alert must never interrupt queue operations.
+        return
 
 
 def _transition_queue_entry(
@@ -455,6 +542,42 @@ def _transition_queue_entry(
         **original_data,
         **transition_updates,
     }
+
+    notification_config = {
+        "SERVING": (
+            NotificationType.QUEUE_SERVING,
+            "Your turn has arrived",
+            f"Your queue token #{original_data.get('tokenNumber', 0)} is now being served.",
+        ),
+        "COMPLETED": (
+            NotificationType.QUEUE_COMPLETED,
+            "Service completed",
+            f"Your service for token #{original_data.get('tokenNumber', 0)} has been completed.",
+        ),
+        "CANCELLED": (
+            NotificationType.QUEUE_CANCELLED,
+            "Queue entry cancelled",
+            f"Your queue token #{original_data.get('tokenNumber', 0)} has been cancelled.",
+        ),
+    }
+
+    notification_config_for_status = notification_config.get(target_status)
+
+    if notification_config_for_status:
+        notification_type, title, body = notification_config_for_status
+
+        _notify_queue_entry_event(
+            entry_id=entry_id,
+            entry_data=updated_data,
+            notification_type=notification_type,
+            title=title,
+            body=body,
+        )
+
+    if target_status == "SERVING":
+        _notify_next_waiting_student(
+            queue_id=original_data["queueId"],
+        )
 
     return serialize_queue_entry(
         entry_id,

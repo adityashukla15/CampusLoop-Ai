@@ -318,3 +318,31 @@ def test_join_queue_captures_ml_training_features(
     assert entry_data["joinedHourUtc"] == NOW.hour
     assert entry_data["joinedDayOfWeekUtc"] == NOW.weekday()
     assert entry_data["joinedAt"] == NOW
+
+def test_join_queue_creates_joined_notification(mock_entry_firestore):
+    _, _, references = mock_entry_firestore
+
+    references["queue_entries"].get.return_value = make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "campusId": "campus-123",
+            "studentUid": "student-123",
+            "tokenNumber": 1,
+            "status": "WAITING",
+            "estimatedWaitMinutes": 0,
+            "joinedAt": NOW,
+        }
+    )
+
+    with patch(
+        "app.modules.queues.entry_service.create_notification_safely"
+    ) as mock_notify:
+        result = join_queue("queue-123", "student-123", "campus-123")
+
+    assert result["status"] == "WAITING"
+    mock_notify.assert_called_once()
+
+    notification = mock_notify.call_args.args[0]
+    assert notification.user_id == "student-123"
+    assert notification.type.value == "QUEUE_JOINED"
+    assert notification.event_key == "queue-entry:entry-123:queue_joined"

@@ -4,6 +4,7 @@ from app.core.security import get_active_campus_user, require_roles
 from app.modules.auth.enums import UserRole
 from app.modules.queues.schemas import QueueCreate, QueueResponse, QueueUpdate
 from app.modules.queues.analytics_schemas import QueueAnalyticsResponse
+from app.modules.queues.alert_schemas import QueueAlertEvaluationResponse
 from app.modules.queues.insights_schemas import (
     QueueInsightsResponse,
     CampusQueueInsightsResponse,
@@ -32,6 +33,7 @@ from app.modules.queues.entry_schemas import (
 )
 from app.modules.queues.prediction_service import get_queue_status
 from app.modules.queues.analytics_service import get_queue_analytics
+from app.modules.queues.alert_service import evaluate_queue_alerts
 from app.modules.queues.training import train_wait_time_model
 from app.modules.queues.model_registry import save_approved_model
 from app.modules.queues.entry_service import (
@@ -554,6 +556,54 @@ def pause_or_resume_queue(
         )
 
     except QueueCampusMismatchError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "QUEUE_NOT_FOUND",
+                "message": "Queue does not exist.",
+            },
+        )
+
+@router.post(
+    "/{queue_id}/alerts/evaluate",
+    response_model=QueueAlertEvaluationResponse,
+)
+def evaluate_queue_alerts_endpoint(
+    queue_id: str,
+    delay_threshold_minutes: int = Query(default=30, ge=1, le=240),
+    overload_threshold_percent: int = Query(default=80, ge=1, le=100),
+    campus_user: dict = Depends(
+        require_roles(UserRole.ADMIN, UserRole.STAFF)
+    ),
+):
+    profile = campus_user["profile"]
+    is_admin = profile.get("role") == UserRole.ADMIN.value
+
+    campus_id = (
+        None if is_admin else get_profile_campus_id(campus_user)
+    )
+
+    queue = get_queue(queue_id)
+
+    if queue is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "code": "QUEUE_NOT_FOUND",
+                "message": "Queue does not exist.",
+            },
+        )
+
+    ensure_queue_access(queue, campus_user)
+
+    try:
+        return evaluate_queue_alerts(
+            queue_id=queue_id,
+            campus_id=campus_id,
+            delay_threshold_minutes=delay_threshold_minutes,
+            overload_threshold_percent=overload_threshold_percent,
+        )
+    except (ValueError, PermissionError):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={

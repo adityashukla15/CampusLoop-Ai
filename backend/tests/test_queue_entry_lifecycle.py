@@ -30,6 +30,40 @@ def make_snapshot(
     return snapshot
 
 
+def configure_approaching_query(collection, snapshots):
+    queue_query = MagicMock()
+    status_query = MagicMock()
+    ordered_query = MagicMock()
+    limited_query = MagicMock()
+
+    collection.where.return_value = queue_query
+    queue_query.where.return_value = status_query
+    status_query.order_by.return_value = ordered_query
+    ordered_query.limit.return_value = limited_query
+    limited_query.stream.return_value = snapshots
+
+    return queue_query, status_query, ordered_query, limited_query
+
+
+def make_waiting_entry_snapshot(
+    entry_id,
+    student_uid,
+    token_number,
+):
+    return make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "campusId": "campus-123",
+            "studentUid": student_uid,
+            "tokenNumber": token_number,
+            "status": "WAITING",
+            "estimatedWaitMinutes": token_number,
+            "joinedAt": NOW,
+        },
+        document_id=entry_id,
+    )
+
+
 @pytest.fixture
 def mock_lifecycle_firestore():
     db = MagicMock()
@@ -446,3 +480,215 @@ def test_cancel_does_not_record_service_completion_metrics(
     assert "startedAt" not in entry_updates
     assert "completedAt" not in entry_updates
     assert "serviceDurationSeconds" not in entry_updates
+
+def test_start_serving_creates_notification(mock_lifecycle_firestore):
+    with patch(
+        "app.modules.queues.entry_service.create_notification_safely"
+    ) as mock_notify:
+        result = start_serving("entry-123", "campus-123")
+
+    assert result["status"] == "SERVING"
+    mock_notify.assert_called_once()
+
+    notification = mock_notify.call_args.args[0]
+    assert notification.user_id == "student-123"
+    assert notification.type.value == "QUEUE_SERVING"
+
+
+def test_cancel_creates_notification(mock_lifecycle_firestore):
+    with patch(
+        "app.modules.queues.entry_service.create_notification_safely"
+    ) as mock_notify:
+        result = cancel_queue_entry("entry-123", "student-123")
+
+    assert result["status"] == "CANCELLED"
+    mock_notify.assert_called_once()
+
+    notification = mock_notify.call_args.args[0]
+    assert notification.user_id == "student-123"
+    assert notification.type.value == "QUEUE_CANCELLED"
+
+
+def test_complete_creates_notification(mock_lifecycle_firestore):
+    _, _, references = mock_lifecycle_firestore
+
+    references["queue_entries"].get.return_value = make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "campusId": "campus-123",
+            "studentUid": "student-123",
+            "tokenNumber": 7,
+            "status": "SERVING",
+            "estimatedWaitMinutes": 10,
+            "joinedAt": NOW,
+        }
+    )
+
+    references["queue_active_entries"].get.return_value = make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "studentUid": "student-123",
+            "entryId": "entry-123",
+            "status": "SERVING",
+        }
+    )
+
+    with patch(
+        "app.modules.queues.entry_service.create_notification_safely"
+    ) as mock_notify:
+        result = complete_queue_entry("entry-123", "campus-123")
+
+    assert result["status"] == "COMPLETED"
+    mock_notify.assert_called_once()
+
+    notification = mock_notify.call_args.args[0]
+    assert notification.user_id == "student-123"
+    assert notification.type.value == "QUEUE_COMPLETED"
+
+
+def test_failed_transition_does_not_create_notification(
+    mock_lifecycle_firestore,
+):
+    with patch(
+        "app.modules.queues.entry_service.create_notification_safely"
+    ) as mock_notify:
+        with pytest.raises(QueueEntryOwnershipError):
+            cancel_queue_entry("entry-123", "another-student")
+
+    mock_notify.assert_not_called()
+
+
+def test_start_serving_notifies_only_next_waiting_student(
+    mock_lifecycle_firestore,
+):
+    _, collections, _ = mock_lifecycle_firestore
+    queue_query, status_query, ordered_query, limited_query = (
+        configure_approaching_query(
+            collections["queue_entries"],
+            [
+                make_waiting_entry_snapshot(
+                    "entry-next",
+                    "student-next",
+                    8,
+                ),
+                make_waiting_entry_snapshot(
+                    "entry-after-next",
+                    "student-after-next",
+                    9,
+                ),
+            ],
+        )
+    )
+
+    with patch(
+        "app.modules.queues.entry_service.create_notification_safely"
+    ) as mock_notify:
+        result = start_serving("entry-123", "campus-123")
+
+    assert result["status"] == "SERVING"
+    collections["queue_entries"].where.assert_called_once_with(
+        "queueId",
+        "==",
+        "queue-123",
+    )
+    queue_query.where.assert_called_once_with(
+        "status",
+        "==",
+        "WAITING",
+    )
+    status_query.order_by.assert_called_once_with("tokenNumber")
+    ordered_query.limit.assert_called_once_with(1)
+
+    notifications = [
+        call.args[0]
+        for call in mock_notify.call_args_list
+    ]
+    approaching_notifications = [
+        notification
+        for notification in notifications
+        if notification.type.value == "QUEUE_APPROACHING"
+    ]
+
+    assert len(approaching_notifications) == 1
+    approaching = approaching_notifications[0]
+    assert approaching.user_id == "student-next"
+    assert approaching.data == {
+        "entry_id": "entry-next",
+        "queue_id": "queue-123",
+        "token_number": 8,
+    }
+
+
+def test_start_serving_does_not_notify_when_no_student_is_waiting(
+    mock_lifecycle_firestore,
+):
+    _, collections, _ = mock_lifecycle_firestore
+    _, _, _, limited_query = configure_approaching_query(
+        collections["queue_entries"],
+        [],
+    )
+
+    with patch(
+        "app.modules.queues.entry_service.create_notification_safely"
+    ) as mock_notify:
+        result = start_serving("entry-123", "campus-123")
+
+    assert result["status"] == "SERVING"
+    limited_query.stream.assert_called_once_with()
+    assert [
+        call.args[0].type.value
+        for call in mock_notify.call_args_list
+    ] == ["QUEUE_SERVING"]
+
+
+def test_approaching_query_failure_does_not_break_serving_transition(
+    mock_lifecycle_firestore,
+):
+    _, collections, _ = mock_lifecycle_firestore
+    _, _, _, limited_query = configure_approaching_query(
+        collections["queue_entries"],
+        [],
+    )
+    limited_query.stream.side_effect = RuntimeError(
+        "Firestore unavailable"
+    )
+
+    with patch(
+        "app.modules.queues.entry_service.create_notification_safely"
+    ) as mock_notify:
+        result = start_serving("entry-123", "campus-123")
+
+    assert result["status"] == "SERVING"
+    assert [
+        call.args[0].type.value
+        for call in mock_notify.call_args_list
+    ] == ["QUEUE_SERVING"]
+
+
+def test_approaching_notification_failure_does_not_break_serving_transition(
+    mock_lifecycle_firestore,
+):
+    _, collections, _ = mock_lifecycle_firestore
+    configure_approaching_query(
+        collections["queue_entries"],
+        [
+            make_waiting_entry_snapshot(
+                "entry-next",
+                "student-next",
+                8,
+            ),
+        ],
+    )
+
+    with patch(
+        "app.modules.queues.entry_service.create_notification_safely",
+        side_effect=[None, RuntimeError("Notification service unavailable")],
+    ) as mock_notify:
+        result = start_serving("entry-123", "campus-123")
+
+    assert result["status"] == "SERVING"
+    assert mock_notify.call_count == 2
+    assert [
+        call.args[0].type.value
+        for call in mock_notify.call_args_list
+    ] == ["QUEUE_SERVING", "QUEUE_APPROACHING"]
