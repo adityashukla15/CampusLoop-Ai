@@ -1,0 +1,396 @@
+from datetime import datetime, timezone
+import logging
+from typing import Any
+from uuid import uuid4
+
+from firebase_admin import firestore
+from imagekitio import ImageKit
+
+from app.core.config import settings
+from app.database.firestore import get_firestore_client
+
+
+REPORTS_COLLECTION = "lost_found_reports"
+AUDIT_COLLECTION = "lost_found_audit_logs"
+IMAGE_FOLDER = "/campusloop/lost-found/"
+MAX_IMAGE_SIZE = 5 * 1024 * 1024
+logger = logging.getLogger(__name__)
+
+
+class ImageKitConfigurationError(RuntimeError):
+    pass
+
+
+class InvalidImageError(ValueError):
+    pass
+
+
+class ImageKitUploadError(RuntimeError):
+    pass
+
+
+class ImageKitSigningError(RuntimeError):
+    pass
+
+
+class ImageKitDeleteError(RuntimeError):
+    pass
+
+
+def _detect_image(content: bytes) -> tuple[str, str] | None:
+    if content.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg", "jpg"
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png", "png"
+    if content.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif", "gif"
+    if len(content) >= 12 and content.startswith(b"RIFF") and content[8:12] == b"WEBP":
+        return "image/webp", "webp"
+    return None
+
+
+def get_imagekit_client() -> ImageKit:
+    if not settings.IMAGEKIT_PRIVATE_KEY or not settings.IMAGEKIT_URL_ENDPOINT:
+        raise ImageKitConfigurationError(
+            "ImageKit is not configured. Set IMAGEKIT_PRIVATE_KEY and IMAGEKIT_URL_ENDPOINT."
+        )
+    return ImageKit(
+        private_key=settings.IMAGEKIT_PRIVATE_KEY,
+        base_url=settings.IMAGEKIT_URL_ENDPOINT,
+    )
+
+
+def build_signed_url(file_name: str) -> str:
+    if not settings.IMAGEKIT_URL_ENDPOINT:
+        raise ImageKitConfigurationError(
+            "ImageKit is not configured. Set IMAGEKIT_URL_ENDPOINT."
+        )
+    expiry = settings.IMAGEKIT_SIGNED_URL_EXPIRY_SECONDS
+    if expiry < 1 or expiry > 3600:
+        raise ImageKitConfigurationError(
+            "IMAGEKIT_SIGNED_URL_EXPIRY_SECONDS must be between 1 and 3600."
+        )
+    client = get_imagekit_client()
+    try:
+        return client.helper.build_url(
+            src=f"{IMAGE_FOLDER}{file_name}",
+            signed=True,
+            expires_in=expiry,
+            url_endpoint=settings.IMAGEKIT_URL_ENDPOINT,
+        )
+    except Exception as exc:
+        raise ImageKitSigningError("Could not generate signed ImageKit URL.") from exc
+
+
+def _sdk_value(response: Any, name: str, default: Any = None) -> Any:
+    if isinstance(response, dict):
+        return response.get(name, default)
+    return getattr(response, name, default)
+
+
+def _safe_delete(
+    file_id: str,
+    db,
+    report_id: str,
+    image_id: str,
+    uploader_uid: str,
+    campus_id: str,
+) -> bool:
+    try:
+        get_imagekit_client().files.delete(file_id)
+        return True
+    except Exception:
+        logger.error(
+            "ImageKit cleanup failed after an upload error "
+            "(report_id=%s, image_id=%s); manual provider cleanup may be required.",
+            report_id,
+            image_id,
+        )
+        try:
+            db.collection(AUDIT_COLLECTION).document().set({
+                "claimId": None,
+                "reportId": report_id,
+                "actorUid": uploader_uid,
+                "action": "IMAGE_UPLOAD_CLEANUP_REQUIRED",
+                "campusId": campus_id,
+                "details": {
+                    "imageId": image_id,
+                    "fileId": file_id,
+                },
+                "createdAt": firestore.SERVER_TIMESTAMP,
+            })
+        except Exception:
+            logger.error(
+                "ImageKit upload cleanup recovery record could not be saved "
+                "(report_id=%s, image_id=%s).",
+                report_id,
+                image_id,
+            )
+        return False
+
+
+def upload_report_image(
+    report_id: str,
+    uploader_uid: str,
+    campus_id: str,
+    content: bytes,
+) -> dict[str, Any]:
+    if len(content) > MAX_IMAGE_SIZE:
+        raise InvalidImageError("Image exceeds the 5 MB size limit.")
+    detected = _detect_image(content)
+    if detected is None:
+        raise InvalidImageError("Unsupported or invalid image content.")
+    mime_type, extension = detected
+
+    db = get_firestore_client()
+    report_ref = db.collection(REPORTS_COLLECTION).document(report_id)
+    snapshot = report_ref.get()
+    if not snapshot.exists:
+        raise FileNotFoundError("Report does not exist.")
+    report_data = snapshot.to_dict()
+    if report_data.get("campusId") != campus_id:
+        raise PermissionError("Report belongs to another campus.")
+
+    image_id = uuid4().hex
+    file_name = f"{uuid4().hex}.{extension}"
+    client = get_imagekit_client()
+    try:
+        upload_args = dict(
+            file=content,
+            file_name=file_name,
+            folder=IMAGE_FOLDER,
+            use_unique_file_name=True,
+            is_private_file=True,
+        )
+        if settings.IMAGEKIT_PUBLIC_KEY:
+            upload_args["public_key"] = settings.IMAGEKIT_PUBLIC_KEY
+        response = client.files.upload(**upload_args)
+    except Exception as exc:
+        raise ImageKitUploadError("ImageKit upload failed.") from exc
+
+    file_id = _sdk_value(response, "file_id") or _sdk_value(response, "fileId")
+    url = _sdk_value(response, "url")
+    file_size = _sdk_value(response, "size", len(content))
+    if not file_id:
+        raise ImageKitUploadError("ImageKit returned no file ID.")
+    if not url:
+        _safe_delete(file_id, db, report_id, image_id, uploader_uid, campus_id)
+        raise ImageKitUploadError("ImageKit returned no delivery URL.")
+
+    try:
+        signed_url = build_signed_url(file_name)
+    except (ImageKitConfigurationError, ImageKitSigningError):
+        _safe_delete(file_id, db, report_id, image_id, uploader_uid, campus_id)
+        raise
+
+    metadata = {
+        "image_id": image_id,
+        "file_id": file_id,
+        "file_name": file_name,
+        "url": url,
+        "file_size": int(file_size),
+        "mime_type": mime_type,
+        "uploaded_by": uploader_uid,
+        "uploaded_at": datetime.now(timezone.utc),
+    }
+    audit_ref = db.collection(AUDIT_COLLECTION).document()
+    try:
+        transaction = db.transaction()
+
+        @firestore.transactional
+        def persist(transaction):
+            latest = report_ref.get(transaction=transaction)
+            if not latest.exists:
+                raise FileNotFoundError("Report does not exist.")
+            latest_data = latest.to_dict()
+            if latest_data.get("campusId") != campus_id:
+                raise PermissionError("Report belongs to another campus.")
+            latest_images = list(latest_data.get("images", []))
+            if any(image.get("image_id") == metadata["image_id"] for image in latest_images):
+                return
+            latest_images.append(metadata)
+            transaction.update(report_ref, {
+                "images": latest_images,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
+            })
+            transaction.set(audit_ref, {
+                "claimId": None,
+                "reportId": report_id,
+                "actorUid": uploader_uid,
+                "action": "IMAGE_UPLOADED",
+                "campusId": campus_id,
+                "details": {"imageId": metadata["image_id"], "mimeType": mime_type},
+                "createdAt": firestore.SERVER_TIMESTAMP,
+            })
+
+        persist(transaction)
+    except (FileNotFoundError, PermissionError):
+        _safe_delete(file_id, db, report_id, image_id, uploader_uid, campus_id)
+        raise
+    except Exception as exc:
+        _safe_delete(file_id, db, report_id, image_id, uploader_uid, campus_id)
+        raise RuntimeError("Report image metadata could not be saved.") from exc
+    return {
+        "image_id": metadata["image_id"],
+        "signed_url": signed_url,
+        "file_size": metadata["file_size"],
+        "mime_type": metadata["mime_type"],
+        "uploaded_at": metadata["uploaded_at"],
+    }
+
+
+def list_report_images(report_id: str, campus_id: str) -> list[dict[str, Any]]:
+    db = get_firestore_client()
+    snapshot = db.collection(REPORTS_COLLECTION).document(report_id).get()
+    if not snapshot.exists:
+        raise FileNotFoundError("Report does not exist.")
+    data = snapshot.to_dict()
+    if data.get("campusId") != campus_id:
+        raise PermissionError("Report belongs to another campus.")
+    public_images = []
+    for image in data.get("images", []):
+        public_images.append({
+            "image_id": image["image_id"],
+            "signed_url": build_signed_url(image["file_name"]),
+            "file_size": image.get("file_size", 0),
+            "mime_type": image["mime_type"],
+            "uploaded_at": image["uploaded_at"],
+        })
+    return public_images
+
+
+def delete_report_image(
+    report_id: str,
+    image_id: str,
+    campus_id: str,
+    actor_uid: str | None = None,
+) -> None:
+    db = get_firestore_client()
+    report_ref = db.collection(REPORTS_COLLECTION).document(report_id)
+    snapshot = report_ref.get()
+    if not snapshot.exists:
+        raise FileNotFoundError("Report does not exist.")
+    data = snapshot.to_dict()
+    if data.get("campusId") != campus_id:
+        raise PermissionError("Report belongs to another campus.")
+    images = list(data.get("images", []))
+    target = next((image for image in images if image.get("image_id") == image_id), None)
+    if target is None:
+        return
+
+    client = get_imagekit_client()
+    transaction = db.transaction()
+    audit_ref = db.collection(AUDIT_COLLECTION).document()
+    removed_metadata = []
+
+    @firestore.transactional
+    def remove_metadata(transaction):
+        removed_metadata.clear()
+        latest = report_ref.get(transaction=transaction)
+        if not latest.exists:
+            raise FileNotFoundError("Report does not exist.")
+        latest_data = latest.to_dict()
+        if latest_data.get("campusId") != campus_id:
+            raise PermissionError("Report belongs to another campus.")
+        latest_images = list(latest_data.get("images", []))
+        latest_target = next(
+            (image for image in latest_images if image.get("image_id") == image_id),
+            None,
+        )
+        if latest_target is None:
+            return False
+        removed_metadata.append(latest_target)
+        remaining = [image for image in latest_images if image.get("image_id") != image_id]
+        transaction.update(report_ref, {
+            "images": remaining,
+            "updatedAt": firestore.SERVER_TIMESTAMP,
+        })
+        transaction.set(audit_ref, {
+            "claimId": None,
+            "reportId": report_id,
+            "actorUid": actor_uid or "SYSTEM",
+            "action": "IMAGE_DELETE_STARTED",
+            "campusId": campus_id,
+            "details": {
+                "imageId": image_id,
+                "fileId": latest_target["file_id"],
+            },
+            "createdAt": firestore.SERVER_TIMESTAMP,
+        })
+        return True
+
+    if not remove_metadata(transaction):
+        return
+
+    try:
+        client.files.delete(removed_metadata[0]["file_id"])
+    except Exception as exc:
+        restoration_failed = False
+        try:
+            restore_transaction = db.transaction()
+
+            @firestore.transactional
+            def restore_metadata(transaction):
+                latest = report_ref.get(transaction=transaction)
+                if not latest.exists:
+                    raise FileNotFoundError("Report disappeared during image deletion recovery.")
+                latest_data = latest.to_dict()
+                latest_images = list(latest_data.get("images", []))
+                if not any(image.get("image_id") == image_id for image in latest_images):
+                    latest_images.append(removed_metadata[0])
+                    transaction.update(report_ref, {
+                        "images": latest_images,
+                        "updatedAt": firestore.SERVER_TIMESTAMP,
+                    })
+                transaction.update(audit_ref, {
+                    "action": "IMAGE_DELETE_FAILED",
+                    "details": {
+                        "imageId": image_id,
+                        "metadataRestored": True,
+                    },
+                })
+
+            restore_metadata(restore_transaction)
+        except Exception:
+            restoration_failed = True
+            logger.error(
+                "Image metadata restoration failed after provider deletion failure "
+                "(report_id=%s, image_id=%s); manual reconciliation is required.",
+                report_id,
+                image_id,
+            )
+            try:
+                audit_ref.update({
+                    "action": "IMAGE_DELETE_RECOVERY_REQUIRED",
+                    "details": {
+                        "imageId": image_id,
+                        "fileId": removed_metadata[0]["file_id"],
+                        "metadataRestored": False,
+                    },
+                })
+            except Exception:
+                logger.error(
+                    "Could not update the image deletion audit record "
+                    "(report_id=%s, image_id=%s).",
+                    report_id,
+                    image_id,
+                )
+        message = (
+            "Image deletion failed and metadata recovery requires attention."
+            if restoration_failed
+            else "ImageKit deletion failed."
+        )
+        raise ImageKitDeleteError(message) from exc
+
+    try:
+        audit_ref.update({
+            "action": "IMAGE_DELETED",
+            "details": {"imageId": image_id},
+        })
+    except Exception:
+        logger.error(
+            "Image deletion succeeded but its audit record could not be finalized "
+            "(report_id=%s, image_id=%s).",
+            report_id,
+            image_id,
+        )

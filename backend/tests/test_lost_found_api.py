@@ -1,0 +1,243 @@
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core import security
+from app.main import app
+from app.modules.lost_found.image_service import ImageKitSigningError
+from app.modules.lost_found.service import ReportNotFoundError, ReportStateError
+
+
+TEST_USER = {"uid": "lost-user", "email": "lost@example.com", "email_verified": True}
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
+
+
+@pytest.fixture
+def authenticated_client():
+    with patch.object(security, "get_firebase_app", return_value=object()), patch.object(
+        security.auth, "verify_id_token", return_value=TEST_USER
+    ):
+        yield TestClient(app)
+
+
+def authenticate(role="STUDENT", status="ACTIVE", campus="campus-1"):
+    return patch(
+        "app.core.security.get_user_profile",
+        return_value={"uid": TEST_USER["uid"], "role": role, "status": status, "campusId": campus},
+    )
+
+
+def test_lost_found_requires_authentication(authenticated_client):
+    response = authenticated_client.get("/api/v1/lost-found/reports")
+    assert response.status_code == 401
+
+
+def test_lost_found_rejects_suspended_user(authenticated_client):
+    with authenticate(status="SUSPENDED"), patch("app.api.v1.lost_found.list_reports"):
+        response = authenticated_client.get(
+            "/api/v1/lost-found/reports",
+            headers={"Authorization": "Bearer test"},
+        )
+    assert response.status_code == 403
+
+
+def test_review_claim_maps_missing_report_to_404(authenticated_client):
+    with authenticate(role="STAFF"), patch(
+        "app.api.v1.lost_found.review_claim",
+        side_effect=ReportNotFoundError("Report does not exist."),
+    ):
+        response = authenticated_client.patch(
+            "/api/v1/lost-found/claims/claim-1/review",
+            json={"decision": "APPROVED"},
+            headers={"Authorization": "Bearer test"},
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "REPORT_NOT_FOUND"
+
+
+def test_cancel_claim_maps_missing_report_to_404(authenticated_client):
+    with authenticate(), patch(
+        "app.api.v1.lost_found.cancel_claim",
+        side_effect=ReportNotFoundError("Report does not exist."),
+    ):
+        response = authenticated_client.post(
+            "/api/v1/lost-found/claims/claim-1/cancel",
+            headers={"Authorization": "Bearer test"},
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "REPORT_NOT_FOUND"
+
+
+def test_cancel_claim_maps_terminal_report_to_409(authenticated_client):
+    with authenticate(), patch(
+        "app.api.v1.lost_found.cancel_claim",
+        side_effect=ReportStateError("This report is already terminal."),
+    ):
+        response = authenticated_client.post(
+            "/api/v1/lost-found/claims/claim-1/cancel",
+            headers={"Authorization": "Bearer test"},
+        )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "REPORT_NOT_CANCELLABLE"
+
+
+def test_upload_image_returns_only_public_metadata(authenticated_client):
+    private_metadata = {
+        "image_id": "image-1",
+        "file_id": "private-file-id",
+        "file_name": "internal-random-name.png",
+        "url": "https://ik.imagekit.io/public/permanent.png",
+        "file_size": len(PNG),
+        "mime_type": "image/png",
+        "uploaded_by": TEST_USER["uid"],
+        "uploaded_at": "2026-12-01T00:00:00Z",
+        "signed_url": "https://ik.imagekit.io/private/signed.png?ik-t=123&ik-s=sig",
+    }
+    with authenticate(), patch(
+        "app.api.v1.lost_found.get_report",
+        return_value={"reporter_uid": TEST_USER["uid"], "campus_id": "campus-1"},
+    ), patch(
+        "app.api.v1.lost_found.upload_report_image",
+        return_value=private_metadata,
+    ) as upload:
+        response = authenticated_client.post(
+            "/api/v1/lost-found/reports/report-1/images",
+            files={"file": ("user-controlled-name.txt", PNG, "text/plain")},
+            headers={"Authorization": "Bearer test"},
+        )
+
+    assert response.status_code == 201
+    result = response.json()
+    assert set(result) == {
+        "image_id",
+        "signed_url",
+        "file_size",
+        "mime_type",
+        "uploaded_at",
+    }
+    assert result["image_id"] == "image-1"
+    assert result["signed_url"] == private_metadata["signed_url"]
+    serialized = response.text
+    for private_field in ("file_id", "file_name", "uploaded_by"):
+        assert private_field not in serialized
+    assert private_metadata["url"] not in serialized
+    upload.assert_called_once_with("report-1", TEST_USER["uid"], "campus-1", PNG)
+
+
+def test_upload_signing_failure_returns_safe_error_without_metadata(authenticated_client):
+    with authenticate(), patch(
+        "app.api.v1.lost_found.get_report",
+        return_value={"reporter_uid": TEST_USER["uid"], "campus_id": "campus-1"},
+    ), patch(
+        "app.api.v1.lost_found.upload_report_image",
+        side_effect=ImageKitSigningError("provider-specific private failure"),
+    ) as upload:
+        response = authenticated_client.post(
+            "/api/v1/lost-found/reports/report-1/images",
+            files={"file": ("image.png", PNG, "image/png")},
+            headers={"Authorization": "Bearer test"},
+        )
+
+    assert response.status_code == 502
+    assert response.json()["detail"]["code"] == "IMAGEKIT_SIGNING_FAILED"
+    assert "provider-specific private failure" not in response.text
+    upload.assert_called_once()
+
+
+def test_upload_image_rejects_cross_campus_before_upload(authenticated_client):
+    from app.modules.lost_found.service import ReportCampusMismatchError
+
+    with authenticate(campus="campus-2"), patch(
+        "app.api.v1.lost_found.get_report",
+        side_effect=ReportCampusMismatchError("different campus"),
+    ), patch("app.api.v1.lost_found.upload_report_image") as upload:
+        response = authenticated_client.post(
+            "/api/v1/lost-found/reports/report-1/images",
+            files={"file": ("image.png", PNG, "image/png")},
+            headers={"Authorization": "Bearer test"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "CAMPUS_MISMATCH"
+    upload.assert_not_called()
+
+
+def test_upload_image_rejects_non_owner_before_upload(authenticated_client):
+    with authenticate(), patch(
+        "app.api.v1.lost_found.get_report",
+        return_value={"reporter_uid": "another-user", "campus_id": "campus-1"},
+    ), patch("app.api.v1.lost_found.upload_report_image") as upload:
+        response = authenticated_client.post(
+            "/api/v1/lost-found/reports/report-1/images",
+            files={"file": ("image.png", PNG, "image/png")},
+            headers={"Authorization": "Bearer test"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "REPORT_NOT_OWNED"
+    upload.assert_not_called()
+
+
+def test_list_images_signing_failure_returns_safe_502(authenticated_client):
+    with authenticate(), patch(
+        "app.api.v1.lost_found.list_report_images",
+        side_effect=ImageKitSigningError("private provider response and credentials"),
+    ):
+        response = authenticated_client.get(
+            "/api/v1/lost-found/reports/report-1/images",
+            headers={"Authorization": "Bearer test-token"},
+        )
+
+    assert response.status_code == 502
+    assert response.json()["detail"]["code"] == "IMAGEKIT_SIGNING_FAILED"
+    assert "private provider response" not in response.text
+    assert "credentials" not in response.text
+
+
+def test_matches_exhaust_scan_but_mark_top_results_truncated(authenticated_client):
+    scored_matches = [
+        {
+            "candidate_report_id": f"candidate-{index}",
+            "similarity_score": 0.5,
+            "confidence_score": 0.5,
+            "matching_factors": {
+                "title": 0.5,
+                "description": 0.5,
+                "category": 0.5,
+                "location": 0.5,
+                "date": 0.5,
+            },
+            "explanation": "Potential match.",
+        }
+        for index in range(101)
+    ]
+    source = {
+        "id": "source",
+        "reporter_uid": "source-owner",
+        "report_type": "LOST",
+        "campus_id": "campus-1",
+    }
+
+    with authenticate(), patch(
+        "app.api.v1.lost_found.get_report",
+        return_value=source,
+    ), patch(
+        "app.api.v1.lost_found.iter_matching_reports",
+        return_value=iter(()),
+    ), patch(
+        "app.api.v1.lost_found.find_matches",
+        return_value=scored_matches,
+    ) as find, patch("app.api.v1.lost_found.notify"):
+        response = authenticated_client.get(
+            "/api/v1/lost-found/reports/source/matches",
+            headers={"Authorization": "Bearer test-token"},
+        )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 100
+    assert response.headers["x-matches-truncated"] == "true"
+    assert find.call_args.kwargs["max_results"] == 101

@@ -23,6 +23,11 @@ class Settings(BaseSettings):
         "./secrets/firebase-service-account.json"
     )
 
+    IMAGEKIT_PUBLIC_KEY: str | None = None
+    IMAGEKIT_PRIVATE_KEY: str | None = None
+    IMAGEKIT_URL_ENDPOINT: str | None = None
+    IMAGEKIT_SIGNED_URL_EXPIRY_SECONDS: int = 120
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
