@@ -122,3 +122,111 @@ firebase deploy --only firestore:indexes --project <firebase-project-id>
 The Firebase CLI must be installed and authenticated. `firebase init firestore`
 creates local configuration only; review/merge the indexes before deployment.
 No production Firestore data or indexes were changed during this implementation.
+
+# Announcements Firestore Composite Indexes
+
+Deployment status: **Not deployed or verified**. No Firebase configuration or
+index manifest is present in this repository, and no remote index state was
+inspected. These are the composite index shapes for the announcement feed
+queries implemented in `app/modules/announcements/service.py`.
+
+## announcements
+
+### Campus-wide published announcement feed (ADMIN)
+- Collection: `announcements`
+- Fields:
+  - `campusId` ASC
+  - `status` ASC
+  - `publishedAt` DESC
+- Required by: `GET /api/v1/announcements` for ADMIN users.
+- The ADMIN feed does not apply an audience-role filter.
+
+### Audience-targeted published announcement feed
+- Collection: `announcements`
+- Fields:
+  - `campusId` ASC
+  - `status` ASC
+  - `targetRoles` ARRAY_CONTAINS
+  - `publishedAt` DESC
+- Required by: `GET /api/v1/announcements` for STUDENT, FACULTY,
+  and STAFF users.
+- `targetRoles` is filtered using `array_contains`.
+
+### Feed expiry and pagination behavior
+- Feed queries filter by campus and PUBLISHED status, then order by
+  `publishedAt` DESC.
+- Expired announcements are filtered in application code after each
+  Firestore page is retrieved. This avoids expired documents consuming
+  the requested result limit.
+- The service fetches pages of at most 100 documents and uses snapshot-based
+  `start_after` pagination until the requested number of valid results is
+  collected or no more documents remain.
+- `expiresAt` is not part of the Firestore query and does not require an
+  index for the current feed implementation.
+- Firestore document name ordering provides the final tie-breaker for
+  documents with equal ordered field values.
+
+# Events Firestore Composite Indexes
+
+Deployment status: **Not deployed or verified**. No Firebase configuration or
+index manifest is present in this repository, and no remote index state was
+inspected. The shapes below correspond to the actual query in
+`app/modules/events/service.py`.
+
+## events
+
+### Campus-wide upcoming published event feed (ADMIN)
+- Collection: `events`
+- Fields:
+  - `campusId` ASC
+  - `status` ASC
+  - `endsAt` ASC
+- Query: equality filters on `campusId` and `status`, range filter
+  `endsAt > now`, ordered by `endsAt` ASC and document name ASC.
+- Used by: ADMIN event feeds, which do not filter `targetRoles`.
+- The REST feed accepts `start_after` as an event document ID; the service
+  validates that cursor belongs to the same campus and visible feed.
+
+### Audience-targeted published event feed
+- Collection: `events`
+- Fields:
+  - `campusId` ASC
+  - `status` ASC
+  - `targetRoles` ARRAY_CONTAINS
+  - `endsAt` ASC
+- Query: the same campus/status equality and `endsAt > now` range filters,
+  plus `targetRoles array_contains <current role>`, ordered by `endsAt` ASC and
+  document name ASC.
+- Used by: STUDENT, FACULTY, and STAFF event feeds.
+
+### Event query/index scope
+- The event feed filters and orders on `endsAt`; it does not currently filter
+  or order on `startsAt`. No `startsAt` composite index is required by the
+  current service query. Registration checks `startsAt` in application code
+  after reading one event document.
+- Attendee listing reads the event's `registrations` subcollection ordered by
+  `registeredAt` ASC and document name ASC, without additional field filters.
+  The REST attendee feed accepts `start_after` as a registration document ID.
+  Cancellation notification enumeration orders that same subcollection by
+  document name only. Neither query introduces a composite index requirement.
+- The audience feed uses an array membership filter on `targetRoles`; the
+  campus-wide ADMIN feed does not.
+
+## Deployment
+
+The index shapes above are documentation only. Firebase initialization,
+deployment, and remote index verification were not performed. Add/review an
+index manifest and deploy indexes through the project's approved Firebase
+workflow before relying on these composite queries in a configured environment.
+
+## Event notification delivery
+
+Event registration and cancellation notifications are best-effort and are
+attempted only after the corresponding Firestore transaction commits. They
+reuse the existing notification service and stable event keys; duplicate
+in-app notification records are suppressed. Delivery failures do not undo
+the committed event operation. There is no transactional outbox or retry
+worker, so a process failure, notification persistence failure, or failed
+attendee enumeration can result in a notification being missed. Push delivery
+is also best-effort; a failed push is not retried by replaying the same
+idempotency key.
