@@ -186,6 +186,34 @@ def test_send_push_notification_success(mock_fcm_firestore):
     mock_send.assert_called_once()
 
 
+def test_retry_skips_device_already_marked_sent(mock_fcm_firestore):
+    _, _, query, _ = mock_fcm_firestore
+    query.stream.return_value = [
+        make_device("device-1", "private-token"),
+    ]
+
+    with patch(
+        "app.modules.notifications.service._delivery_was_sent",
+        return_value=True,
+    ), patch(
+        "app.modules.notifications.service.messaging.send",
+    ) as mock_send:
+        result = send_push_notification(
+            "student-123",
+            "Queue Update",
+            "Queue status changed.",
+            notification_id="notification-123",
+        )
+
+    assert result == {
+        "attempted": 0,
+        "sent": 0,
+        "failed": 0,
+        "deactivated": 0,
+    }
+    mock_send.assert_not_called()
+
+
 def test_send_push_notification_multiple_devices(mock_fcm_firestore):
     _, _, query, _ = mock_fcm_firestore
     query.stream.return_value = [

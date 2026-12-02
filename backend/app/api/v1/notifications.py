@@ -1,6 +1,10 @@
-﻿from fastapi import APIRouter, Depends, HTTPException, Query, status
+import logging
 
-from app.core.security import get_active_campus_user
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from app.core.config import settings
+from app.core.security import get_active_campus_user, require_roles
+from app.modules.auth.enums import UserRole
 from app.modules.notifications.schemas import (
     DeviceDeleteResponse,
     DeviceListResponse,
@@ -8,6 +12,7 @@ from app.modules.notifications.schemas import (
     DeviceResponse,
     NotificationListResponse,
     NotificationMarkAllReadResponse,
+    NotificationOutboxProcessResponse,
     NotificationResponse,
     NotificationUnreadCountResponse,
     NotificationPreferencesUpdate,
@@ -17,15 +22,16 @@ from app.modules.notifications.service import (
     DeviceNotFoundError,
     NotificationNotFoundError,
     count_notifications,
-    get_unread_notification_count,
     get_notification_preferences,
-    update_notification_preferences,
+    get_unread_notification_count,
     list_notifications,
     list_user_devices,
     mark_all_notifications_as_read,
     mark_notification_as_read,
     register_device,
     remove_device,
+    process_notification_outbox,
+    update_notification_preferences,
 )
 
 
@@ -33,12 +39,41 @@ router = APIRouter(
     prefix="/notifications",
     tags=["Notifications"],
 )
+logger = logging.getLogger(__name__)
 
 
 def get_authenticated_uid(campus_user: dict) -> str:
     """Return the UID of the authenticated Firebase user."""
 
     return campus_user["firebase_user"]["uid"]
+
+
+@router.post(
+    "/admin/outbox/process",
+    response_model=NotificationOutboxProcessResponse,
+)
+def process_notification_outbox_batch(
+    batch_size: int = Query(
+        default=settings.NOTIFICATION_OUTBOX_BATCH_SIZE,
+        ge=1,
+        le=settings.NOTIFICATION_OUTBOX_BATCH_SIZE,
+    ),
+    _: dict = Depends(require_roles(UserRole.ADMIN)),
+):
+    try:
+        return process_notification_outbox(batch_size)
+    except Exception as exc:
+        logger.error(
+            "Notification outbox batch could not be processed (%s).",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "NOTIFICATION_OUTBOX_UNAVAILABLE",
+                "message": "Notification delivery processing is temporarily unavailable.",
+            },
+        ) from exc
 
 
 @router.get(

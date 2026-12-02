@@ -53,6 +53,17 @@ class NotificationUnreadCountResponse(BaseModel):
 
 class NotificationMarkAllReadResponse(BaseModel):
     updated_count: int = Field(ge=0)
+
+
+class NotificationOutboxProcessResponse(BaseModel):
+    processed: int = Field(ge=0)
+    sent: int = Field(ge=0)
+    suppressed: int = Field(ge=0)
+    retried: int = Field(ge=0)
+    failed: int = Field(ge=0)
+    skipped: int = Field(ge=0)
+
+
 class DevicePlatform(str, Enum):
     ANDROID = "ANDROID"
     IOS = "IOS"

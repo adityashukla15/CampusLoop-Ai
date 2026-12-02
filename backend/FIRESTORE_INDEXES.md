@@ -1,232 +1,102 @@
-# Lost & Found Firestore Composite Indexes
+# Firestore Indexes
 
-Status: **Not deployed or verified**. The following indexes correspond to the
-current application queries and require deployment in the Firebase project.
+## Status
 
-## lost_found_reports
+The repository now contains a deployable `firestore.indexes.json` manifest and a
+`firebase.json` emulator/CLI configuration. No Firebase project is automatically
+selected and no index has been deployed or remotely verified.
 
-### Campus report filtering
-- Collection: `lost_found_reports`
-- Fields:
-  - `campusId` ASC
-  - `reportType` ASC
-  - `status` ASC
-  - `lostFoundDate` ASC
-- Required by `/reports` when those filters are combined.
-- `/reports` also supports `category` and `location` equality filters and date
-  bounds. Those combinations are not all represented by one index; confirm each
-  deployed composite index from the actual query or Firebase's missing-index
-  diagnostic before production use.
+## Manifest Coverage
 
-### Campus and category filtering
-- Collection: `lost_found_reports`
-- Fields:
-  - `campusId` ASC
-  - `category` ASC
-  - `lostFoundDate` ASC
-- Required by: `/reports` category/date filtering combinations.
+The manifest covers composite queries in:
 
-### Current user's campus reports
-- Collection: `lost_found_reports`
-- Fields:
-  - `campusId` ASC
-  - `reporterUid` ASC
-- Required by: `/reports/my-reports`.
-- Optional ordering: `createdAt` DESC if server-side ordering is added.
+- `announcements`: campus/status/published time and optional target-role filter.
+- `events`: campus/status/ending time and optional target-role filter.
+- `lost_found_reports`: reporter lookup, matching candidates, and supported
+  equality/date combinations.
+- `lost_found_claims`: report/campus, claimant, and active-status lookups.
+- `notifications`: user/creation time and unread lookup.
+- `user_devices`: user/active-device lookup.
+- `queue_entries`: queue/status/token, queue/status, and student/status lookups.
+- `queues`: campus/active lookup.
+- `notification_outbox`: pending/retry time and stale processing lease queries.
+- `campuses`: the active-campus equality filter uses Firestore's implicit
+  single-field index and needs no composite entry.
 
-### Matching opposite-report candidates
-- Collection: `lost_found_reports`
-- Fields:
-  - `campusId` ASC
-  - `reportType` ASC
-  - `status` ASC
-  - `createdAt` DESC
-- Required by: matching candidate retrieval, ordered by creation time for stable
-  pagination.
-- Retrieval scans all OPEN candidates in pages of at most 100. Ranking retains
-  only the top 101 in memory; the endpoint returns the best 100 and sets
-  `X-Matches-Truncated: true` when more matches were found. Candidate traversal
-  is exhaustive, while the result cap is explicit and observable.
+Subcollection queries that only order by document name or
+`registeredAt` do not require a new composite collection index. The event
+`registrations` subcollection remains paginated by bounded snapshots.
 
-## lost_found_claims
+Dynamic Lost & Found report filters are covered for common campus plus
+report-type/category/status/location combinations and `lostFoundDate` bounds.
+Firebase can request an additional exact index if a new filter combination
+appears in production logs.
 
-### Report claim listing
-- Collection: `lost_found_claims`
-- Fields:
-  - `reportId` ASC
-  - `campusId` ASC
-- Required by: report claim listing for report owners, STAFF, and ADMIN.
+## Firebase Emulator
 
-### Claimant's report claim listing
-- Collection: `lost_found_claims`
-- Fields:
-  - `reportId` ASC
-  - `campusId` ASC
-  - `claimantUid` ASC
-- Required by: claim listing for ordinary users, constrained to that user's
-  claims at the Firestore query level.
+The Firestore integration tests are opt-in. Normal `python -m pytest -q`
+runs unit tests without requiring an emulator. The integration fixture refuses
+to connect unless the Firestore emulator host is loopback-only and the Firebase
+project ID is `demo-campusloop-emulator-tests`. It also refuses to use an already
+initialized Firebase app for a different project.
 
-### Duplicate active claim lookup
-- Collection: `lost_found_claims`
-- Fields:
-  - `reportId` ASC
-  - `claimantUid` ASC
-  - `status` ASC
-- Required by: duplicate active claim lookup using
-  `status IN [PENDING, DISPUTED]` and a one-result limit.
-
-### Claim review candidate query
-- Collection: `lost_found_claims`
-- Fields:
-  - `reportId` ASC
-  - `campusId` ASC
-  - `status` ASC
-- Required by: competing-claim review, cancellation, and report closure queries.
-- Those queries filter `status IN [PENDING, DISPUTED]` and use bounded limits.
-- Report closure is atomic with per-claim audit records and therefore accepts
-  at most 249 active claims per transaction (Firestore's 500-write limit).
-  Larger sets are rejected before writes with an explicit state error and
-  require staff assistance; they are not partially closed.
-- Approval rejects up to 248 competing claims in the same transaction (the
-  reviewed claim, its audit, and report update consume three writes); larger
-  sets are also rejected before writes.
-
-## Non-atomic ImageKit operations
-
-ImageKit side effects cannot participate in Firestore transactions. Uploads are
-deleted if signing or metadata persistence fails. A failed cleanup is recorded
-as `IMAGE_UPLOAD_CLEANUP_REQUIRED`, including its private provider file ID in
-the internal audit collection; application logs use report/image IDs and do not
-include provider identifiers. Image deletion first
-removes metadata and writes an `IMAGE_DELETE_STARTED` audit record in one
-transaction. Provider failure triggers transactional metadata restoration and an
-`IMAGE_DELETE_FAILED` audit update. If restoration fails, the audit is marked
-`IMAGE_DELETE_RECOVERY_REQUIRED` where possible and an actionable error is
-logged; operators must reconcile the report metadata and private ImageKit file.
-A process interruption after `IMAGE_DELETE_STARTED` also requires checking the
-provider and reconciling the audit record.
-
-## Deployment
-
-No `firebase.json`, `.firebaserc`, or `firestore.indexes.json` is present in this
-repository, so the command below requires Firebase project/index configuration
-to be added first. No remote index state has been inspected.
+Start the Firestore emulator from the backend directory in one PowerShell
+terminal:
 
 ```powershell
 Set-Location C:\Users\LENOVO\CampusLoop-Ai\backend
-firebase init firestore --project <firebase-project-id>
-# Review/merge the required composite indexes into firestore.indexes.json.
+firebase emulators:start --only firestore --project demo-campusloop-emulator-tests
+```
+
+In a second terminal, set the opt-in and emulator environment, then run only
+the integration module:
+
+```powershell
+$env:APP_ENV = "testing"
+$env:RUN_FIRESTORE_EMULATOR_TESTS = "1"
+$env:FIREBASE_PROJECT_ID = "demo-campusloop-emulator-tests"
+$env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080"
+Remove-Item Env:GOOGLE_APPLICATION_CREDENTIALS -ErrorAction SilentlyContinue
+python -m pytest -q tests/integration/test_firestore_emulator.py
+```
+
+The integration module validates profile persistence, campus-scoped event
+queries, event registration transactions and capacity enforcement, plus
+notification outbox persistence and retry scheduling. It uses unique document
+IDs and removes only documents created by each test. Push sending is mocked;
+no Auth emulator or external services are used.
+
+The emulator port is defined in `firebase.json`. When the opt-in variable is
+unset or not `1`, these tests are skipped and ordinary unit tests remain
+independent of Firebase Emulator and production credentials.
+
+## Index Deployment
+
+No remote state was inspected and no deployment was performed.
+
+```powershell
+Set-Location C:\Users\LENOVO\CampusLoop-Ai\backend
+firebase login
 firebase deploy --only firestore:indexes --project <firebase-project-id>
 ```
 
-The Firebase CLI must be installed and authenticated. `firebase init firestore`
-creates local configuration only; review/merge the indexes before deployment.
-No production Firestore data or indexes were changed during this implementation.
+To preview the configuration without deploying:
 
-# Announcements Firestore Composite Indexes
+```powershell
+firebase emulators:start --only firestore --project demo-campusloop-emulator-tests
+```
 
-Deployment status: **Not deployed or verified**. No Firebase configuration or
-index manifest is present in this repository, and no remote index state was
-inspected. These are the composite index shapes for the announcement feed
-queries implemented in `app/modules/announcements/service.py`.
+Firebase CLI project selection is intentionally not stored in `.firebaserc`.
+Any production deployment must be an explicit approved operation.
 
-## announcements
+## Verification and Troubleshooting
 
-### Campus-wide published announcement feed (ADMIN)
-- Collection: `announcements`
-- Fields:
-  - `campusId` ASC
-  - `status` ASC
-  - `publishedAt` DESC
-- Required by: `GET /api/v1/announcements` for ADMIN users.
-- The ADMIN feed does not apply an audience-role filter.
+Run:
 
-### Audience-targeted published announcement feed
-- Collection: `announcements`
-- Fields:
-  - `campusId` ASC
-  - `status` ASC
-  - `targetRoles` ARRAY_CONTAINS
-  - `publishedAt` DESC
-- Required by: `GET /api/v1/announcements` for STUDENT, FACULTY,
-  and STAFF users.
-- `targetRoles` is filtered using `array_contains`.
+```powershell
+firebase deploy --only firestore:indexes --dry-run --project <firebase-project-id>
+```
 
-### Feed expiry and pagination behavior
-- Feed queries filter by campus and PUBLISHED status, then order by
-  `publishedAt` DESC.
-- Expired announcements are filtered in application code after each
-  Firestore page is retrieved. This avoids expired documents consuming
-  the requested result limit.
-- The service fetches pages of at most 100 documents and uses snapshot-based
-  `start_after` pagination until the requested number of valid results is
-  collected or no more documents remain.
-- `expiresAt` is not part of the Firestore query and does not require an
-  index for the current feed implementation.
-- Firestore document name ordering provides the final tie-breaker for
-  documents with equal ordered field values.
-
-# Events Firestore Composite Indexes
-
-Deployment status: **Not deployed or verified**. No Firebase configuration or
-index manifest is present in this repository, and no remote index state was
-inspected. The shapes below correspond to the actual query in
-`app/modules/events/service.py`.
-
-## events
-
-### Campus-wide upcoming published event feed (ADMIN)
-- Collection: `events`
-- Fields:
-  - `campusId` ASC
-  - `status` ASC
-  - `endsAt` ASC
-- Query: equality filters on `campusId` and `status`, range filter
-  `endsAt > now`, ordered by `endsAt` ASC and document name ASC.
-- Used by: ADMIN event feeds, which do not filter `targetRoles`.
-- The REST feed accepts `start_after` as an event document ID; the service
-  validates that cursor belongs to the same campus and visible feed.
-
-### Audience-targeted published event feed
-- Collection: `events`
-- Fields:
-  - `campusId` ASC
-  - `status` ASC
-  - `targetRoles` ARRAY_CONTAINS
-  - `endsAt` ASC
-- Query: the same campus/status equality and `endsAt > now` range filters,
-  plus `targetRoles array_contains <current role>`, ordered by `endsAt` ASC and
-  document name ASC.
-- Used by: STUDENT, FACULTY, and STAFF event feeds.
-
-### Event query/index scope
-- The event feed filters and orders on `endsAt`; it does not currently filter
-  or order on `startsAt`. No `startsAt` composite index is required by the
-  current service query. Registration checks `startsAt` in application code
-  after reading one event document.
-- Attendee listing reads the event's `registrations` subcollection ordered by
-  `registeredAt` ASC and document name ASC, without additional field filters.
-  The REST attendee feed accepts `start_after` as a registration document ID.
-  Cancellation notification enumeration orders that same subcollection by
-  document name only. Neither query introduces a composite index requirement.
-- The audience feed uses an array membership filter on `targetRoles`; the
-  campus-wide ADMIN feed does not.
-
-## Deployment
-
-The index shapes above are documentation only. Firebase initialization,
-deployment, and remote index verification were not performed. Add/review an
-index manifest and deploy indexes through the project's approved Firebase
-workflow before relying on these composite queries in a configured environment.
-
-## Event notification delivery
-
-Event registration and cancellation notifications are best-effort and are
-attempted only after the corresponding Firestore transaction commits. They
-reuse the existing notification service and stable event keys; duplicate
-in-app notification records are suppressed. Delivery failures do not undo
-the committed event operation. There is no transactional outbox or retry
-worker, so a process failure, notification persistence failure, or failed
-attendee enumeration can result in a notification being missed. Push delivery
-is also best-effort; a failed push is not retried by replaying the same
-idempotency key.
+Support for `--dry-run` depends on the installed Firebase CLI version. If the
+CLI reports that a query needs an index, copy the exact missing-index shape into
+this manifest only after confirming it corresponds to a real application query.

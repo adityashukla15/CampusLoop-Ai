@@ -1,0 +1,559 @@
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from app.core import security
+from app.core.config import Settings
+from app.main import app
+from app.modules.notifications import service
+from app.modules.notifications.schemas import (
+    NotificationCreate,
+    NotificationType,
+)
+
+
+NOW = datetime.now(timezone.utc)
+HEADERS = {"Authorization": "Bearer test-token"}
+
+
+class Snapshot:
+    def __init__(self, document_id, reference, data):
+        self.id = document_id
+        self.reference = reference
+        self._data = data
+        self.exists = data is not None
+
+    def to_dict(self):
+        return self._data
+
+
+class DocumentReference:
+    def __init__(self, document_id, data=None):
+        self.id = document_id
+        self.data = data
+
+    def get(self, transaction=None):
+        return Snapshot(self.id, self, self.data)
+
+    def update(self, values):
+        self.data.update(values)
+
+    def set(self, values, merge=False):
+        if merge and self.data:
+            self.data.update(values)
+        else:
+            self.data = dict(values)
+
+
+class Query:
+    def __init__(self, collection, filters=(), limit=None):
+        self.collection = collection
+        self.filters = list(filters)
+        self.result_limit = limit
+
+    def where(self, field, operator, value):
+        return Query(
+            self.collection,
+            self.filters + [(field, operator, value)],
+            self.result_limit,
+        )
+
+    def order_by(self, field, direction=None):
+        return self
+
+    def limit(self, value):
+        return Query(self.collection, self.filters, value)
+
+    def stream(self):
+        results = []
+        for document_id, reference in self.collection.documents.items():
+            data = reference.data or {}
+            matched = True
+            for field, operator, expected in self.filters:
+                actual = data.get(field)
+                if operator == "==" and actual != expected:
+                    matched = False
+                elif operator == "<=" and (
+                    actual is None or actual > expected
+                ):
+                    matched = False
+            if matched:
+                results.append(
+                    Snapshot(document_id, reference, reference.data)
+                )
+        return results[: self.result_limit]
+
+
+class Collection:
+    def __init__(self):
+        self.documents = {}
+
+    def document(self, document_id):
+        return self.documents.setdefault(
+            document_id,
+            DocumentReference(document_id),
+        )
+
+    def where(self, field, operator, value):
+        return Query(self).where(field, operator, value)
+
+
+class Transaction:
+    def update(self, reference, values):
+        reference.update(values)
+
+    def set(self, reference, values):
+        reference.set(values)
+
+
+class Database:
+    def __init__(self):
+        self.collections = {}
+
+    def collection(self, name):
+        return self.collections.setdefault(name, Collection())
+
+    def transaction(self):
+        return Transaction()
+
+
+@pytest.fixture
+def worker_db():
+    return Database()
+
+
+@pytest.fixture
+def direct_transaction_callbacks():
+    with patch(
+        "app.modules.notifications.service.firestore.transactional",
+        new=lambda function: function,
+    ):
+        yield
+
+
+def make_notification_input():
+    return NotificationCreate(
+        user_id="student-1",
+        type=NotificationType.SYSTEM,
+        title="Event update",
+        body="An event was updated.",
+        event_key="event-1:updated",
+        data={"event_id": "event-1"},
+    )
+
+
+def test_outbox_limits_are_validated():
+    settings = Settings(_env_file=None)
+    assert settings.NOTIFICATION_OUTBOX_MAX_ATTEMPTS == 5
+    assert settings.NOTIFICATION_OUTBOX_BATCH_SIZE == 50
+
+    with pytest.raises(ValidationError):
+        Settings(
+            NOTIFICATION_OUTBOX_MAX_ATTEMPTS=0,
+            _env_file=None,
+        )
+    with pytest.raises(ValidationError, match="MAX_BACKOFF_SECONDS"):
+        Settings(
+            NOTIFICATION_OUTBOX_BASE_BACKOFF_SECONDS=20,
+            NOTIFICATION_OUTBOX_MAX_BACKOFF_SECONDS=10,
+            _env_file=None,
+        )
+
+
+def make_pending_job(db, *, attempts=0, status="PENDING", claimed_at=None):
+    notification_id = service._notification_document_id(
+        "student-1",
+        "event-1:updated",
+    )
+    db.collection(service.NOTIFICATIONS_COLLECTION).document(
+        notification_id
+    ).data = {
+        "userId": "student-1",
+        "type": "SYSTEM",
+        "title": "Event update",
+        "body": "An event was updated.",
+        "data": {"event_id": "event-1"},
+    }
+    job = db.collection(service.OUTBOX_COLLECTION).document(notification_id)
+    job.data = {
+        "notificationId": notification_id,
+        "userId": "student-1",
+        "status": status,
+        "attempts": attempts,
+        "nextAttemptAt": NOW - timedelta(seconds=10),
+        "claimedAt": claimed_at,
+    }
+    return job
+
+
+def test_notification_and_outbox_are_created_atomically_and_minimally(
+    worker_db,
+    direct_transaction_callbacks,
+):
+    notification_id = service._notification_document_id(
+        "student-1",
+        "event-1:updated",
+    )
+    notification_ref = worker_db.collection(
+        service.NOTIFICATIONS_COLLECTION
+    ).document(notification_id)
+    outbox_ref = worker_db.collection(
+        service.OUTBOX_COLLECTION
+    ).document(notification_id)
+
+    with patch(
+        "app.modules.notifications.service.get_firestore_client",
+        return_value=worker_db,
+    ):
+        result, created = service.create_notification_with_status(
+            make_notification_input()
+        )
+
+    assert created is True
+    assert result["id"] == notification_id
+    assert outbox_ref.data["status"] == service.OUTBOX_PENDING
+    assert outbox_ref.data["attempts"] == 0
+    assert outbox_ref.data["userId"] == "student-1"
+    assert not {
+        "title",
+        "body",
+        "data",
+        "token",
+    }.intersection(outbox_ref.data)
+
+
+def test_event_notification_trigger_persists_outbox_job(
+    worker_db,
+    direct_transaction_callbacks,
+):
+    from app.modules.events.service import _send_event_notification
+
+    with patch(
+        "app.modules.notifications.service.get_firestore_client",
+        return_value=worker_db,
+    ):
+        _send_event_notification(
+            user_id="event-owner",
+            event_id="event-1",
+            event_key="event-registration:event-1:student-1",
+            title="New event registration",
+            body="A user registered for a campus event.",
+            action="EVENT_REGISTERED",
+        )
+
+    notification_id = service._notification_document_id(
+        "event-owner",
+        "event-registration:event-1:student-1",
+    )
+    outbox_job = worker_db.collection(
+        service.OUTBOX_COLLECTION
+    ).document(notification_id)
+    assert outbox_job.data["notificationId"] == notification_id
+    assert outbox_job.data["status"] == service.OUTBOX_PENDING
+
+
+def test_duplicate_idempotency_key_does_not_create_another_job(
+    worker_db,
+    direct_transaction_callbacks,
+):
+    notification_id = service._notification_document_id(
+        "student-1",
+        "event-1:updated",
+    )
+    notification_ref = worker_db.collection(
+        service.NOTIFICATIONS_COLLECTION
+    ).document(notification_id)
+    outbox_ref = worker_db.collection(
+        service.OUTBOX_COLLECTION
+    ).document(notification_id)
+    notification_ref.data = {
+        "userId": "student-1",
+        "type": "SYSTEM",
+        "title": "Event update",
+        "body": "An event was updated.",
+        "data": {},
+        "isRead": False,
+        "createdAt": NOW,
+    }
+    outbox_ref.data = {"status": service.OUTBOX_PENDING}
+
+    with patch(
+        "app.modules.notifications.service.get_firestore_client",
+        return_value=worker_db,
+    ):
+        _, created = service.create_notification_with_status(
+            make_notification_input()
+        )
+
+    assert created is False
+    assert outbox_ref.data == {"status": service.OUTBOX_PENDING}
+
+
+def test_worker_marks_successful_delivery_sent(worker_db, direct_transaction_callbacks):
+    job = make_pending_job(worker_db)
+    with (
+        patch(
+            "app.modules.notifications.service.get_firestore_client",
+            return_value=worker_db,
+        ),
+        patch(
+            "app.modules.notifications.service.get_notification_preferences",
+            return_value={
+                "push_enabled": True,
+                "enabled_types": {"SYSTEM": True},
+            },
+        ),
+        patch(
+            "app.modules.notifications.service.send_push_notification"
+        ) as send,
+    ):
+        result = service.process_notification_outbox(batch_size=1)
+
+    assert result["sent"] == 1
+    assert job.data["status"] == service.OUTBOX_SENT
+    assert job.data["attempts"] == 1
+    send.assert_called_once()
+    assert send.call_args.kwargs["notification_id"] == job.id
+
+
+def test_temporary_failure_schedules_exponential_retry(
+    worker_db,
+    direct_transaction_callbacks,
+):
+    job = make_pending_job(worker_db)
+    with (
+        patch(
+            "app.modules.notifications.service.get_firestore_client",
+            return_value=worker_db,
+        ),
+        patch(
+            "app.modules.notifications.service.get_notification_preferences",
+            return_value={
+                "push_enabled": True,
+                "enabled_types": {"SYSTEM": True},
+            },
+        ),
+        patch(
+            "app.modules.notifications.service.send_push_notification",
+            side_effect=service.PushDeliveryError(
+                retryable=True,
+                code="PUSH_TEMPORARY_FAILURE",
+            ),
+        ),
+    ):
+        result = service.process_notification_outbox(batch_size=1)
+
+    assert result["retried"] == 1
+    assert job.data["status"] == service.OUTBOX_PENDING
+    assert job.data["lastErrorCode"] == "PUSH_TEMPORARY_FAILURE"
+    assert job.data["nextAttemptAt"] > NOW
+
+
+def test_permanent_failure_is_terminal(worker_db, direct_transaction_callbacks):
+    job = make_pending_job(worker_db)
+    with (
+        patch(
+            "app.modules.notifications.service.get_firestore_client",
+            return_value=worker_db,
+        ),
+        patch(
+            "app.modules.notifications.service.get_notification_preferences",
+            return_value={
+                "push_enabled": True,
+                "enabled_types": {"SYSTEM": True},
+            },
+        ),
+        patch(
+            "app.modules.notifications.service.send_push_notification",
+            side_effect=service.PushDeliveryError(
+                retryable=False,
+                code="PUSH_PERMANENT_FAILURE",
+            ),
+        ),
+    ):
+        result = service.process_notification_outbox(batch_size=1)
+
+    assert result["failed"] == 1
+    assert job.data["status"] == service.OUTBOX_FAILED
+
+
+def test_worker_preserves_disabled_push_preferences(
+    worker_db,
+    direct_transaction_callbacks,
+):
+    job = make_pending_job(worker_db)
+    with (
+        patch(
+            "app.modules.notifications.service.get_firestore_client",
+            return_value=worker_db,
+        ),
+        patch(
+            "app.modules.notifications.service.get_notification_preferences",
+            return_value={
+                "push_enabled": False,
+                "enabled_types": {"SYSTEM": True},
+            },
+        ),
+        patch(
+            "app.modules.notifications.service.send_push_notification"
+        ) as send,
+    ):
+        result = service.process_notification_outbox(batch_size=1)
+
+    assert result["suppressed"] == 1
+    assert job.data["status"] == service.OUTBOX_SUPPRESSED
+    send.assert_not_called()
+
+
+def test_max_attempts_prevents_another_delivery(worker_db, direct_transaction_callbacks):
+    job = make_pending_job(
+        worker_db,
+        attempts=service.settings.NOTIFICATION_OUTBOX_MAX_ATTEMPTS - 1,
+    )
+    with (
+        patch(
+            "app.modules.notifications.service.get_firestore_client",
+            return_value=worker_db,
+        ),
+        patch(
+            "app.modules.notifications.service.get_notification_preferences",
+            return_value={
+                "push_enabled": True,
+                "enabled_types": {"SYSTEM": True},
+            },
+        ),
+        patch(
+            "app.modules.notifications.service.send_push_notification",
+            side_effect=service.PushDeliveryError(
+                retryable=True,
+                code="PUSH_TEMPORARY_FAILURE",
+            ),
+        ) as send,
+    ):
+        result = service.process_notification_outbox(batch_size=1)
+
+    assert result["failed"] == 1
+    assert job.data["status"] == service.OUTBOX_FAILED
+    assert job.data["lastErrorCode"] == "MAX_ATTEMPTS_EXCEEDED"
+    send.assert_called_once()
+
+
+def test_second_worker_cannot_claim_current_processing_job(
+    worker_db,
+    direct_transaction_callbacks,
+):
+    job = make_pending_job(worker_db)
+    stale_before = NOW - timedelta(seconds=service.settings.NOTIFICATION_OUTBOX_STALE_AFTER_SECONDS)
+    with patch(
+        "app.modules.notifications.service.get_firestore_client",
+        return_value=worker_db,
+    ):
+        first, exhausted = service._claim_outbox_job(
+            job,
+            now=NOW,
+            stale_before=stale_before,
+        )
+        second, second_exhausted = service._claim_outbox_job(
+            job,
+            now=NOW,
+            stale_before=stale_before,
+        )
+
+    assert first["attempts"] == 1
+    assert exhausted is False
+    assert second is None
+    assert second_exhausted is False
+    assert job.data["attempts"] == 1
+
+
+def test_stale_processing_job_is_recovered(worker_db, direct_transaction_callbacks):
+    job = make_pending_job(
+        worker_db,
+        attempts=1,
+        status="PROCESSING",
+        claimed_at=NOW - timedelta(hours=1),
+    )
+    with (
+        patch(
+            "app.modules.notifications.service.get_firestore_client",
+            return_value=worker_db,
+        ),
+        patch(
+            "app.modules.notifications.service.get_notification_preferences",
+            return_value={
+                "push_enabled": True,
+                "enabled_types": {"SYSTEM": True},
+            },
+        ),
+        patch("app.modules.notifications.service.send_push_notification"),
+    ):
+        result = service.process_notification_outbox(batch_size=1)
+
+    assert result["sent"] == 1
+    assert job.data["status"] == service.OUTBOX_SENT
+    assert job.data["attempts"] == 2
+
+
+@pytest.fixture
+def authenticated_client():
+    claims = {
+        "uid": "admin-1",
+        "email": "admin@example.com",
+        "email_verified": True,
+    }
+    with patch.object(
+        security,
+        "get_firebase_app",
+        return_value=object(),
+    ), patch.object(
+        security.auth,
+        "verify_id_token",
+        return_value=claims,
+    ):
+        yield TestClient(app)
+
+
+def test_outbox_worker_requires_admin(authenticated_client):
+    with patch(
+        "app.core.security.get_user_profile",
+        return_value={
+            "uid": "student-1",
+            "role": "STUDENT",
+            "status": "ACTIVE",
+            "campusId": "campus-1",
+        },
+    ), patch(
+        "app.api.v1.notifications.process_notification_outbox"
+    ) as process:
+        response = authenticated_client.post(
+            "/api/v1/notifications/admin/outbox/process",
+            headers=HEADERS,
+        )
+
+    assert response.status_code == 403
+    process.assert_not_called()
+
+
+def test_worker_storage_failure_returns_safe_service_error(authenticated_client):
+    with patch(
+        "app.core.security.get_user_profile",
+        return_value={
+            "uid": "admin-1",
+            "role": "ADMIN",
+            "status": "ACTIVE",
+            "campusId": "campus-1",
+        },
+    ), patch(
+        "app.api.v1.notifications.process_notification_outbox",
+        side_effect=RuntimeError("private storage details"),
+    ):
+        response = authenticated_client.post(
+            "/api/v1/notifications/admin/outbox/process",
+            headers=HEADERS,
+        )
+
+    assert response.status_code == 503
+    assert "private storage details" not in response.text

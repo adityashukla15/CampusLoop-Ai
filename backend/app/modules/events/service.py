@@ -198,10 +198,10 @@ def _send_event_notification(
                 },
             )
         )
-    except Exception:
+    except Exception as exc:
         logger.exception(
-            "Event notification delivery failed for event %s.",
-            event_id,
+            "Event notification delivery failed (%s).",
+            type(exc).__name__,
         )
 
 
@@ -243,10 +243,10 @@ def _notify_event_registrants(
             if len(page) < EVENT_NOTIFICATION_PAGE_SIZE:
                 return
             cursor = page[-1]
-    except Exception:
+    except Exception as exc:
         logger.exception(
-            "Could not enumerate event registrants after cancellation: %s.",
-            event_id,
+            "Could not enumerate event registrants after cancellation (%s).",
+            type(exc).__name__,
         )
 
 
@@ -869,6 +869,102 @@ def cancel_event_registration(
         "user_id": uid,
         "registered": False,
     }
+
+
+def reconcile_event_registration_count(
+    event_id: str,
+    campus_user: dict[str, Any],
+) -> dict[str, Any]:
+    """Set an event count to the number of active registration documents."""
+    campus_id, uid, role = _campus_context(campus_user)
+    if campus_user["profile"].get("status") != "ACTIVE":
+        raise EventPermissionError(
+            "Only active campus users can reconcile event registrations."
+        )
+    if role != "ADMIN":
+        raise EventPermissionError(
+            "Only administrators can reconcile event registrations."
+        )
+
+    db = get_firestore_client()
+    event_ref = db.collection(EVENTS_COLLECTION).document(event_id)
+    registrations_ref = _registration_collection(event_ref)
+    audit_ref = db.collection(EVENT_AUDIT_COLLECTION).document()
+    transaction = db.transaction()
+    result: dict[str, Any] = {}
+
+    @firestore.transactional
+    def reconciliation_transaction(tx):
+        event_snapshot = event_ref.get(transaction=tx)
+        if not event_snapshot.exists:
+            raise EventNotFoundError("Event does not exist.")
+
+        event_data = event_snapshot.to_dict() or {}
+        if event_data.get("campusId") != campus_id:
+            raise EventCampusMismatchError(
+                "Event belongs to another campus."
+            )
+
+        registration_snapshots = registrations_ref.stream(
+            transaction=tx
+        )
+        actual_count = sum(
+            1
+            for registration in registration_snapshots
+            if (
+                getattr(registration, "exists", True)
+                and (
+                    (registration.to_dict() or {}).get("status")
+                    not in {"CANCELLED", "CANCELED"}
+                )
+            )
+        )
+
+        raw_stored_count = event_data.get("registeredCount")
+        stored_count = (
+            raw_stored_count
+            if type(raw_stored_count) is int and raw_stored_count >= 0
+            else None
+        )
+        changed = stored_count != actual_count
+
+        if changed:
+            tx.update(
+                event_ref,
+                {
+                    "registeredCount": actual_count,
+                    "updatedAt": firestore.SERVER_TIMESTAMP,
+                },
+            )
+
+        tx.set(
+            audit_ref,
+            {
+                "eventId": event_id,
+                "campusId": campus_id,
+                "actorUid": uid,
+                "action": "EVENT_REGISTRATION_COUNT_RECONCILED",
+                "details": {
+                    "storedCount": stored_count,
+                    "actualCount": actual_count,
+                    "changed": changed,
+                },
+                "createdAt": firestore.SERVER_TIMESTAMP,
+            },
+        )
+
+        result.update(
+            {
+                "event_id": event_id,
+                "campus_id": campus_id,
+                "stored_count": stored_count,
+                "actual_count": actual_count,
+                "changed": changed,
+            }
+        )
+
+    reconciliation_transaction(transaction)
+    return result
 
 
 def get_event_registration_status(

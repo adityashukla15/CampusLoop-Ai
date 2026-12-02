@@ -70,16 +70,36 @@ def make_notification_input():
     )
 
 
+@pytest.fixture(autouse=True)
+def use_transactional_callbacks_directly():
+    with patch(
+        "app.modules.notifications.service.firestore.transactional",
+        new=lambda function: function,
+    ):
+        yield
+
+
 @pytest.fixture
 def mock_notification_firestore():
     db = MagicMock()
     collection = MagicMock()
     document_ref = MagicMock()
+    outbox_collection = MagicMock()
+    outbox_ref = MagicMock()
 
-    db.collection.return_value = collection
     collection.document.return_value = document_ref
+    outbox_collection.document.return_value = outbox_ref
+    db.collection.side_effect = lambda name: (
+        outbox_collection
+        if name == "notification_outbox"
+        else collection
+    )
 
     with (
+        patch(
+            "app.modules.notifications.service.firestore.transactional",
+            new=lambda function: function,
+        ),
         patch(
             "app.modules.notifications.service.get_firestore_client",
             return_value=db,
@@ -143,21 +163,29 @@ def test_create_notification():
         db = MagicMock()
         collection = MagicMock()
         document_ref = MagicMock()
+        outbox_collection = MagicMock()
+        outbox_ref = MagicMock()
 
         mock_client.return_value = db
-        db.collection.return_value = collection
         collection.document.return_value = document_ref
-
-        document_ref.get.return_value = make_snapshot(
-            data=make_notification_data(),
+        outbox_collection.document.return_value = outbox_ref
+        db.collection.side_effect = lambda name: (
+            outbox_collection
+            if name == "notification_outbox"
+            else collection
         )
+
+        document_ref.get.side_effect = [
+            make_snapshot(exists=False),
+            make_snapshot(data=make_notification_data()),
+        ]
+        outbox_ref.get.return_value = make_snapshot(exists=False)
 
         result = create_notification(make_notification_input())
 
     assert result["type"] == "QUEUE_JOINED"
     assert result["is_read"] is False
-    document_ref.create.assert_called_once()
-    document_ref.get.assert_called_once()
+    assert db.transaction.return_value.set.call_count == 2
 
 
 def test_create_notification_handles_duplicate_event():
@@ -170,23 +198,27 @@ def test_create_notification_handles_duplicate_event():
         db = MagicMock()
         collection = MagicMock()
         document_ref = MagicMock()
+        outbox_collection = MagicMock()
+        outbox_ref = MagicMock()
 
         mock_client.return_value = db
-        db.collection.return_value = collection
         collection.document.return_value = document_ref
-
-        document_ref.create.side_effect = AlreadyExists(
-            "Notification already exists."
+        outbox_collection.document.return_value = outbox_ref
+        db.collection.side_effect = lambda name: (
+            outbox_collection
+            if name == "notification_outbox"
+            else collection
         )
+
         document_ref.get.return_value = make_snapshot(
             data=make_notification_data(),
         )
+        outbox_ref.get.return_value = make_snapshot(exists=True)
 
         result = create_notification(make_notification_input())
 
     assert result["id"] == "notification-123"
-    document_ref.create.assert_called_once()
-    document_ref.get.assert_called_once()
+    db.transaction.return_value.set.assert_not_called()
 
 
 def test_create_notification_fails_when_document_missing(
@@ -522,11 +554,14 @@ def test_mark_all_notifications_as_read_processes_multiple_batches():
 def test_create_notification_with_status_new_event(
     mock_notification_firestore,
 ):
-    _, _, document_ref = mock_notification_firestore
+    db, _, document_ref = mock_notification_firestore
+    outbox_ref = db.collection("notification_outbox").document.return_value
 
-    document_ref.get.return_value = make_snapshot(
-        data=make_notification_data(),
-    )
+    document_ref.get.side_effect = [
+        make_snapshot(exists=False),
+        make_snapshot(data=make_notification_data()),
+    ]
+    outbox_ref.get.return_value = make_snapshot(exists=False)
 
     notification, created = create_notification_with_status(
         make_notification_input()
@@ -534,21 +569,19 @@ def test_create_notification_with_status_new_event(
 
     assert notification["type"] == "QUEUE_JOINED"
     assert created is True
-    document_ref.create.assert_called_once()
-    document_ref.get.assert_called_once()
+    assert db.transaction.return_value.set.call_count == 2
 
 
 def test_create_notification_with_status_duplicate_event(
     mock_notification_firestore,
 ):
-    _, _, document_ref = mock_notification_firestore
+    db, _, document_ref = mock_notification_firestore
+    outbox_ref = db.collection("notification_outbox").document.return_value
 
-    document_ref.create.side_effect = AlreadyExists(
-        "Notification already exists."
-    )
     document_ref.get.return_value = make_snapshot(
         data=make_notification_data(),
     )
+    outbox_ref.get.return_value = make_snapshot(exists=True)
 
     notification, created = create_notification_with_status(
         make_notification_input()
@@ -556,8 +589,7 @@ def test_create_notification_with_status_duplicate_event(
 
     assert notification["id"] == "notification-123"
     assert created is False
-    document_ref.create.assert_called_once()
-    document_ref.get.assert_called_once()
+    db.transaction.return_value.set.assert_not_called()
 
 
 def test_create_notification_safely_push_disabled_keeps_in_app_notification():
@@ -612,7 +644,7 @@ def test_create_notification_safely_disabled_type_keeps_in_app_notification():
     mock_push.assert_not_called()
 
 
-def test_create_notification_safely_enabled_preferences_send_push():
+def test_create_notification_safely_defers_push_to_outbox_worker():
     notification = make_notification_data()
     notification["id"] = "notification-123"
 
@@ -622,22 +654,13 @@ def test_create_notification_safely_enabled_preferences_send_push():
             return_value=(notification, True),
         ),
         patch(
-            "app.modules.notifications.service.get_notification_preferences",
-            return_value={
-                "push_enabled": True,
-                "enabled_types": {"QUEUE_JOINED": True},
-            },
-        ),
-        patch(
             "app.modules.notifications.service.send_push_notification",
         ) as mock_push,
     ):
         result = create_notification_safely(make_notification_input())
 
     assert result["id"] == "notification-123"
-    mock_push.assert_called_once()
-    assert mock_push.call_args.kwargs["notification_id"] == "notification-123"
-    assert mock_push.call_args.kwargs["notification_type"] == "QUEUE_JOINED"
+    mock_push.assert_not_called()
 
 
 def test_create_notification_safely_lookup_failure_suppresses_push():
@@ -648,10 +671,6 @@ def test_create_notification_safely_lookup_failure_suppresses_push():
         patch(
             "app.modules.notifications.service.create_notification_with_status",
             return_value=(notification, True),
-        ),
-        patch(
-            "app.modules.notifications.service.get_notification_preferences",
-            side_effect=RuntimeError("Firestore unavailable"),
         ),
         patch(
             "app.modules.notifications.service.send_push_notification",

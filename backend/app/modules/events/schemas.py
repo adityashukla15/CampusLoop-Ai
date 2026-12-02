@@ -180,6 +180,14 @@ class EventRegistrationStatusResponse(BaseModel):
     registered: bool
 
 
+class EventRegistrationCountReconciliationResponse(BaseModel):
+    event_id: str
+    campus_id: str
+    stored_count: int | None
+    actual_count: int
+    changed: bool
+
+
 class EventAttendeeResponse(BaseModel):
     user_id: str
     registered_at: datetime | None = None

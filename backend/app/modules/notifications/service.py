@@ -2,12 +2,14 @@
 
 import hashlib
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from firebase_admin import firestore, messaging
 from firebase_admin.exceptions import FirebaseError
 from google.api_core.exceptions import AlreadyExists
 
+from app.core.config import settings
 from app.core.firebase import get_firebase_app
 from app.database.firestore import get_firestore_client
 from app.modules.notifications.schemas import (
@@ -21,6 +23,21 @@ from app.modules.notifications.schemas import (
 NOTIFICATIONS_COLLECTION = "notifications"
 PREFERENCES_COLLECTION = "notification_preferences"
 DELIVERY_COLLECTION = "notification_deliveries"
+OUTBOX_COLLECTION = "notification_outbox"
+OUTBOX_PENDING = "PENDING"
+OUTBOX_PROCESSING = "PROCESSING"
+OUTBOX_SENT = "SENT"
+OUTBOX_FAILED = "FAILED"
+OUTBOX_SUPPRESSED = "SUPPRESSED"
+
+
+class PushDeliveryError(Exception):
+    """A safe, classified failure from FCM delivery."""
+
+    def __init__(self, *, retryable: bool, code: str):
+        super().__init__(code)
+        self.retryable = retryable
+        self.code = code
 
 
 class NotificationNotFoundError(Exception):
@@ -59,7 +76,7 @@ def serialize_notification(
 def create_notification_with_status(
     notification_data: NotificationCreate,
 ) -> tuple[dict[str, Any], bool]:
-    """Create a notification and report whether it was newly created."""
+    """Atomically create an in-app notification and its durable push job."""
 
     db = get_firestore_client()
 
@@ -72,7 +89,12 @@ def create_notification_with_status(
         db.collection(NOTIFICATIONS_COLLECTION)
         .document(notification_id)
     )
+    outbox_ref = (
+        db.collection(OUTBOX_COLLECTION)
+        .document(notification_id)
+    )
 
+    now = datetime.now(timezone.utc)
     document_data = {
         "userId": notification_data.user_id,
         "type": notification_data.type.value,
@@ -84,13 +106,35 @@ def create_notification_with_status(
         "readAt": None,
     }
 
+    outbox_data = {
+        "notificationId": notification_id,
+        "userId": notification_data.user_id,
+        "status": OUTBOX_PENDING,
+        "attempts": 0,
+        "createdAt": firestore.SERVER_TIMESTAMP,
+        "updatedAt": firestore.SERVER_TIMESTAMP,
+        "nextAttemptAt": now,
+        "claimedAt": None,
+        "lastErrorCode": None,
+    }
     created = False
+    transaction = db.transaction()
 
-    try:
-        notification_ref.create(document_data)
+    @firestore.transactional
+    def create_transaction(tx):
+        nonlocal created
+        created = False
+        existing_notification = notification_ref.get(transaction=tx)
+        existing_outbox = outbox_ref.get(transaction=tx)
+        if existing_notification.exists:
+            return
+
+        tx.set(notification_ref, document_data)
+        if not existing_outbox.exists:
+            tx.set(outbox_ref, outbox_data)
         created = True
-    except AlreadyExists:
-        pass
+
+    create_transaction(transaction)
 
     snapshot = notification_ref.get()
 
@@ -122,13 +166,13 @@ def create_notification_safely(
     notification_data: NotificationCreate,
 ) -> dict[str, Any] | None:
     """
-    Create an in-app notification and send push only for a new event.
+    Create an in-app notification and durable push job only once per event.
 
     Notification failures must never interrupt queue operations.
     """
 
     try:
-        notification, created = create_notification_with_status(
+        notification, _created = create_notification_with_status(
             notification_data
         )
     except Exception:
@@ -137,45 +181,7 @@ def create_notification_safely(
         )
         return None
 
-    if not created:
-        return notification
-
-    try:
-        preferences = get_notification_preferences(
-            notification_data.user_id
-        )
-    except Exception:
-        # Fail closed: preference lookup failures must not bypass a
-        # possible explicit push/type opt-out.
-        logger.exception(
-            "Could not read notification preferences; push delivery suppressed."
-        )
-        return notification
-
-    if not preferences["push_enabled"]:
-        return notification
-
-    if not preferences["enabled_types"].get(
-        notification_data.type.value,
-        True,
-    ):
-        return notification
-
-    try:
-        send_push_notification(
-            user_id=notification_data.user_id,
-            title=notification_data.title,
-            body=notification_data.body,
-            data=notification_data.data,
-            notification_id=notification.get("id"),
-            notification_type=notification_data.type.value,
-        )
-    except Exception:
-        # FCM delivery is best-effort and must not affect the in-app record.
-        logger.exception(
-            "Push delivery could not be completed."
-        )
-
+    # FCM is delivered by the bounded outbox worker, never in the request path.
     return notification
 
 
@@ -471,10 +477,10 @@ def _deactivate_device(device_id: str) -> bool:
             }
         )
         return True
-    except Exception:
+    except Exception as exc:
         logger.exception(
-            "Failed to deactivate invalid FCM device: %s",
-            device_id,
+            "Failed to deactivate invalid FCM device (%s).",
+            type(exc).__name__,
         )
         return False
 
@@ -487,6 +493,22 @@ def _delivery_document_id(
 
     value = f"{notification_id}:{device_id}"
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _delivery_was_sent(
+    db: Any,
+    notification_id: str,
+    device_id: str,
+) -> bool:
+    snapshot = (
+        db.collection(DELIVERY_COLLECTION)
+        .document(_delivery_document_id(notification_id, device_id))
+        .get()
+    )
+    return bool(
+        snapshot.exists
+        and (snapshot.to_dict() or {}).get("status") == "SENT"
+    )
 
 
 def _record_delivery_status(
@@ -530,10 +552,10 @@ def _record_delivery_status(
             )
             .set(delivery_data, merge=True)
         )
-    except Exception:
+    except Exception as exc:
         logger.exception(
-            "Could not persist notification delivery status for device: %s",
-            device_id,
+            "Could not persist notification delivery status (%s).",
+            type(exc).__name__,
         )
 
 
@@ -544,6 +566,7 @@ def send_push_notification(
     data: dict[str, Any] | None = None,
     notification_id: str | None = None,
     notification_type: str | None = None,
+    raise_on_failure: bool = False,
 ) -> dict[str, int]:
     """
     Send a push notification to all active devices of a user.
@@ -558,6 +581,7 @@ def send_push_notification(
         "failed": 0,
         "deactivated": 0,
     }
+    retryable_failure = False
 
     try:
         db = get_firestore_client()
@@ -567,15 +591,31 @@ def send_push_notification(
             .where("isActive", "==", True)
             .stream()
         )
-    except Exception:
-        logger.exception(
-            "Could not retrieve active FCM devices for user."
+    except Exception as exc:
+        if raise_on_failure:
+            raise PushDeliveryError(
+                retryable=True,
+                code="DEVICE_LOOKUP_FAILED",
+            ) from exc
+        logger.error(
+            "Could not retrieve active FCM devices (%s).",
+            type(exc).__name__,
         )
         return result
 
     firebase_app = None
 
     for device in devices:
+        if notification_id:
+            try:
+                if _delivery_was_sent(db, notification_id, device.id):
+                    continue
+            except Exception as exc:
+                logger.warning(
+                    "Could not check prior notification delivery (%s).",
+                    type(exc).__name__,
+                )
+
         device_data = device.to_dict() or {}
         token = device_data.get("token")
 
@@ -658,12 +698,13 @@ def send_push_notification(
                 result["deactivated"] += 1
 
             logger.warning(
-                "Deactivated invalid FCM device: %s",
-                device.id,
+                "Deactivated invalid FCM device (%s).",
+                type(error).__name__,
             )
 
-        except FirebaseError:
+        except FirebaseError as error:
             result["failed"] += 1
+            retryable_failure = True
             if notification_id:
                 _record_delivery_status(
                     db,
@@ -674,13 +715,14 @@ def send_push_notification(
                     "FAILED",
                     "FIREBASE_ERROR",
                 )
-            logger.exception(
-                "FCM delivery failed for device: %s",
-                device.id,
+            logger.error(
+                "FCM delivery failed (%s).",
+                type(error).__name__,
             )
 
-        except Exception:
+        except Exception as error:
             result["failed"] += 1
+            retryable_failure = True
             if notification_id:
                 _record_delivery_status(
                     db,
@@ -691,10 +733,325 @@ def send_push_notification(
                     "FAILED",
                     "UNEXPECTED_ERROR",
                 )
-            logger.exception(
-                "Unexpected FCM delivery failure for device: %s",
-                device.id,
+            logger.error(
+                "Unexpected FCM delivery failure (%s).",
+                type(error).__name__,
             )
+
+    if raise_on_failure and result["failed"]:
+        raise PushDeliveryError(
+            retryable=retryable_failure,
+            code=(
+                "PUSH_TEMPORARY_FAILURE"
+                if retryable_failure
+                else "PUSH_PERMANENT_FAILURE"
+            ),
+        )
+
+    return result
+
+
+def _eligible_timestamp(value: Any, cutoff: datetime) -> bool:
+    if not isinstance(value, datetime):
+        return False
+    if value.tzinfo is None or value.utcoffset() is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value <= cutoff
+
+
+def _claim_outbox_job(
+    job_ref: Any,
+    *,
+    now: datetime,
+    stale_before: datetime,
+) -> tuple[dict[str, Any] | None, bool]:
+    """Claim an eligible job once, or terminally fail an exhausted job."""
+    db = get_firestore_client()
+    transaction = db.transaction()
+    claimed: dict[str, Any] | None = None
+    exhausted = False
+
+    @firestore.transactional
+    def claim_transaction(tx):
+        nonlocal claimed, exhausted
+        claimed = None
+        exhausted = False
+        snapshot = job_ref.get(transaction=tx)
+        if not snapshot.exists:
+            return
+
+        job = snapshot.to_dict() or {}
+        status_value = job.get("status")
+        eligible = (
+            status_value == OUTBOX_PENDING
+            and _eligible_timestamp(job.get("nextAttemptAt"), now)
+        ) or (
+            status_value == OUTBOX_PROCESSING
+            and _eligible_timestamp(job.get("claimedAt"), stale_before)
+        )
+        if not eligible:
+            return
+
+        attempts = job.get("attempts", 0)
+        attempts = attempts if type(attempts) is int and attempts >= 0 else 0
+        if attempts >= settings.NOTIFICATION_OUTBOX_MAX_ATTEMPTS:
+            tx.update(
+                job_ref,
+                {
+                    "status": OUTBOX_FAILED,
+                    "updatedAt": firestore.SERVER_TIMESTAMP,
+                    "claimedAt": None,
+                    "lastErrorCode": "MAX_ATTEMPTS_EXCEEDED",
+                },
+            )
+            exhausted = True
+            return
+
+        attempts += 1
+        tx.update(
+            job_ref,
+            {
+                "status": OUTBOX_PROCESSING,
+                "attempts": attempts,
+                "claimedAt": now,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
+            },
+        )
+        claimed = {
+            "notificationId": job.get("notificationId"),
+            "userId": job.get("userId"),
+            "attempts": attempts,
+        }
+
+    claim_transaction(transaction)
+    return claimed, exhausted
+
+
+def _finish_outbox_job(job_ref: Any, status_value: str, **fields: Any) -> None:
+    job_ref.update(
+        {
+            "status": status_value,
+            "updatedAt": firestore.SERVER_TIMESTAMP,
+            "claimedAt": None,
+            **fields,
+        }
+    )
+
+
+def _retry_or_fail_outbox_job(
+    job_ref: Any,
+    *,
+    attempts: int,
+    error_code: str,
+    retryable: bool,
+    now: datetime,
+) -> bool:
+    exhausted = attempts >= settings.NOTIFICATION_OUTBOX_MAX_ATTEMPTS
+    if retryable and not exhausted:
+        exponent = min(attempts - 1, 30)
+        delay = min(
+            settings.NOTIFICATION_OUTBOX_BASE_BACKOFF_SECONDS
+            * (2**exponent),
+            settings.NOTIFICATION_OUTBOX_MAX_BACKOFF_SECONDS,
+        )
+        _finish_outbox_job(
+            job_ref,
+            OUTBOX_PENDING,
+            nextAttemptAt=now + timedelta(seconds=delay),
+            lastErrorCode=error_code,
+        )
+        return True
+
+    _finish_outbox_job(
+        job_ref,
+        OUTBOX_FAILED,
+        lastErrorCode=(
+            "MAX_ATTEMPTS_EXCEEDED"
+            if retryable and exhausted
+            else error_code
+        ),
+    )
+    return False
+
+
+def process_notification_outbox(
+    batch_size: int | None = None,
+) -> dict[str, int]:
+    """Process one bounded batch of eligible push jobs."""
+    if batch_size is None:
+        batch_size = settings.NOTIFICATION_OUTBOX_BATCH_SIZE
+    if not 1 <= batch_size <= settings.NOTIFICATION_OUTBOX_BATCH_SIZE:
+        raise ValueError(
+            "Outbox batch size must be between 1 and the configured maximum."
+        )
+
+    now = datetime.now(timezone.utc)
+    stale_before = now - timedelta(
+        seconds=settings.NOTIFICATION_OUTBOX_STALE_AFTER_SECONDS
+    )
+    db = get_firestore_client()
+    outbox = db.collection(OUTBOX_COLLECTION)
+    pending = list(
+        outbox.where("status", "==", OUTBOX_PENDING)
+        .where("nextAttemptAt", "<=", now)
+        .order_by("nextAttemptAt")
+        .limit(batch_size)
+        .stream()
+    )
+    stale = list(
+        outbox.where("status", "==", OUTBOX_PROCESSING)
+        .where("claimedAt", "<=", stale_before)
+        .order_by("claimedAt")
+        .limit(batch_size)
+        .stream()
+    )
+
+    jobs = []
+    seen: set[str] = set()
+    for snapshot in stale + pending:
+        if snapshot.id in seen:
+            continue
+        seen.add(snapshot.id)
+        jobs.append(snapshot)
+        if len(jobs) >= batch_size:
+            break
+
+    result = {
+        "processed": 0,
+        "sent": 0,
+        "suppressed": 0,
+        "retried": 0,
+        "failed": 0,
+        "skipped": 0,
+    }
+
+    for candidate in jobs:
+        result["processed"] += 1
+        job_ref = candidate.reference
+        claimed = None
+        try:
+            claimed, exhausted = _claim_outbox_job(
+                job_ref,
+                now=now,
+                stale_before=stale_before,
+            )
+            if exhausted:
+                result["failed"] += 1
+                continue
+            if claimed is None:
+                result["skipped"] += 1
+                continue
+
+            notification_id = claimed.get("notificationId")
+            user_id = claimed.get("userId")
+            if not notification_id or not user_id:
+                _finish_outbox_job(
+                    job_ref,
+                    OUTBOX_FAILED,
+                    lastErrorCode="INVALID_JOB",
+                )
+                result["failed"] += 1
+                continue
+
+            notification_snapshot = (
+                db.collection(NOTIFICATIONS_COLLECTION)
+                .document(notification_id)
+                .get()
+            )
+            if not notification_snapshot.exists:
+                _finish_outbox_job(
+                    job_ref,
+                    OUTBOX_FAILED,
+                    lastErrorCode="NOTIFICATION_MISSING",
+                )
+                result["failed"] += 1
+                continue
+
+            notification = notification_snapshot.to_dict() or {}
+            try:
+                preferences = get_notification_preferences(user_id)
+            except Exception as exc:
+                logger.error(
+                    "Notification outbox preference lookup failed (%s).",
+                    type(exc).__name__,
+                )
+                retried = _retry_or_fail_outbox_job(
+                    job_ref,
+                    attempts=claimed["attempts"],
+                    error_code="PREFERENCE_LOOKUP_FAILED",
+                    retryable=True,
+                    now=now,
+                )
+                result["retried" if retried else "failed"] += 1
+                continue
+
+            notification_type = notification.get("type")
+            if (
+                not preferences.get("push_enabled", True)
+                or not preferences.get("enabled_types", {}).get(
+                    notification_type,
+                    True,
+                )
+            ):
+                _finish_outbox_job(
+                    job_ref,
+                    OUTBOX_SUPPRESSED,
+                    lastErrorCode=None,
+                )
+                result["suppressed"] += 1
+                continue
+
+            try:
+                send_push_notification(
+                    user_id=user_id,
+                    title=notification.get("title", ""),
+                    body=notification.get("body", ""),
+                    data=notification.get("data") or {},
+                    notification_id=notification_id,
+                    notification_type=notification_type,
+                    raise_on_failure=True,
+                )
+            except PushDeliveryError as exc:
+                retried = _retry_or_fail_outbox_job(
+                    job_ref,
+                    attempts=claimed["attempts"],
+                    error_code=exc.code,
+                    retryable=exc.retryable,
+                    now=now,
+                )
+                result["retried" if retried else "failed"] += 1
+                continue
+
+            _finish_outbox_job(
+                job_ref,
+                OUTBOX_SENT,
+                sentAt=firestore.SERVER_TIMESTAMP,
+                lastErrorCode=None,
+            )
+            result["sent"] += 1
+        except Exception as exc:
+            logger.error(
+                "Notification outbox job processing failed (%s).",
+                type(exc).__name__,
+            )
+            if claimed is not None:
+                try:
+                    retried = _retry_or_fail_outbox_job(
+                        job_ref,
+                        attempts=claimed.get("attempts", 1),
+                        error_code="WORKER_ERROR",
+                        retryable=True,
+                        now=now,
+                    )
+                    result["retried" if retried else "failed"] += 1
+                except Exception as exc:
+                    logger.error(
+                        "Notification outbox job state could not be updated (%s).",
+                        type(exc).__name__,
+                    )
+                    result["failed"] += 1
+            else:
+                result["failed"] += 1
 
     return result
 

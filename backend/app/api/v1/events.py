@@ -8,6 +8,7 @@ from app.modules.events.schemas import (
     EventCreate,
     EventRegistrationResponse,
     EventRegistrationStatusResponse,
+    EventRegistrationCountReconciliationResponse,
     EventResponse,
     EventUpdate,
 )
@@ -31,6 +32,7 @@ from app.modules.events.service import (
     list_event_attendees,
     list_events,
     publish_event,
+    reconcile_event_registration_count,
     register_for_event,
     update_event,
 )
@@ -249,6 +251,28 @@ def complete_existing_event(
         EventCampusMismatchError,
         EventPermissionError,
         EventStateError,
+        EventCampusRequiredError,
+    ) as exc:
+        _map_event_error(exc)
+
+
+@router.post(
+    "/{event_id}/reconcile-registration-count",
+    response_model=EventRegistrationCountReconciliationResponse,
+)
+def reconcile_existing_event_registration_count(
+    event_id: str,
+    campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
+):
+    try:
+        return reconcile_event_registration_count(
+            event_id,
+            campus_user,
+        )
+    except (
+        EventNotFoundError,
+        EventCampusMismatchError,
+        EventPermissionError,
         EventCampusRequiredError,
     ) as exc:
         _map_event_error(exc)

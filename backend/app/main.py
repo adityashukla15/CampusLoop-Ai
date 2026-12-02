@@ -3,15 +3,24 @@
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.cors import configure_cors
+from app.core.exception_handlers import configure_exception_handlers
+from app.core.logging_config import configure_logging
+
+
+configure_logging(
+    app_env=settings.APP_ENV,
+    log_level=settings.LOG_LEVEL,
+)
 
 
 app = FastAPI(
     title=settings.APP_NAME,
     description="CampusLoop AI - Smarter Campus. Less Waiting. Nothing Lost.",
     version="1.0.0",
-    debug=settings.DEBUG,
+    debug=False,
 )
 
+configure_exception_handlers(app)
 configure_cors(app)
 
 app.include_router(
