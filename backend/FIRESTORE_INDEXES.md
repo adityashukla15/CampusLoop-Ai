@@ -37,7 +37,7 @@ appears in production logs.
 The Firestore integration tests are opt-in. Normal `python -m pytest -q`
 runs unit tests without requiring an emulator. The integration fixture refuses
 to connect unless the Firestore emulator host is loopback-only and the Firebase
-project ID is `demo-campusloop-emulator-tests`. It also refuses to use an already
+project ID is `demo-campusloop-emulator`. It also refuses to use an already
 initialized Firebase app for a different project.
 
 Start the Firestore emulator from the backend directory in one PowerShell
@@ -45,7 +45,7 @@ terminal:
 
 ```powershell
 Set-Location C:\Users\LENOVO\CampusLoop-Ai\backend
-firebase emulators:start --only firestore --project demo-campusloop-emulator-tests
+firebase emulators:start --only firestore --project demo-campusloop-emulator
 ```
 
 In a second terminal, set the opt-in and emulator environment, then run only
@@ -54,7 +54,7 @@ the integration module:
 ```powershell
 $env:APP_ENV = "testing"
 $env:RUN_FIRESTORE_EMULATOR_TESTS = "1"
-$env:FIREBASE_PROJECT_ID = "demo-campusloop-emulator-tests"
+$env:FIREBASE_PROJECT_ID = "demo-campusloop-emulator"
 $env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080"
 Remove-Item Env:GOOGLE_APPLICATION_CREDENTIALS -ErrorAction SilentlyContinue
 python -m pytest -q tests/integration/test_firestore_emulator.py
@@ -83,7 +83,7 @@ firebase deploy --only firestore:indexes --project <firebase-project-id>
 To preview the configuration without deploying:
 
 ```powershell
-firebase emulators:start --only firestore --project demo-campusloop-emulator-tests
+firebase emulators:start --only firestore --project demo-campusloop-emulator
 ```
 
 Firebase CLI project selection is intentionally not stored in `.firebaserc`.

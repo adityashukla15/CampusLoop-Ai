@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from google.auth.credentials import AnonymousCredentials
 from google.auth.exceptions import DefaultCredentialsError
 from pydantic import ValidationError
 
@@ -218,6 +219,8 @@ def test_emulator_configuration_uses_anonymous_credentials():
     ):
         get_firebase_app()
 
+    credential = initialize.call_args.args[0]
+    assert isinstance(credential.get_credential(), AnonymousCredentials)
     _, options = initialize.call_args.args
     assert options["projectId"] == "demo-campusloop-emulator"
 

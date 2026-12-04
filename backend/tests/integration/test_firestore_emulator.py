@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import firebase_admin
 import pytest
+from google.auth.credentials import AnonymousCredentials
 
 from app.core.config import Settings
 from app.core import firebase as firebase_core
@@ -16,7 +17,7 @@ from app.modules.notifications import service as notification_service
 from app.modules.notifications.schemas import NotificationCreate, NotificationType
 
 
-TEST_PROJECT_ID = "demo-campusloop-emulator-tests"
+TEST_PROJECT_ID = "demo-campusloop-emulator"
 RUN_EMULATOR_TESTS = (
     os.environ.get("RUN_FIRESTORE_EMULATOR_TESTS") == "1"
 )
@@ -75,6 +76,17 @@ def emulator_firestore(monkeypatch):
     firebase_core.get_firebase_app.cache_clear()
     firestore_database.get_firestore_client.cache_clear()
     firebase_app = firebase_core.get_firebase_app()
+    firebase_credential = firebase_app.credential
+    if (
+        firebase_credential is None
+        or not isinstance(
+            firebase_credential.get_credential(),
+            AnonymousCredentials,
+        )
+    ):
+        pytest.fail(
+            "Firestore emulator tests require anonymous Firebase credentials."
+        )
     db = firestore_database.get_firestore_client()
     if db.project != TEST_PROJECT_ID:
         pytest.fail(

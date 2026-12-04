@@ -92,7 +92,7 @@ readiness to decide whether the instance should receive traffic.
 `.github/workflows/backend-ci.yml` runs compilation and the normal backend test
 suite on pull requests and pushes to `main`. Those tests do not require
 production Firebase credentials. A separate CI job starts Firestore Emulator
-with the dedicated `demo-campusloop-emulator-tests` project and runs only the
+with the dedicated `demo-campusloop-emulator` project and runs only the
 opt-in emulator integration tests.
 
 The local normal test suite and compile checks have been run in this

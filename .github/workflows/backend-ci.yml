@@ -50,7 +50,7 @@ jobs:
         working-directory: backend
     env:
       APP_ENV: testing
-      FIREBASE_PROJECT_ID: demo-campusloop-emulator-tests
+      FIREBASE_PROJECT_ID: demo-campusloop-emulator
       FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
       RUN_FIRESTORE_EMULATOR_TESTS: "1"
       GOOGLE_APPLICATION_CREDENTIALS: ""
@@ -88,5 +88,5 @@ jobs:
         run: >-
           firebase emulators:exec
           --only firestore
-          --project demo-campusloop-emulator-tests
+          --project demo-campusloop-emulator
           "python -m pytest -q tests/integration/test_firestore_emulator.py"

@@ -4,9 +4,15 @@ from pathlib import Path
 
 import firebase_admin
 from firebase_admin import credentials
+from google.auth.credentials import AnonymousCredentials
 from google.auth.exceptions import DefaultCredentialsError
 
 from app.core.config import settings
+
+
+class _AnonymousFirebaseCredential(credentials.Base):
+    def get_credential(self):
+        return AnonymousCredentials()
 
 
 @lru_cache
@@ -43,7 +49,7 @@ def get_firebase_app():
         )
 
     if emulator_enabled:
-        firebase_credential = None
+        firebase_credential = _AnonymousFirebaseCredential()
     elif settings.GOOGLE_APPLICATION_CREDENTIALS:
         credential_path = Path(settings.GOOGLE_APPLICATION_CREDENTIALS)
         if not credential_path.is_absolute():
