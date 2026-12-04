@@ -1,5 +1,6 @@
 import os
 from datetime import datetime, timedelta, timezone
+import time
 from urllib.parse import urlsplit
 from uuid import uuid4
 from unittest.mock import patch
@@ -13,6 +14,7 @@ from app.core import firebase as firebase_core
 from app.database import firestore as firestore_database
 from app.modules.auth.service import get_user_profile, sync_user_profile
 from app.modules.events import service as event_service
+from app.modules.events.schemas import EventResponse
 from app.modules.notifications import service as notification_service
 from app.modules.notifications.schemas import NotificationCreate, NotificationType
 
@@ -147,6 +149,7 @@ def _campus_user(uid: str, campus_id: str, role: str = "STUDENT"):
 
 def _event_document(campus_id: str, created_by: str) -> dict:
     starts_at = datetime.now(timezone.utc) + timedelta(hours=2)
+    created_at = datetime.now(timezone.utc)
     return {
         "campusId": campus_id,
         "title": "Emulator integration event",
@@ -161,6 +164,8 @@ def _event_document(campus_id: str, created_by: str) -> dict:
         "status": "PUBLISHED",
         "createdBy": created_by,
         "registeredCount": 0,
+        "createdAt": created_at,
+        "updatedAt": created_at,
     }
 
 
@@ -204,11 +209,100 @@ def test_event_listing_is_isolated_to_the_users_campus(emulator_firestore):
     )
 
     assert [event["id"] for event in visible] == [event_ids[0]]
+    listed_event = EventResponse.model_validate(visible[0])
+    stored_event = (
+        db.collection(event_service.EVENTS_COLLECTION)
+        .document(event_ids[0])
+        .get()
+        .to_dict()
+    )
+    for timestamp in (
+        listed_event.created_at,
+        listed_event.updated_at,
+        stored_event["createdAt"],
+        stored_event["updatedAt"],
+    ):
+        assert isinstance(timestamp, datetime)
+        assert timestamp.tzinfo is not None
+        assert timestamp.utcoffset() == timedelta(0)
+    assert listed_event.created_at == stored_event["createdAt"]
+    assert listed_event.updated_at == stored_event["updatedAt"]
+
     with pytest.raises(event_service.EventCampusMismatchError):
         event_service.get_event(
             event_ids[1],
             _campus_user("step7-student", campus_id),
         )
+
+
+def test_event_creation_and_update_persist_utc_timestamps(emulator_firestore):
+    db = emulator_firestore["db"]
+    campus_id = f"step7-campus-{uuid4().hex}"
+    uid = f"step7-user-{uuid4().hex}"
+    starts_at = datetime.now(timezone.utc) + timedelta(hours=2)
+
+    created = event_service.create_event(
+        _campus_user(uid, campus_id, role="FACULTY"),
+        {
+            "title": "Timestamp integration event",
+            "description": "Check event timestamp persistence.",
+            "category": "OTHER",
+            "location": "Campus test location",
+            "starts_at": starts_at,
+            "ends_at": starts_at + timedelta(hours=1),
+            "registration_deadline": None,
+            "capacity": 2,
+            "target_roles": ["STUDENT"],
+        },
+    )
+    event_id = created["id"]
+    emulator_firestore["event_ids"].add(event_id)
+
+    created_response = EventResponse.model_validate(created)
+    created_document = (
+        db.collection(event_service.EVENTS_COLLECTION)
+        .document(event_id)
+        .get()
+        .to_dict()
+    )
+    for timestamp in (
+        created_response.created_at,
+        created_response.updated_at,
+        created_document["createdAt"],
+        created_document["updatedAt"],
+    ):
+        assert isinstance(timestamp, datetime)
+        assert timestamp.tzinfo is not None
+        assert timestamp.utcoffset() == timedelta(0)
+    original_created_at = created_document["createdAt"]
+
+    time.sleep(0.01)
+    updated = event_service.update_event(
+        event_id,
+        _campus_user(uid, campus_id, role="FACULTY"),
+        {"title": "Updated timestamp integration event"},
+    )
+
+    updated_response = EventResponse.model_validate(updated)
+    updated_document = (
+        db.collection(event_service.EVENTS_COLLECTION)
+        .document(event_id)
+        .get()
+        .to_dict()
+    )
+    assert updated_response.created_at == original_created_at
+    assert updated_document["createdAt"] == original_created_at
+    assert updated_response.updated_at > created_response.updated_at
+    assert updated_document["updatedAt"] > created_document["updatedAt"]
+    for timestamp in (
+        updated_response.created_at,
+        updated_response.updated_at,
+        updated_document["createdAt"],
+        updated_document["updatedAt"],
+    ):
+        assert isinstance(timestamp, datetime)
+        assert timestamp.tzinfo is not None
+        assert timestamp.utcoffset() == timedelta(0)
 
 
 def test_event_registration_transaction_enforces_capacity(

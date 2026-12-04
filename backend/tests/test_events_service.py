@@ -130,6 +130,8 @@ def test_create_event_uses_authenticated_fields_and_writes_audit():
     assert created["createdBy"] == "faculty-1"
     assert created["registeredCount"] == 0
     assert created["status"] == "DRAFT"
+    assert created["createdAt"] == NOW
+    assert created["updatedAt"] == NOW
     assert audit["action"] == "EVENT_CREATED"
     assert audit["actorUid"] == "faculty-1"
     assert result["id"] == "new-event"
@@ -340,6 +342,8 @@ def test_update_event_merges_current_state_and_audits_fields():
     updated = transaction.update.call_args.args[1]
     audit = transaction.set.call_args.args[1]
     assert updated["title"] == "Updated AI Workshop"
+    assert "createdAt" not in updated
+    assert updated["updatedAt"] == NOW
     assert audit["action"] == "EVENT_UPDATED"
     assert audit["details"]["fields"] == ["title"]
     assert result["title"] == "Updated AI Workshop"
