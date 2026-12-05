@@ -42,6 +42,13 @@ DEBUG=false
 
 Do not commit real deployment values to `.env`, workflow files, or source
 control. Production startup requires ADC to be available to the process.
+
+The Vite frontend is configured for `VITE_API_BASE_URL` and Firebase Web SDK
+client variables. Development defaults allow `http://localhost:5173` and
+`http://127.0.0.1:5173`; production must use only the exact HTTPS frontend
+origin(s) in `CORS_ORIGINS`. The frontend must send Firebase ID tokens as
+Bearer credentials and must never receive Firebase Admin or ImageKit private
+credentials.
 Prefer the hosting platform's workload identity/service identity and Google
 Application Default Credentials. Do not copy service-account keys into the
 repository or print credentials in logs. `GOOGLE_APPLICATION_CREDENTIALS` is

@@ -3,6 +3,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core import security
 from app.core.config import Settings, settings
 from app.main import app
 
@@ -70,6 +71,70 @@ def test_existing_health_endpoint_response_remains_compatible():
     assert response.status_code == 200
     assert response.json()["status"] == "healthy"
     assert response.json()["application"] == settings.APP_NAME
+
+
+@pytest.mark.parametrize(
+    "origin",
+    ["http://localhost:5173", "http://127.0.0.1:5173"],
+)
+def test_vite_origins_allow_bearer_auth_preflight_without_cookie_credentials(
+    origin,
+):
+    response = client.options(
+        "/api/v1/auth/profile",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == origin
+    assert "authorization" in response.headers["access-control-allow-headers"].lower()
+    assert "content-type" in response.headers["access-control-allow-headers"].lower()
+    assert "GET" in response.headers["access-control-allow-methods"]
+    assert "access-control-allow-credentials" not in response.headers
+
+
+def test_unconfigured_development_origin_is_rejected():
+    response = client.options(
+        "/api/v1/auth/profile",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_unhandled_profile_sync_error_keeps_vite_cors_header():
+    claims = {"uid": "cors-test-user", "email": "cors@example.test"}
+    with patch.object(
+        security,
+        "get_firebase_app",
+        return_value=object(),
+    ), patch.object(
+        security.auth,
+        "verify_id_token",
+        return_value=claims,
+    ), patch(
+        "app.api.v1.auth.sync_user_profile",
+        side_effect=RuntimeError("Firestore unavailable"),
+    ):
+        response = client.post(
+            "/api/v1/auth/profile/sync",
+            headers={
+                "Origin": "http://127.0.0.1:5173",
+                "Authorization": "Bearer valid-test-token",
+            },
+        )
+
+    assert response.status_code == 500
+    assert response.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
 
 
 @pytest.mark.parametrize("environment", ["testing", "production"])

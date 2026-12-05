@@ -21,7 +21,6 @@ app = FastAPI(
 )
 
 configure_exception_handlers(app)
-configure_cors(app)
 
 app.include_router(
     api_router,
@@ -36,3 +35,6 @@ async def root():
         "docs": "/docs",
         "health": f"{settings.API_V1_PREFIX}/health",
     }
+
+
+app = configure_cors(app)
