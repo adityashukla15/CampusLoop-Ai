@@ -33,6 +33,10 @@ class ImageKitSigningError(RuntimeError):
     pass
 
 
+class ImageKitFileNotFoundError(ImageKitSigningError):
+    pass
+
+
 class ImageKitDeleteError(RuntimeError):
     pass
 
@@ -50,21 +54,29 @@ def _detect_image(content: bytes) -> tuple[str, str] | None:
 
 
 def get_imagekit_client() -> ImageKit:
-    if not settings.IMAGEKIT_PRIVATE_KEY or not settings.IMAGEKIT_URL_ENDPOINT:
-        raise ImageKitConfigurationError(
-            "ImageKit is not configured. Set IMAGEKIT_PRIVATE_KEY and IMAGEKIT_URL_ENDPOINT."
+    missing = [
+        name
+        for name, value in (
+            ("IMAGEKIT_PUBLIC_KEY", settings.IMAGEKIT_PUBLIC_KEY),
+            ("IMAGEKIT_PRIVATE_KEY", settings.IMAGEKIT_PRIVATE_KEY),
+            ("IMAGEKIT_URL_ENDPOINT", settings.IMAGEKIT_URL_ENDPOINT),
         )
-    return ImageKit(
-        private_key=settings.IMAGEKIT_PRIVATE_KEY,
-        base_url=settings.IMAGEKIT_URL_ENDPOINT,
-    )
+        if not value
+    ]
+    if missing:
+        raise ImageKitConfigurationError(
+            "ImageKit is not configured. Missing: " + ", ".join(missing)
+        )
+    return ImageKit(private_key=settings.IMAGEKIT_PRIVATE_KEY)
 
 
-def build_signed_url(file_name: str) -> str:
+def build_signed_url(file_id: str) -> str:
     if not settings.IMAGEKIT_URL_ENDPOINT:
         raise ImageKitConfigurationError(
             "ImageKit is not configured. Set IMAGEKIT_URL_ENDPOINT."
         )
+    if not isinstance(file_id, str) or not file_id.strip():
+        raise ImageKitSigningError("Stored ImageKit file ID is invalid.")
     expiry = settings.IMAGEKIT_SIGNED_URL_EXPIRY_SECONDS
     if expiry < 1 or expiry > 3600:
         raise ImageKitConfigurationError(
@@ -72,8 +84,38 @@ def build_signed_url(file_name: str) -> str:
         )
     client = get_imagekit_client()
     try:
+        provider_file = client.files.get(file_id)
+    except Exception as exc:
+        if getattr(exc, "status_code", None) == 404:
+            raise ImageKitFileNotFoundError(
+                "The ImageKit file is no longer available."
+            ) from exc
+        raise ImageKitSigningError(
+            "Could not retrieve ImageKit file metadata."
+        ) from exc
+
+    provider_file_id = _sdk_value(provider_file, "file_id") or _sdk_value(
+        provider_file, "fileId"
+    )
+    file_path = _sdk_value(provider_file, "file_path") or _sdk_value(
+        provider_file, "filePath"
+    )
+    is_private_file = _sdk_value(
+        provider_file,
+        "is_private_file",
+        _sdk_value(provider_file, "isPrivateFile"),
+    )
+    if (
+        provider_file_id != file_id
+        or not isinstance(file_path, str)
+        or not file_path.startswith(IMAGE_FOLDER)
+        or is_private_file is not True
+    ):
+        raise ImageKitSigningError("ImageKit returned invalid private-file metadata.")
+
+    try:
         return client.helper.build_url(
-            src=f"{IMAGE_FOLDER}{file_name}",
+            src=file_path,
             signed=True,
             expires_in=expiry,
             url_endpoint=settings.IMAGEKIT_URL_ENDPOINT,
@@ -178,7 +220,7 @@ def upload_report_image(
         raise ImageKitUploadError("ImageKit returned no delivery URL.")
 
     try:
-        signed_url = build_signed_url(file_name)
+        signed_url = build_signed_url(file_id)
     except (ImageKitConfigurationError, ImageKitSigningError):
         _safe_delete(file_id, db, report_id, image_id, uploader_uid, campus_id)
         raise
@@ -249,12 +291,30 @@ def list_report_images(report_id: str, campus_id: str) -> list[dict[str, Any]]:
         raise PermissionError("Report belongs to another campus.")
     public_images = []
     for image in data.get("images", []):
+        image_id = image.get("image_id")
+        file_id = image.get("file_id")
+        file_size = image.get("file_size", 0)
+        mime_type = image.get("mime_type")
+        uploaded_at = image.get("uploaded_at")
+        if (
+            not isinstance(image_id, str)
+            or not image_id
+            or not isinstance(file_id, str)
+            or not file_id
+            or isinstance(file_size, bool)
+            or not isinstance(file_size, int)
+            or file_size < 0
+            or not isinstance(mime_type, str)
+            or not mime_type
+            or uploaded_at is None
+        ):
+            raise ImageKitSigningError("Stored image metadata is invalid.")
         public_images.append({
-            "image_id": image["image_id"],
-            "signed_url": build_signed_url(image["file_name"]),
-            "file_size": image.get("file_size", 0),
-            "mime_type": image["mime_type"],
-            "uploaded_at": image["uploaded_at"],
+            "image_id": image_id,
+            "signed_url": build_signed_url(file_id),
+            "file_size": file_size,
+            "mime_type": mime_type,
+            "uploaded_at": uploaded_at,
         })
     return public_images
 

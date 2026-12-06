@@ -37,4 +37,4 @@ async def root():
     }
 
 
-app = configure_cors(app)
+configure_cors(app)

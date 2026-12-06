@@ -295,6 +295,8 @@ def mock_assignment_firestore():
             collection.document.return_value = campus_ref
         elif name == "users":
             collection.document.return_value = user_ref
+        elif name == "campus_assignment_audit":
+            collection.document.return_value = MagicMock()
         else:
             raise ValueError(f"Unexpected collection: {name}")
 
@@ -329,6 +331,7 @@ def test_assign_user_to_campus_successfully(mock_assignment_firestore):
 
     user_snapshot = MagicMock()
     user_snapshot.exists = True
+    user_snapshot.to_dict.return_value = {"campusId": "old-campus"}
 
     campus_ref.get.return_value = campus_snapshot
     user_ref.get.return_value = user_snapshot
@@ -336,6 +339,7 @@ def test_assign_user_to_campus_successfully(mock_assignment_firestore):
     result = assign_user_to_campus(
         campus_id="campus-123",
         uid="student-456",
+        actor_uid="admin-123",
     )
 
     assert result == {
@@ -352,6 +356,15 @@ def test_assign_user_to_campus_successfully(mock_assignment_firestore):
     assert update_args.args[0] == user_ref
     assert update_args.args[1]["campusId"] == "campus-123"
     assert "updatedAt" in update_args.args[1]
+
+    audit_sets = [call for call in transaction.set.call_args_list]
+    assert audit_sets
+    audit_payload = audit_sets[0].args[1]
+    assert audit_payload["action"] == "CAMPUS_ASSIGNED"
+    assert audit_payload["actorUid"] == "admin-123"
+    assert audit_payload["targetUid"] == "student-456"
+    assert audit_payload["previousCampusId"] == "old-campus"
+    assert audit_payload["newCampusId"] == "campus-123"
 
 
 def test_assign_user_to_missing_campus(mock_assignment_firestore):

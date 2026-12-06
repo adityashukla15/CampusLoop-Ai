@@ -109,6 +109,15 @@ class PublicImageMetadata(BaseModel):
     uploaded_at: datetime
 
 
+class SignedImageMetadata(PublicImageMetadata):
+    signed_url: str
+
+
+class PublicImageListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[SignedImageMetadata]
+
+
 class ReportResponse(BaseModel):
     id: str
     reporter_uid: str

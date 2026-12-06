@@ -15,6 +15,28 @@ class UserProfileUpdate(BaseModel):
 
 
 
+class AdminUserUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: UserRole | None = None
+    status: UserStatus | None = None
+    campus_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class AdminUserResponse(BaseModel):
+    uid: str
+    email: str | None = None
+    display_name: str | None = None
+    role: UserRole
+    status: UserStatus
+    campus_id: str | None = None
+    campus_name: str | None = None
+    department: str | None = None
+    year: int | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
 class UserProfileResponse(BaseModel):
     uid: str
     email: str | None = None
@@ -26,5 +48,7 @@ class UserProfileResponse(BaseModel):
     department: str | None = None
     year: int | None = None
     campus_id: str | None = None
+    campus_name: str | None = None
+    campus_is_active: bool | None = None
     created_at: datetime
     updated_at: datetime

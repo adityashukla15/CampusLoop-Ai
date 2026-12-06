@@ -1,19 +1,245 @@
+import inspect
 from unittest.mock import MagicMock, patch
 
+from imagekitio import ImageKit
 import pytest
 
 from app.modules.lost_found.image_service import (
     build_signed_url,
+    get_imagekit_client,
+    IMAGE_FOLDER,
+    ImageKitConfigurationError,
     ImageKitDeleteError,
+    ImageKitFileNotFoundError,
     ImageKitSigningError,
     InvalidImageError,
     _safe_delete,
     delete_report_image,
+    list_report_images,
     upload_report_image,
 )
 
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
+
+
+def test_missing_imagekit_credentials_raise_configuration_error():
+    with patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_PUBLIC_KEY",
+        None,
+    ), patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_PRIVATE_KEY",
+        None,
+    ), patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_URL_ENDPOINT",
+        None,
+    ), pytest.raises(ImageKitConfigurationError, match="Missing:"):
+        get_imagekit_client()
+
+
+def test_imagekit_client_initializes_with_configured_credentials():
+    with patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_PUBLIC_KEY",
+        "public-test-value",
+    ), patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_PRIVATE_KEY",
+        "private-test-value",
+    ), patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_URL_ENDPOINT",
+        "https://ik.imagekit.io/test",
+    ), patch(
+        "app.modules.lost_found.image_service.ImageKit",
+    ) as imagekit:
+        get_imagekit_client()
+
+    imagekit.assert_called_once_with(private_key="private-test-value")
+
+
+def test_installed_imagekit_sdk_client_and_upload_signature_are_compatible():
+    with patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_PUBLIC_KEY",
+        "public-test-value",
+    ), patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_PRIVATE_KEY",
+        "private-test-value",
+    ), patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_URL_ENDPOINT",
+        "https://ik.imagekit.io/test",
+    ):
+        client = get_imagekit_client()
+
+    assert isinstance(client, ImageKit)
+    inspect.signature(client.files.upload).bind(
+        file=PNG,
+        file_name="test.png",
+        folder=IMAGE_FOLDER,
+        use_unique_file_name=True,
+        is_private_file=True,
+        public_key="public-test-value",
+    )
+    inspect.signature(client.files.get).bind("provider-file-id")
+    inspect.signature(client.helper.build_url).bind(
+        src="/campusloop/lost-found/provider-name.png",
+        signed=True,
+        expires_in=120,
+        url_endpoint="https://ik.imagekit.io/test",
+    )
+
+
+def test_signed_url_uses_canonical_provider_file_path_and_expiry():
+    client = MagicMock()
+    client.files.get.return_value = {
+        "file_id": "provider-file-id",
+        "file_path": "/campusloop/lost-found/canonical-name.png",
+        "is_private_file": True,
+    }
+    client.helper.build_url.return_value = "https://signed.example/image"
+
+    with patch(
+        "app.modules.lost_found.image_service.get_imagekit_client",
+        return_value=client,
+    ), patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_URL_ENDPOINT",
+        "https://ik.imagekit.io/test",
+    ), patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_SIGNED_URL_EXPIRY_SECONDS",
+        120,
+    ):
+        signed_url = build_signed_url("provider-file-id")
+
+    client.files.get.assert_called_once_with("provider-file-id")
+    assert signed_url == "https://signed.example/image"
+    client.helper.build_url.assert_called_once_with(
+        src="/campusloop/lost-found/canonical-name.png",
+        signed=True,
+        expires_in=120,
+        url_endpoint="https://ik.imagekit.io/test",
+    )
+
+
+def test_missing_provider_file_is_reported_without_provider_details():
+    client = MagicMock()
+    error = RuntimeError("private provider response")
+    error.status_code = 404
+    client.files.get.side_effect = error
+
+    with patch(
+        "app.modules.lost_found.image_service.get_imagekit_client",
+        return_value=client,
+    ), patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_URL_ENDPOINT",
+        "https://ik.imagekit.io/test",
+    ), pytest.raises(ImageKitFileNotFoundError) as raised:
+        build_signed_url("provider-file-id")
+
+    assert "private provider response" not in str(raised.value)
+
+
+def test_provider_metadata_failure_is_reported_without_provider_details():
+    client = MagicMock()
+    client.files.get.side_effect = RuntimeError("private provider response")
+
+    with patch(
+        "app.modules.lost_found.image_service.get_imagekit_client",
+        return_value=client,
+    ), patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_URL_ENDPOINT",
+        "https://ik.imagekit.io/test",
+    ), pytest.raises(ImageKitSigningError) as raised:
+        build_signed_url("provider-file-id")
+
+    assert "private provider response" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "provider_file",
+    [
+        None,
+        {"file_id": "provider-file-id", "is_private_file": True},
+        {
+            "file_id": "provider-file-id",
+            "file_path": "/another-folder/image.png",
+            "is_private_file": True,
+        },
+        {
+            "file_id": "provider-file-id",
+            "file_path": "/campusloop/lost-found/image.png",
+            "is_private_file": False,
+        },
+    ],
+)
+def test_invalid_provider_file_metadata_is_rejected(provider_file):
+    client = MagicMock()
+    client.files.get.return_value = provider_file
+
+    with patch(
+        "app.modules.lost_found.image_service.get_imagekit_client",
+        return_value=client,
+    ), patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_URL_ENDPOINT",
+        "https://ik.imagekit.io/test",
+    ), pytest.raises(ImageKitSigningError):
+        build_signed_url("provider-file-id")
+
+    client.helper.build_url.assert_not_called()
+
+
+def test_list_report_images_resolves_file_id_and_returns_public_schema():
+    db = MagicMock()
+    report_ref = db.collection.return_value.document.return_value
+    report_ref.get.return_value = MagicMock(
+        exists=True,
+        to_dict=lambda: {
+            "campusId": "campus",
+            "images": [{
+                "image_id": "image-1",
+                "file_id": "provider-file-id",
+                "file_name": "stored-random-name.png",
+                "file_size": len(PNG),
+                "mime_type": "image/png",
+                "uploaded_at": "2026-12-01T00:00:00Z",
+            }],
+        },
+    )
+    client = MagicMock()
+    client.files.get.return_value = {
+        "file_id": "provider-file-id",
+        "file_path": "/campusloop/lost-found/canonical-name.png",
+        "is_private_file": True,
+    }
+    client.helper.build_url.return_value = "https://signed.example/image"
+
+    with patch(
+        "app.modules.lost_found.image_service.get_firestore_client",
+        return_value=db,
+    ), patch(
+        "app.modules.lost_found.image_service.get_imagekit_client",
+        return_value=client,
+    ), patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_URL_ENDPOINT",
+        "https://ik.imagekit.io/test",
+    ), patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_SIGNED_URL_EXPIRY_SECONDS",
+        120,
+    ):
+        images = list_report_images("report-1", "campus")
+
+    client.files.get.assert_called_once_with("provider-file-id")
+    assert images == [{
+        "image_id": "image-1",
+        "signed_url": "https://signed.example/image",
+        "file_size": len(PNG),
+        "mime_type": "image/png",
+        "uploaded_at": "2026-12-01T00:00:00Z",
+    }]
+    assert client.helper.build_url.call_args.kwargs["src"] == (
+        "/campusloop/lost-found/canonical-name.png"
+    )
+
+
+def test_image_over_size_limit_rejected():
+    with pytest.raises(InvalidImageError, match="5 MB"):
+        upload_report_image("report", "user", "campus", b"x" * (5 * 1024 * 1024 + 1))
 
 
 def test_invalid_image_content_rejected():
@@ -52,6 +278,11 @@ def test_image_delete_removes_metadata():
 def test_private_upload_flag_and_signed_url_configuration():
     client = MagicMock()
     client.helper.build_url.return_value = "https://signed.example/image"
+    client.files.get.return_value = {
+        "file_id": "file",
+        "file_path": "/campusloop/lost-found/provider-generated-name.png",
+        "is_private_file": True,
+    }
     client.files.upload.return_value = {
         "file_id": "file",
         "url": "https://private.example/image",
@@ -74,12 +305,14 @@ def test_private_upload_flag_and_signed_url_configuration():
     ), patch(
         "app.modules.lost_found.image_service.settings.IMAGEKIT_URL_ENDPOINT",
         "https://ik.imagekit.io/test",
+    ), patch(
+        "app.modules.lost_found.image_service.settings.IMAGEKIT_PUBLIC_KEY",
+        "public-test-value",
     ):
         result = upload_report_image("report", "user", "campus", PNG)
-        signed = build_signed_url("test.png")
 
     assert client.files.upload.call_args.kwargs["is_private_file"] is True
-    assert signed == "https://signed.example/image"
+    assert client.files.upload.call_args.kwargs["public_key"] == "public-test-value"
     assert result["signed_url"] == "https://signed.example/image"
     assert set(result) == {
         "image_id",
@@ -88,11 +321,16 @@ def test_private_upload_flag_and_signed_url_configuration():
         "mime_type",
         "uploaded_at",
     }
-    uploaded_file_name = client.files.upload.call_args.kwargs["file_name"]
+    client.files.get.assert_called_once_with("file")
     assert client.helper.build_url.call_args_list[0].kwargs["src"] == (
-        f"/campusloop/lost-found/{uploaded_file_name}"
+        "/campusloop/lost-found/provider-generated-name.png"
     )
     assert client.helper.build_url.call_args_list[0].kwargs["signed"] is True
+    assert client.helper.build_url.call_args_list[0].kwargs["expires_in"] == 120
+    assert (
+        client.helper.build_url.call_args_list[0].kwargs["url_endpoint"]
+        == "https://ik.imagekit.io/test"
+    )
     persisted_images = db.transaction.return_value.update.call_args.args[1]["images"]
     assert len(persisted_images) == 1
     assert set(persisted_images[0]) == {
@@ -117,6 +355,11 @@ def test_signing_failure_cleans_up_upload_before_metadata_persistence():
         "file_id": "private-file-id",
         "url": "https://ik.imagekit.io/private/permanent.png",
         "size": len(PNG),
+    }
+    client.files.get.return_value = {
+        "file_id": "private-file-id",
+        "file_path": "/campusloop/lost-found/provider-generated-name.png",
+        "is_private_file": True,
     }
     client.helper.build_url.side_effect = ValueError("provider-specific error")
     db = MagicMock()

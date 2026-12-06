@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import QueuesPage from '../pages/queues/QueuesPage'
@@ -6,37 +7,73 @@ import LostFoundPage from '../pages/lost-found/LostFoundPage'
 import EventsPage from '../pages/events/EventsPage'
 import AnnouncementsPage from '../pages/announcements/AnnouncementsPage'
 import NotificationsPage from '../pages/notifications/NotificationsPage'
+import DashboardPage from '../pages/dashboard/DashboardPage'
+import AdminPage from '../pages/admin/AdminPage'
 
 const mocks = vi.hoisted(() => ({
   useAuth: vi.fn(),
   queueList: vi.fn(),
   queueEntries: vi.fn(),
+  queueJoin: vi.fn(),
   cancelQueueEntry: vi.fn(),
   lostFoundList: vi.fn(),
   lostFoundCreate: vi.fn(),
+  lostFoundGet: vi.fn(),
+  lostFoundImages: vi.fn(),
+  lostFoundMatches: vi.fn(),
+  lostFoundClaims: vi.fn(),
+  lostFoundClaim: vi.fn(),
+  lostFoundReviewClaim: vi.fn(),
+  lostFoundCancelClaim: vi.fn(),
+  lostFoundUploadImage: vi.fn(),
+  lostFoundDeleteImage: vi.fn(),
+  lostFoundClose: vi.fn(),
+  adminListUsers: vi.fn(),
+  campusList: vi.fn(),
+  campusCreate: vi.fn(),
+  campusUpdate: vi.fn(),
+  campusAssignMember: vi.fn(),
   eventList: vi.fn(),
   eventRegistration: vi.fn(),
   eventRegister: vi.fn(),
+  eventGet: vi.fn(),
+  eventCreate: vi.fn(),
+  eventUpdate: vi.fn(),
+  eventPublish: vi.fn(),
+  eventCancel: vi.fn(),
+  eventComplete: vi.fn(),
+  eventAttendees: vi.fn(),
   eventUnregister: vi.fn(),
   announcementList: vi.fn(),
+  announcementCreate: vi.fn(),
+  announcementGet: vi.fn(),
+  announcementUpdate: vi.fn(),
+  announcementPublish: vi.fn(),
+  announcementArchive: vi.fn(),
   notificationList: vi.fn(),
   notificationMarkRead: vi.fn(),
   notificationMarkAllRead: vi.fn(),
+  notificationPreferences: vi.fn(),
+  notificationUpdatePreferences: vi.fn(),
+  notificationDevices: vi.fn(),
+  notificationRemoveDevice: vi.fn(),
 }))
 
 vi.mock('../context/useAuth', () => ({ useAuth: mocks.useAuth }))
 vi.mock('../services/services', () => ({
-  queueApi: { list: mocks.queueList, entries: mocks.queueEntries, cancelEntry: mocks.cancelQueueEntry },
-  lostFoundApi: { list: mocks.lostFoundList, create: mocks.lostFoundCreate },
-  eventApi: { list: mocks.eventList, registration: mocks.eventRegistration, register: mocks.eventRegister, unregister: mocks.eventUnregister },
-  announcementApi: { list: mocks.announcementList },
-  notificationApi: { list: mocks.notificationList, markRead: mocks.notificationMarkRead, markAllRead: mocks.notificationMarkAllRead },
+  queueApi: { list: mocks.queueList, entries: mocks.queueEntries, join: mocks.queueJoin, cancelEntry: mocks.cancelQueueEntry, pause: vi.fn() },
+  lostFoundApi: { list: mocks.lostFoundList, create: mocks.lostFoundCreate, get: mocks.lostFoundGet, images: mocks.lostFoundImages, matches: mocks.lostFoundMatches, claims: mocks.lostFoundClaims, claim: mocks.lostFoundClaim, reviewClaim: mocks.lostFoundReviewClaim, cancelClaim: mocks.lostFoundCancelClaim, uploadImage: mocks.lostFoundUploadImage, deleteImage: mocks.lostFoundDeleteImage, close: mocks.lostFoundClose },
+  adminApi: { listUsers: mocks.adminListUsers, updateUser: vi.fn() },
+  campusApi: { list: mocks.campusList, create: mocks.campusCreate, update: mocks.campusUpdate, assignMember: mocks.campusAssignMember },
+  eventApi: { list: mocks.eventList, get: mocks.eventGet, registration: mocks.eventRegistration, register: mocks.eventRegister, unregister: mocks.eventUnregister, create: mocks.eventCreate, update: mocks.eventUpdate, publish: mocks.eventPublish, cancel: mocks.eventCancel, complete: mocks.eventComplete, attendees: mocks.eventAttendees },
+  announcementApi: { list: mocks.announcementList, create: mocks.announcementCreate, get: mocks.announcementGet, update: mocks.announcementUpdate, publish: mocks.announcementPublish, archive: mocks.announcementArchive },
+  notificationApi: { list: mocks.notificationList, markRead: mocks.notificationMarkRead, markAllRead: mocks.notificationMarkAllRead, preferences: mocks.notificationPreferences, updatePreferences: mocks.notificationUpdatePreferences, devices: mocks.notificationDevices, removeDevice: mocks.notificationRemoveDevice },
 }))
-vi.mock('../services/apiClient', () => ({ getApiError: () => 'Request failed' }))
+vi.mock('../services/apiClient', () => ({ api: { get: vi.fn().mockResolvedValue({ data: { status: 'healthy' } }) }, getApiError: () => 'Request failed' }))
 
 function renderPage(Page) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  return render(<QueryClientProvider client={queryClient}><Page /></QueryClientProvider>)
+  return render(<MemoryRouter><QueryClientProvider client={queryClient}><Page /></QueryClientProvider></MemoryRouter>)
 }
 
 const sampleEvent = {
@@ -50,26 +87,58 @@ beforeEach(() => {
   mocks.useAuth.mockReturnValue({ profile: { uid: 'student-1', role: 'STUDENT', campus_id: 'campus-1' } })
   mocks.queueList.mockResolvedValue({ data: [{ id: 'queue-1', name: 'Student services', description: 'Help desk', estimated_service_minutes: 4, max_capacity: 20, is_active: true, is_paused: false }] })
   mocks.queueEntries.mockResolvedValue({ data: [] })
+  mocks.queueJoin.mockResolvedValue({ data: { id: 'entry-1' } })
   mocks.cancelQueueEntry.mockResolvedValue({ data: {} })
   mocks.lostFoundList.mockResolvedValue({ data: [] })
   mocks.lostFoundCreate.mockResolvedValue({ data: { id: 'report-1' } })
+  mocks.adminListUsers.mockResolvedValue({ data: [] })
+  mocks.campusList.mockResolvedValue({ data: [{ id: 'campus-1', name: 'Techno India University', code: 'TIU', address: { address_line1: 'EM 4', city: 'Kolkata', state: 'West Bengal', postal_code: '700091', country: 'India' }, is_active: true }] })
+  mocks.campusCreate.mockResolvedValue({ data: {} })
+  mocks.campusUpdate.mockResolvedValue({ data: {} })
+  mocks.campusAssignMember.mockResolvedValue({ data: { uid: 'student-1', campus_id: 'campus-1' } })
+  mocks.lostFoundGet.mockResolvedValue({ data: { id: 'report-1', reporter_uid: 'owner-1', report_type: 'FOUND', item_title: 'Blue notebook', description: 'Found near the library.', category: 'BOOKS', location: 'Library', lost_found_date: '2026-12-01', status: 'OPEN', images: [] } })
+  mocks.lostFoundImages.mockResolvedValue({ data: { items: [] } })
+  mocks.lostFoundMatches.mockResolvedValue({ data: [{ candidate_report_id: 'report-2', confidence_score: 0.82, explanation: 'Title and location match.' }] })
+  mocks.lostFoundClaims.mockResolvedValue({ data: [] })
+  mocks.lostFoundClaim.mockResolvedValue({ data: { id: 'claim-1' } })
+  mocks.lostFoundReviewClaim.mockResolvedValue({ data: { id: 'claim-1' } })
+  mocks.lostFoundCancelClaim.mockResolvedValue({ data: { id: 'claim-1' } })
+  mocks.lostFoundUploadImage.mockResolvedValue({ data: { image_id: 'image-1' } })
+  mocks.lostFoundDeleteImage.mockResolvedValue({ data: {} })
+  mocks.lostFoundClose.mockResolvedValue({ data: { status: 'RESOLVED' } })
   mocks.eventList.mockResolvedValue({ data: [sampleEvent] })
   mocks.eventRegistration.mockResolvedValue({ data: { event_id: 'event-1', registered: false } })
   mocks.eventRegister.mockResolvedValue({ data: { event_id: 'event-1', registered: true } })
+  mocks.eventGet.mockResolvedValue({ data: sampleEvent })
+  mocks.eventCreate.mockResolvedValue({ data: sampleEvent })
+  mocks.eventUpdate.mockResolvedValue({ data: sampleEvent })
+  mocks.eventPublish.mockResolvedValue({ data: { ...sampleEvent, status: 'PUBLISHED' } })
+  mocks.eventCancel.mockResolvedValue({ data: { ...sampleEvent, status: 'CANCELLED' } })
+  mocks.eventComplete.mockResolvedValue({ data: { ...sampleEvent, status: 'COMPLETED' } })
+  mocks.eventAttendees.mockResolvedValue({ data: [] })
   mocks.eventUnregister.mockResolvedValue({ data: { event_id: 'event-1', registered: false } })
-  mocks.announcementList.mockResolvedValue({ data: [{ id: 'announcement-1', title: 'Library hours', body: 'The library has extended hours this week.', category: 'GENERAL', priority: 'NORMAL', status: 'PUBLISHED' }] })
+  mocks.announcementList.mockResolvedValue({ data: [{ id: 'announcement-1', title: 'Library hours', body: 'The library has extended hours this week.', category: 'GENERAL', priority: 'NORMAL', status: 'PUBLISHED', target_roles: ['STUDENT','FACULTY','STAFF'] }] })
+  mocks.announcementGet.mockResolvedValue({ data: { id: 'announcement-1', title: 'Library hours', body: 'The library has extended hours this week.', category: 'GENERAL', priority: 'NORMAL', status: 'PUBLISHED', target_roles: ['STUDENT','FACULTY','STAFF'] } })
+  mocks.announcementCreate.mockResolvedValue({ data: { id: 'announcement-1' } })
+  mocks.announcementUpdate.mockResolvedValue({ data: {} })
+  mocks.announcementPublish.mockResolvedValue({ data: {} })
+  mocks.announcementArchive.mockResolvedValue({ data: {} })
   mocks.notificationList.mockResolvedValue({ data: { items: [{ id: 'notification-1', title: 'Queue update', body: 'Your queue status changed.', type: 'QUEUE_SERVING', is_read: false, created_at: '2026-12-05T12:00:00Z' }], unread_count: 1, total: 1 } })
   mocks.notificationMarkRead.mockResolvedValue({ data: {} })
   mocks.notificationMarkAllRead.mockResolvedValue({ data: { updated_count: 1 } })
+  mocks.notificationPreferences.mockResolvedValue({ data: { push_enabled: true, enabled_types: {} } })
+  mocks.notificationUpdatePreferences.mockResolvedValue({ data: { push_enabled: false, enabled_types: {} } })
+  mocks.notificationDevices.mockResolvedValue({ data: { items: [], total: 0 } })
+  mocks.notificationRemoveDevice.mockResolvedValue({ data: {} })
 })
 
 describe('backend-driven feature flows', () => {
-  it('shows real queue data and makes the missing join capability explicit', async () => {
+  it('shows real queue data and joins through the backend endpoint', async () => {
     renderPage(QueuesPage)
     expect(await screen.findByText('Student services')).toBeInTheDocument()
-    expect(screen.getByText(/public backend join endpoint/i)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /join queue/i })).not.toBeInTheDocument()
-    expect(mocks.queueList).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: /join queue/i }))
+    await waitFor(() => expect(mocks.queueJoin).toHaveBeenCalledWith('queue-1'))
+    expect(mocks.queueList).toHaveBeenCalled()
   })
 
   it('submits a Lost & Found report using the backend field contract', async () => {
@@ -83,6 +152,119 @@ describe('backend-driven feature flows', () => {
       report_type: 'LOST', item_title: 'Blue notebook', category: 'OTHER', location: 'Library',
       description: 'A blue notebook with a campus sticker.', item_characteristics: {},
     })))
+  })
+
+  it('rejects invalid and oversized Lost & Found images before upload', async () => {
+    mocks.useAuth.mockReturnValue({ profile: { uid: 'owner-1', role: 'STUDENT', campus_id: 'campus-1' } })
+    mocks.lostFoundList.mockResolvedValue({ data: [{ id: 'report-1', reporter_uid: 'owner-1', report_type: 'FOUND', item_title: 'Blue notebook', description: 'Found near the library.', category: 'BOOKS', location: 'Library', lost_found_date: '2026-12-01', status: 'OPEN', images: [] }] })
+    renderPage(LostFoundPage)
+    fireEvent.click(await screen.findByRole('button', { name: /Blue notebook/i }))
+    const input = await screen.findByLabelText('Upload image')
+
+    fireEvent.change(input, { target: { files: [new File(['not an image'], 'notes.txt', { type: 'text/plain' })] } })
+    expect(mocks.lostFoundUploadImage).not.toHaveBeenCalled()
+
+    const oversizedImage = new File(
+      [new Uint8Array(5 * 1024 * 1024 + 1)],
+      'large.png',
+      { type: 'image/png' },
+    )
+    fireEvent.change(input, { target: { files: [oversizedImage] } })
+    expect(mocks.lostFoundUploadImage).not.toHaveBeenCalled()
+  })
+
+  it('shows Lost & Found image upload progress', async () => {
+    mocks.useAuth.mockReturnValue({ profile: { uid: 'owner-1', role: 'STUDENT', campus_id: 'campus-1' } })
+    mocks.lostFoundList.mockResolvedValue({ data: [{ id: 'report-1', reporter_uid: 'owner-1', report_type: 'FOUND', item_title: 'Blue notebook', description: 'Found near the library.', category: 'BOOKS', location: 'Library', lost_found_date: '2026-12-01', status: 'OPEN', images: [] }] })
+    let resolveUpload
+    mocks.lostFoundUploadImage.mockImplementation((reportId, file, onUploadProgress) => {
+      onUploadProgress({ loaded: 50, total: 100 })
+      return new Promise((resolve) => {
+        resolveUpload = resolve
+      })
+    })
+    renderPage(LostFoundPage)
+    fireEvent.click(await screen.findByRole('button', { name: /Blue notebook/i }))
+    const input = await screen.findByLabelText('Upload image')
+
+    fireEvent.change(input, { target: { files: [new File(['image'], 'photo.png', { type: 'image/png' })] } })
+
+    expect(await screen.findByText('Uploading 50%')).toBeInTheDocument()
+    resolveUpload({ data: { image_id: 'image-1' } })
+    expect(await screen.findByText('Upload image')).toBeInTheDocument()
+  })
+
+  it('opens report details and submits a real claim', async () => {
+    mocks.lostFoundList.mockResolvedValue({ data: [{ id: 'report-1', reporter_uid: 'owner-1', report_type: 'FOUND', item_title: 'Blue notebook', description: 'Found near the library.', category: 'BOOKS', location: 'Library', lost_found_date: '2026-12-01', status: 'OPEN', images: [] }] })
+    renderPage(LostFoundPage)
+    fireEvent.click(await screen.findByRole('button', { name: /Blue notebook/i }))
+    expect(await screen.findByText('Possible matches')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Claim description'), { target: { value: 'The sticker on the cover is mine.' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit claim' }))
+    await waitFor(() => expect(mocks.lostFoundClaim).toHaveBeenCalledWith('report-1', { message: 'The sticker on the cover is mine.', evidence: {} }))
+  })
+
+  it('loads signed images from the report image endpoint and renders them', async () => {
+    mocks.lostFoundList.mockResolvedValue({ data: [{ id: 'report-1', reporter_uid: 'owner-1', report_type: 'FOUND', item_title: 'Blue notebook', description: 'Found near the library.', category: 'BOOKS', location: 'Library', lost_found_date: '2026-12-01', status: 'OPEN', images: [] }] })
+    mocks.lostFoundImages.mockResolvedValueOnce({
+      data: {
+        items: [{
+          image_id: 'image-1',
+          signed_url: 'https://images.example/signed-image',
+          file_size: 100,
+          mime_type: 'image/png',
+          uploaded_at: '2026-12-01T00:00:00Z',
+        }],
+      },
+    })
+    renderPage(LostFoundPage)
+    fireEvent.click(await screen.findByRole('button', { name: /Blue notebook/i }))
+
+    const image = await screen.findByRole('img', { name: 'Blue notebook' })
+    expect(image).toHaveAttribute('src', 'https://images.example/signed-image')
+    expect(mocks.lostFoundImages).toHaveBeenCalledWith('report-1')
+  })
+
+  it('shows loading and empty states while fetching report images', async () => {
+    mocks.lostFoundList.mockResolvedValue({ data: [{ id: 'report-1', reporter_uid: 'owner-1', report_type: 'FOUND', item_title: 'Blue notebook', description: 'Found near the library.', category: 'BOOKS', location: 'Library', lost_found_date: '2026-12-01', status: 'OPEN', images: [] }] })
+    let resolveImages
+    mocks.lostFoundImages.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveImages = resolve
+    }))
+    renderPage(LostFoundPage)
+    fireEvent.click(await screen.findByRole('button', { name: /Blue notebook/i }))
+    expect(await screen.findByText('Loading images...')).toBeInTheDocument()
+
+    resolveImages({ data: { items: [] } })
+    expect(await screen.findByText('No images attached to this report.')).toBeInTheDocument()
+  })
+
+  it('refreshes an expired signed image once and then shows an error state', async () => {
+    mocks.lostFoundList.mockResolvedValue({ data: [{ id: 'report-1', reporter_uid: 'owner-1', report_type: 'FOUND', item_title: 'Blue notebook', description: 'Found near the library.', category: 'BOOKS', location: 'Library', lost_found_date: '2026-12-01', status: 'OPEN', images: [] }] })
+    const image = {
+      image_id: 'image-1',
+      signed_url: 'https://images.example/expired',
+      file_size: 100,
+      mime_type: 'image/png',
+      uploaded_at: '2026-12-01T00:00:00Z',
+    }
+    mocks.lostFoundImages
+      .mockResolvedValueOnce({ data: { items: [image] } })
+      .mockResolvedValueOnce({
+        data: { items: [{ ...image, signed_url: 'https://images.example/refreshed' }] },
+      })
+    renderPage(LostFoundPage)
+    fireEvent.click(await screen.findByRole('button', { name: /Blue notebook/i }))
+    const renderedImage = await screen.findByRole('img', { name: 'Blue notebook' })
+
+    fireEvent.error(renderedImage)
+    await waitFor(() => {
+      expect(renderedImage).toHaveAttribute('src', 'https://images.example/refreshed')
+    })
+
+    fireEvent.error(renderedImage)
+    expect(await screen.findByText('Image unavailable')).toBeInTheDocument()
+    expect(mocks.lostFoundImages).toHaveBeenCalledTimes(2)
   })
 
   it('checks registration status before allowing an event registration', async () => {
@@ -100,6 +282,27 @@ describe('backend-driven feature flows', () => {
     renderPage(EventsPage)
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel registration' }))
     await waitFor(() => expect(mocks.eventUnregister).toHaveBeenCalledWith('event-1'))
+  })
+
+  it('assigns a selected student to an active campus through the backend API', async () => {
+    mocks.useAuth.mockReturnValue({ profile: { uid: 'admin-1', role: 'ADMIN', campus_id: 'campus-1' } })
+    mocks.adminListUsers.mockResolvedValue({ data: [{ uid: 'student-1', email: 'student@example.com', display_name: 'Student One', role: 'STUDENT', status: 'ACTIVE', campus_id: null, campus_name: null }] })
+    vi.spyOn(window,'confirm').mockReturnValue(true)
+    renderPage(AdminPage)
+    const campusSelect = await screen.findByLabelText(/Campus/i)
+    fireEvent.change(campusSelect, { target: { value: 'campus-1' } })
+    await waitFor(() => expect(mocks.campusAssignMember).toHaveBeenCalledWith('campus-1','student-1'))
+  })
+
+  it('shows the assigned campus name and pending state from profile data', async () => {
+    mocks.useAuth.mockReturnValue({ profile: { uid: 'student-1', role: 'STUDENT', campus_id: 'campus-1', campus_name: 'Techno India University' } })
+    renderPage(DashboardPage)
+    expect(await screen.findByText(/Campus: Techno India University/i)).toBeInTheDocument()
+
+    mocks.useAuth.mockReturnValue({ profile: { uid: 'student-1', role: 'STUDENT', campus_id: null, campus_name: null } })
+    const pending = renderPage(DashboardPage)
+    expect(await screen.findByText(/Campus assignment is pending/i)).toBeInTheDocument()
+    pending.unmount()
   })
 
   it('renders published announcements and marks unread notifications through their APIs', async () => {

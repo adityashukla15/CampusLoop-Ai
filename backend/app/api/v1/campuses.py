@@ -150,6 +150,7 @@ def assign_campus_member(
         return assign_user_to_campus(
             campus_id=campus_id,
             uid=uid,
+            actor_uid=campus_user["firebase_user"]["uid"],
         )
 
     except CampusNotFoundError:

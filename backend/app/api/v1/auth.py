@@ -5,15 +5,31 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from app.core.security import (
     get_current_user,
     get_active_campus_user,
+    require_roles,
 )
 from app.modules.auth.enums import UserStatus
 from app.modules.auth.schemas import (
+    AdminUserResponse,
+    AdminUserUpdate,
     UserProfileResponse,
     UserProfileUpdate,
 )
 from app.modules.auth.service import (
+    AdminSelfRoleChangeError,
+    AdminTargetNotFoundError,
+    get_admin_user,
+    list_admin_users,
     sync_user_profile,
+    update_admin_user,
     update_user_profile,
+)
+from app.modules.auth.enums import UserRole
+from app.modules.campuses.service import (
+    get_campus,
+    CampusInactiveError,
+    CampusNotFoundError,
+    UserNotFoundError,
+    assign_user_to_campus,
 )
 
 
@@ -21,6 +37,30 @@ router = APIRouter(
     prefix="/auth",
     tags=["Authentication"],
 )
+
+admin_router = APIRouter(
+    prefix="/admin",
+    tags=["Administration"],
+)
+
+
+def serialize_admin_user(profile: dict[str, Any]) -> dict[str, Any]:
+    campus_id = profile.get("campusId")
+    campus = get_campus(campus_id) if campus_id else None
+
+    return {
+        "uid": profile["uid"],
+        "email": profile.get("email"),
+        "display_name": profile.get("displayName"),
+        "role": profile.get("role", "STUDENT"),
+        "status": profile.get("status", "ACTIVE"),
+        "campus_id": campus_id,
+        "campus_name": campus["name"] if campus else None,
+        "department": profile.get("department"),
+        "year": profile.get("year"),
+        "created_at": profile["createdAt"],
+        "updated_at": profile["updatedAt"],
+    }
 
 
 def serialize_user(current_user: dict[str, Any]) -> dict[str, Any]:
@@ -44,6 +84,8 @@ def serialize_profile(profile: dict[str, Any]) -> dict[str, Any]:
         "department": profile.get("department"),
         "year": profile.get("year"),
         "campus_id": profile.get("campusId"),
+        "campus_name": (get_campus(profile.get("campusId")) or {}).get("name") if profile.get("campusId") else None,
+        "campus_is_active": (get_campus(profile.get("campusId")) or {}).get("is_active") if profile.get("campusId") else None,
         "created_at": profile.get("createdAt"),
         "updated_at": profile.get("updatedAt"),
     }
@@ -58,6 +100,76 @@ def ensure_active_profile(profile: dict[str, Any]) -> None:
                 "message": "Your CampusLoop account is not active.",
             },
         )
+
+
+@admin_router.get("/users", response_model=list[AdminUserResponse])
+def list_users(
+    limit: int = 50,
+    role: str | None = None,
+    status_filter: str | None = None,
+    search: str | None = None,
+    unassigned: bool = False,
+    campus_user: dict[str, Any] = Depends(require_roles(UserRole.ADMIN)),
+):
+    del campus_user
+    profiles = list_admin_users(
+        limit=min(max(limit, 1), 100),
+        role=role,
+        status=status_filter,
+        search=search,
+        unassigned=unassigned,
+    )
+    return [serialize_admin_user(profile) for profile in profiles]
+
+
+@admin_router.get("/users/{uid}", response_model=AdminUserResponse)
+def get_admin_target(
+    uid: str,
+    campus_user: dict[str, Any] = Depends(require_roles(UserRole.ADMIN)),
+):
+    del campus_user
+    profile = get_admin_user(uid)
+    if profile is None:
+        raise HTTPException(status_code=404, detail={"code": "USER_NOT_FOUND", "message": "User does not exist."})
+    return serialize_admin_user(profile)
+
+
+@admin_router.patch("/users/{uid}", response_model=AdminUserResponse)
+def update_admin_target(
+    uid: str,
+    update: AdminUserUpdate,
+    campus_user: dict[str, Any] = Depends(require_roles(UserRole.ADMIN)),
+):
+    actor_uid = campus_user["firebase_user"]["uid"]
+    updates = update.model_dump(exclude_unset=True)
+
+    if not updates:
+        raise HTTPException(status_code=422, detail={"code": "EMPTY_ADMIN_UPDATE", "message": "Provide at least one field to update."})
+
+    campus_id = updates.pop("campus_id", None)
+
+    if campus_id:
+        try:
+            assign_user_to_campus(campus_id=campus_id, uid=uid, actor_uid=actor_uid)
+        except CampusNotFoundError:
+            raise HTTPException(status_code=404, detail={"code": "CAMPUS_NOT_FOUND", "message": "Campus does not exist."})
+        except UserNotFoundError:
+            raise HTTPException(status_code=404, detail={"code": "USER_NOT_FOUND", "message": "User does not exist."})
+        except CampusInactiveError:
+            raise HTTPException(status_code=409, detail={"code": "CAMPUS_INACTIVE", "message": "Cannot assign a user to an inactive campus."})
+
+    try:
+        profile = update_admin_user(
+            target_uid=uid,
+            actor_uid=actor_uid,
+            updates=updates,
+        )
+    except AdminTargetNotFoundError:
+        raise HTTPException(status_code=404, detail={"code": "USER_NOT_FOUND", "message": "User does not exist."})
+    except AdminSelfRoleChangeError:
+        raise HTTPException(status_code=403, detail={"code": "SELF_ROLE_CHANGE", "message": "Administrators cannot change their own role."})
+
+    return serialize_admin_user(profile)
 
 
 @router.get("/me")

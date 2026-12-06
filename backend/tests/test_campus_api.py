@@ -315,6 +315,7 @@ def test_admin_can_assign_user_to_campus(authenticated_client):
     mock_assign.assert_called_once_with(
         campus_id="campus-123",
         uid="student-456",
+        actor_uid="campus-test-user",
     )
 
 

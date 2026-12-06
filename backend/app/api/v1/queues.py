@@ -37,12 +37,18 @@ from app.modules.queues.alert_service import evaluate_queue_alerts
 from app.modules.queues.training import train_wait_time_model
 from app.modules.queues.model_registry import save_approved_model
 from app.modules.queues.entry_service import (
+    DuplicateActiveQueueEntryError,
+    QueueCapacityReachedError,
     QueueEntryCampusMismatchError,
     QueueEntryNotFoundError,
     QueueEntryOwnershipError,
     QueueEntryStateError,
+    QueueInactiveError,
+    QueuePausedError,
+    QueueNotFoundError as EntryQueueNotFoundError,
     cancel_queue_entry,
     complete_queue_entry,
+    join_queue,
     list_my_active_entries,
     start_serving,
 )
@@ -156,6 +162,55 @@ def get_all_queues(
         active_only=active_only if is_admin else True,
         limit=limit,
     )
+
+
+@router.post(
+    "/{queue_id}/entries",
+    response_model=QueueEntryResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def join_queue_entry(
+    queue_id: str,
+    campus_user: dict = Depends(require_roles(UserRole.STUDENT)),
+):
+    student_campus_id = get_profile_campus_id(campus_user)
+
+    try:
+        return join_queue(
+            queue_id=queue_id,
+            student_uid=campus_user["firebase_user"]["uid"],
+            student_campus_id=student_campus_id,
+        )
+    except EntryQueueNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "QUEUE_NOT_FOUND", "message": "Queue does not exist."},
+        )
+    except QueueInactiveError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "QUEUE_INACTIVE", "message": "This queue is not active."},
+        )
+    except QueuePausedError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "QUEUE_PAUSED", "message": "This queue is paused."},
+        )
+    except DuplicateActiveQueueEntryError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "DUPLICATE_ACTIVE_ENTRY", "message": "You already have an active entry in this queue."},
+        )
+    except QueueCapacityReachedError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "QUEUE_CAPACITY_REACHED", "message": "This queue has reached capacity."},
+        )
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "CAMPUS_MISMATCH", "message": "This queue belongs to another campus."},
+        )
 
 
 @router.get(

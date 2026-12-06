@@ -5,6 +5,8 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.core.config import settings
+
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +30,7 @@ async def handle_request_validation_error(
 
 
 async def handle_unexpected_exception(
-    _request: Request,
+    request: Request,
     exc: Exception,
 ) -> JSONResponse:
     frames = traceback.extract_tb(exc.__traceback__)[-5:]
@@ -40,8 +42,14 @@ async def handle_unexpected_exception(
         type(exc).__name__,
         location,
     )
+    headers = None
+    origin = request.headers.get("origin")
+    if origin and origin in settings.CORS_ORIGINS:
+        headers = {"Access-Control-Allow-Origin": origin}
+
     return JSONResponse(
         status_code=500,
+        headers=headers,
         content={
             "detail": {
                 "code": "INTERNAL_SERVER_ERROR",

@@ -7,6 +7,15 @@ from app.database.firestore import get_firestore_client
 
 
 USERS_COLLECTION = "users"
+AUDIT_COLLECTION = "audit_logs"
+
+
+class AdminTargetNotFoundError(Exception):
+    pass
+
+
+class AdminSelfRoleChangeError(Exception):
+    pass
 
 
 def sync_user_profile(firebase_user: dict[str, Any]) -> dict[str, Any]:
@@ -87,3 +96,89 @@ def update_user_profile(
     updated_snapshot = user_ref.get()
 
     return updated_snapshot.to_dict()
+
+
+def list_admin_users(
+    limit: int = 50,
+    role: str | None = None,
+    status: str | None = None,
+    search: str | None = None,
+    unassigned: bool = False,
+) -> list[dict[str, Any]]:
+    db = get_firestore_client()
+    snapshots = db.collection(USERS_COLLECTION).limit(limit).stream()
+    users: list[dict[str, Any]] = []
+
+    for snapshot in snapshots:
+        profile = snapshot.to_dict() or {}
+        if role and profile.get("role") != role:
+            continue
+        if status and profile.get("status") != status:
+            continue
+        if unassigned and profile.get("campusId"):
+            continue
+        if search:
+            needle = search.strip().lower()
+            searchable = " ".join([
+                str(profile.get("uid", "")),
+                str(profile.get("email", "")),
+                str(profile.get("displayName", "")),
+                str(profile.get("department", "")),
+            ]).lower()
+            if needle not in searchable:
+                continue
+        users.append(profile)
+
+    return users
+
+
+def get_admin_user(target_uid: str) -> dict[str, Any] | None:
+    db = get_firestore_client()
+    snapshot = db.collection(USERS_COLLECTION).document(target_uid).get()
+    if not snapshot.exists:
+        return None
+    return snapshot.to_dict()
+
+
+def update_admin_user(
+    target_uid: str,
+    actor_uid: str,
+    updates: dict[str, Any],
+) -> dict[str, Any]:
+    db = get_firestore_client()
+    user_ref = db.collection(USERS_COLLECTION).document(target_uid)
+    snapshot = user_ref.get()
+
+    if not snapshot.exists:
+        raise AdminTargetNotFoundError("Target user does not exist.")
+
+    current = snapshot.to_dict() or {}
+
+    if "role" in updates and target_uid == actor_uid:
+        raise AdminSelfRoleChangeError("Administrators cannot change their own role.")
+
+    firestore_updates = {"updatedAt": firestore.SERVER_TIMESTAMP}
+    if "role" in updates:
+        firestore_updates["role"] = updates["role"]
+    if "status" in updates:
+        firestore_updates["status"] = updates["status"]
+
+    if len(firestore_updates) == 1:
+        return current
+
+    user_ref.update(firestore_updates)
+
+    db.collection(AUDIT_COLLECTION).document().set({
+        "action": "ADMIN_USER_UPDATED",
+        "actorUid": actor_uid,
+        "targetUid": target_uid,
+        "changes": updates,
+        "previous": {
+            "role": current.get("role"),
+            "status": current.get("status"),
+        },
+        "createdAt": firestore.SERVER_TIMESTAMP,
+    })
+
+    updated = user_ref.get()
+    return updated.to_dict() or current

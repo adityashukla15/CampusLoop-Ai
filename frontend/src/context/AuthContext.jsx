@@ -37,7 +37,13 @@ export function AuthProvider({ children }) {
       }, 0)
       return () => window.clearTimeout(timer)
     }
-    return onAuthStateChanged(auth, async (user) => {
+    const intervalId = window.setInterval(() => {
+      if (previousUid.current) {
+        loadProfile().catch((profileError) => setError(getApiError(profileError)))
+      }
+    }, 30000)
+
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
       const nextUid = user?.uid || null
       if (previousUid.current && previousUid.current !== nextUid) {
         queryClient.clear()
@@ -56,6 +62,11 @@ export function AuthProvider({ children }) {
       }
       setLoading(false)
     })
+
+    return () => {
+      window.clearInterval(intervalId)
+      unsubscribe()
+    }
   }, [queryClient])
 
   async function login(email, password, remember = true) {

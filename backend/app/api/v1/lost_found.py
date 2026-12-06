@@ -8,6 +8,7 @@ from app.modules.lost_found.enums import ReportCategory, ReportStatus, ReportTyp
 from app.modules.lost_found.image_service import (
     ImageKitConfigurationError,
     ImageKitDeleteError,
+    ImageKitFileNotFoundError,
     ImageKitSigningError,
     ImageKitUploadError,
     InvalidImageError,
@@ -21,6 +22,7 @@ from app.modules.lost_found.schemas import (
     ClaimReview,
     ClaimResponse,
     MatchResponse,
+    PublicImageListResponse,
     PublicImageMetadata,
     ReportCreate,
     ReportResponse,
@@ -250,7 +252,10 @@ async def upload_report_image_endpoint(
         raise HTTPException(status_code=500, detail={"code": "IMAGE_METADATA_PERSISTENCE_FAILED", "message": str(exc)})
 
 
-@router.get("/reports/{report_id}/images")
+@router.get(
+    "/reports/{report_id}/images",
+    response_model=PublicImageListResponse,
+)
 def list_images(report_id: str, campus_user: dict = Depends(get_active_campus_user)):
     try:
         return {"items": list_report_images(report_id, get_campus_id(campus_user))}
@@ -258,6 +263,11 @@ def list_images(report_id: str, campus_user: dict = Depends(get_active_campus_us
         raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": str(exc)})
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail={"code": "CAMPUS_MISMATCH", "message": str(exc)})
+    except ImageKitFileNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "IMAGE_NOT_FOUND", "message": "A report image is no longer available."},
+        )
     except ImageKitConfigurationError as exc:
         raise HTTPException(status_code=503, detail={"code": "IMAGEKIT_NOT_CONFIGURED", "message": str(exc)})
     except ImageKitSigningError:

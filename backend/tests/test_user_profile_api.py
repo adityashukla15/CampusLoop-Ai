@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.core import security
+from app.modules.auth.service import AdminSelfRoleChangeError
 
 
 client = TestClient(app)
@@ -182,6 +183,44 @@ def test_update_profile_rejects_role_assignment(authenticated_client):
     assert response.status_code == 422
 
 
+def test_profile_refresh_returns_assigned_campus_name(authenticated_client):
+    assigned_profile = {
+        **ACTIVE_PROFILE,
+        "campusId": "campus-1",
+    }
+
+    with patch(
+        "app.core.security.get_user_profile",
+        return_value=assigned_profile,
+    ), patch(
+        "app.api.v1.auth.get_campus",
+        return_value={"name": "Techno India University", "is_active": True},
+    ):
+        response = authenticated_client.get(
+            "/api/v1/auth/profile",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["campus_id"] == "campus-1"
+    assert response.json()["campus_name"] == "Techno India University"
+    assert response.json()["campus_is_active"] is True
+
+
+def test_update_profile_rejects_client_campus_assignment(authenticated_client):
+    with patch(
+        "app.core.security.get_user_profile",
+        return_value=ACTIVE_PROFILE,
+    ):
+        response = authenticated_client.put(
+            "/api/v1/auth/profile",
+            headers={"Authorization": "Bearer valid-test-token"},
+            json={"campus_id": "campus-1"},
+        )
+
+    assert response.status_code == 422
+
+
 def test_update_profile_rejects_empty_payload(authenticated_client):
     with patch(
         "app.core.security.get_user_profile",
@@ -213,3 +252,56 @@ def test_update_profile_blocks_suspended_account(authenticated_client):
     assert response.status_code == 403
     assert response.json()["detail"]["code"] == "ACCOUNT_SUSPENDED"
     mock_update.assert_not_called()
+
+
+def test_admin_user_list_requires_admin_and_returns_bounded_profiles(authenticated_client):
+    admin_profile = {
+        **ACTIVE_PROFILE,
+        "uid": "admin-1",
+        "role": "ADMIN",
+        "campusId": "campus-1",
+    }
+
+    with patch(
+        "app.core.security.get_user_profile",
+        return_value=admin_profile,
+    ), patch(
+        "app.api.v1.auth.list_admin_users",
+        return_value=[admin_profile],
+    ) as mock_list, patch(
+        "app.api.v1.auth.get_campus",
+        return_value={"name": "Techno India University", "is_active": True},
+    ):
+        response = authenticated_client.get(
+            "/api/v1/admin/users?limit=25",
+            headers={"Authorization": "Bearer valid-test-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json()[0]["role"] == "ADMIN"
+    mock_list.assert_called_once_with(limit=25, role=None, status=None, search=None, unassigned=False)
+
+
+def test_admin_cannot_change_own_role(authenticated_client):
+    admin_profile = {
+        **ACTIVE_PROFILE,
+        "uid": "test-user-123",
+        "role": "ADMIN",
+        "campusId": "campus-1",
+    }
+
+    with patch(
+        "app.core.security.get_user_profile",
+        return_value=admin_profile,
+    ), patch(
+        "app.api.v1.auth.update_admin_user",
+        side_effect=AdminSelfRoleChangeError("cannot change"),
+    ):
+        response = authenticated_client.patch(
+            "/api/v1/admin/users/test-user-123",
+            headers={"Authorization": "Bearer valid-test-token"},
+            json={"role": "STUDENT"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "SELF_ROLE_CHANGE"

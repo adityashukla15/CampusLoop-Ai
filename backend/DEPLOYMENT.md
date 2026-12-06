@@ -70,6 +70,38 @@ Auth and Firestore APIs require network access to the configured Firebase
 project; push delivery uses Firebase Cloud Messaging. Do not enable emulator
 settings in production.
 
+The backend uses `imagekitio` 5.13: initialize `ImageKit` with only the private
+key, pass the public key to the upload operation, and pass the URL endpoint to
+the signed-URL helper. Private uploads use signed URLs with a 120-second
+default expiry. Missing ImageKit configuration is reported when an image
+operation is requested and does not prevent application startup. For delivery,
+the backend retrieves provider metadata by the stored file ID and signs the
+canonical `filePath`; signed URLs are returned only by the authenticated,
+campus-scoped report-image endpoint and are not persisted.
+
+## Campus assignment workflow
+
+Campus assignment is an ADMIN-only operation through
+`PUT /api/v1/campuses/{campus_id}/members/{uid}`. The backend derives the
+actor UID from the verified Firebase profile and transactionally updates the
+user document's `campusId` field only after verifying the campus and target
+user exist and the campus is active.
+
+Reassignment writes an audit document to `campus_assignment_audit` containing:
+
+- `action`
+- `actorUid`
+- `targetUid`
+- `previousCampusId`
+- `newCampusId`
+- `campusId`
+- `createdAt`
+
+Student profile responses expose `campus_id`, `campus_name`, and
+`campus_is_active`. The profile update schema rejects client-supplied campus
+fields. Student sessions poll profile data every 30 seconds so assignment
+status can update without logout/login.
+
 ## Firestore indexes
 
 Review the query index manifest before applying it to the intended project.
@@ -82,6 +114,33 @@ firebase deploy --only firestore:indexes --project <approved-firebase-project-id
 
 This repository does not deploy indexes automatically. Do not use a production
 project ID for local emulator tests.
+
+## Live verification and remaining external setup
+
+On 2026-12-06, ports `8000` and `5173` were checked and neither had a listening
+process. No live health/readiness request or campus assignment was performed.
+Automated tests do not verify live Firebase Authentication, real Firestore
+mutations, ImageKit private upload/signing, FCM delivery, or browser push.
+
+Campus assignment is implemented as an ADMIN-only operation, but live
+assignment and its Firestore audit record still require a running backend,
+Firebase authentication as an authorized administrator, and an approved
+target project. Do not treat unit/API tests as evidence of a live assignment.
+
+Before live Firebase verification, configure the approved project and protected
+runtime variables for the environment, including `FIREBASE_PROJECT_ID`,
+Firebase Web SDK variables prefixed with `VITE_FIREBASE_`, and
+`VITE_API_BASE_URL`.
+
+Before live ImageKit verification, configure `IMAGEKIT_PUBLIC_KEY`,
+`IMAGEKIT_PRIVATE_KEY`, and `IMAGEKIT_URL_ENDPOINT` through secret management.
+Never expose the private key to Vite or browser code.
+
+Before browser push verification, configure the Firebase web app, generate and
+store a public VAPID key, add a service worker, obtain a real FCM token through
+a supported browser, register that token through `POST /api/v1/notifications/devices`,
+and test delivery. Permission denial, unsupported browsers, expired tokens, and
+invalid FCM tokens must be treated as recoverable states.
 
 ## Health endpoints
 

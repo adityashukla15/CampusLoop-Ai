@@ -5,7 +5,10 @@ from fastapi.testclient import TestClient
 
 from app.core import security
 from app.main import app
-from app.modules.lost_found.image_service import ImageKitSigningError
+from app.modules.lost_found.image_service import (
+    ImageKitFileNotFoundError,
+    ImageKitSigningError,
+)
 from app.modules.lost_found.service import ReportNotFoundError, ReportStateError
 
 
@@ -196,6 +199,65 @@ def test_list_images_signing_failure_returns_safe_502(authenticated_client):
     assert response.json()["detail"]["code"] == "IMAGEKIT_SIGNING_FAILED"
     assert "private provider response" not in response.text
     assert "credentials" not in response.text
+
+
+def test_list_images_requires_authentication(authenticated_client):
+    response = authenticated_client.get(
+        "/api/v1/lost-found/reports/report-1/images",
+    )
+
+    assert response.status_code == 401
+
+
+def test_list_images_returns_signed_items_with_expected_schema(authenticated_client):
+    image = {
+        "image_id": "image-1",
+        "signed_url": "https://ik.imagekit.io/private/signed.png?ik-t=123&ik-s=sig",
+        "file_size": len(PNG),
+        "mime_type": "image/png",
+        "uploaded_at": "2026-12-01T00:00:00Z",
+    }
+    with authenticate(), patch(
+        "app.api.v1.lost_found.list_report_images",
+        return_value=[image],
+    ) as list_images:
+        response = authenticated_client.get(
+            "/api/v1/lost-found/reports/report-1/images",
+            headers={"Authorization": "Bearer unit-test-token"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"items": [image]}
+    list_images.assert_called_once_with("report-1", "campus-1")
+
+
+def test_list_images_preserves_campus_authorization(authenticated_client):
+    with authenticate(campus="campus-2"), patch(
+        "app.api.v1.lost_found.list_report_images",
+        side_effect=PermissionError("different campus"),
+    ):
+        response = authenticated_client.get(
+            "/api/v1/lost-found/reports/report-1/images",
+            headers={"Authorization": "Bearer unit-test-token"},
+        )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "CAMPUS_MISMATCH"
+
+
+def test_list_images_maps_missing_provider_file_safely(authenticated_client):
+    with authenticate(), patch(
+        "app.api.v1.lost_found.list_report_images",
+        side_effect=ImageKitFileNotFoundError("provider-specific file data"),
+    ):
+        response = authenticated_client.get(
+            "/api/v1/lost-found/reports/report-1/images",
+            headers={"Authorization": "Bearer unit-test-token"},
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "IMAGE_NOT_FOUND"
+    assert "provider-specific file data" not in response.text
 
 
 def test_matches_exhaust_scan_but_mark_top_results_truncated(authenticated_client):

@@ -9,6 +9,7 @@ from app.database.firestore import get_firestore_client
 CAMPUSES_COLLECTION = "campuses"
 CAMPUS_CODES_COLLECTION = "campus_codes"
 USERS_COLLECTION = "users"
+AUDIT_COLLECTION = "campus_assignment_audit"
 
 
 class CampusNotFoundError(Exception):
@@ -217,6 +218,7 @@ def update_campus(
 def assign_user_to_campus(
     campus_id: str,
     uid: str,
+    actor_uid: str | None = None,
 ) -> dict[str, Any]:
     """Assign an existing user to an active campus transactionally."""
 
@@ -251,6 +253,11 @@ def assign_user_to_campus(
         if not user_snapshot.exists:
             raise UserNotFoundError("User does not exist.")
 
+        previous_campus_id = user_snapshot.to_dict().get("campusId")
+
+        if previous_campus_id == campus_id:
+            return campus_data["name"]
+
         transaction.update(
             user_ref,
             {
@@ -258,6 +265,20 @@ def assign_user_to_campus(
                 "updatedAt": firestore.SERVER_TIMESTAMP,
             },
         )
+
+        if actor_uid:
+            transaction.set(
+                db.collection(AUDIT_COLLECTION).document(),
+                {
+                    "action": "CAMPUS_ASSIGNED",
+                    "actorUid": actor_uid,
+                    "targetUid": uid,
+                    "previousCampusId": previous_campus_id,
+                    "newCampusId": campus_id,
+                    "campusId": campus_id,
+                    "createdAt": firestore.SERVER_TIMESTAMP,
+                },
+            )
 
         return campus_data["name"]
 
