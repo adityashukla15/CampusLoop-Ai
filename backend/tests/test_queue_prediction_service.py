@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app.modules.queues.prediction_service import get_queue_status
+from app.modules.queues.entry_schemas import PredictionSource
 from app.modules.queues.service import (
     QueueCampusMismatchError,
     QueueNotFoundError,
@@ -86,6 +87,7 @@ def test_get_queue_status_with_waiting_and_serving_entries(
         "waiting_count": 3,
         "serving_token_number": 2,
         "estimated_wait_minutes": 20,
+        "prediction_source": PredictionSource.FALLBACK,
         "is_paused": False,
         "is_active": True,
     }
@@ -99,6 +101,7 @@ def test_get_queue_status_with_empty_queue(
     assert result["waiting_count"] == 0
     assert result["serving_token_number"] is None
     assert result["estimated_wait_minutes"] == 0
+    assert result["prediction_source"] == PredictionSource.FALLBACK
 
 
 def test_get_queue_status_rejects_missing_queue(
@@ -153,6 +156,7 @@ def test_get_queue_status_uses_ml_prediction(
     result = get_queue_status("queue-123", "campus-123")
 
     assert result["estimated_wait_minutes"] == 3
+    assert result["prediction_source"] == PredictionSource.ML
     mock_ml_prediction.assert_called_once_with(
         queue_id="queue-123",
         queue_load=0,
@@ -170,6 +174,7 @@ def test_get_queue_status_falls_back_when_ml_unavailable(
     result = get_queue_status("queue-123", "campus-123")
 
     assert result["estimated_wait_minutes"] == 0
+    assert result["prediction_source"] == PredictionSource.FALLBACK
 
 
 @patch("app.modules.queues.prediction_service._predict_with_approved_model")
@@ -204,6 +209,7 @@ def test_get_queue_status_uses_ml_with_active_queue_entries(
     assert result["waiting_count"] == 2
     assert result["serving_token_number"] == 2
     assert result["estimated_wait_minutes"] == 8
+    assert result["prediction_source"] == PredictionSource.ML
 
     mock_ml_prediction.assert_called_once_with(
         queue_id="queue-123",

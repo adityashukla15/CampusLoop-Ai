@@ -11,12 +11,18 @@ class QueueEntryStatus(str, Enum):
     CANCELLED = "CANCELLED"
 
 
+class PredictionSource(str, Enum):
+    ML = "ml"
+    FALLBACK = "fallback"
+
+
 class QueueEntryResponse(BaseModel):
     id: str
     queue_id: str
     token_number: int = Field(ge=1)
     status: QueueEntryStatus
     estimated_wait_minutes: int = Field(ge=0)
+    prediction_source: PredictionSource = PredictionSource.FALLBACK
     joined_at: datetime
     started_at: datetime | None = None
     completed_at: datetime | None = None
@@ -28,5 +34,6 @@ class QueueStatusResponse(BaseModel):
     waiting_count: int = Field(ge=0)
     serving_token_number: int | None = Field(default=None, ge=1)
     estimated_wait_minutes: int = Field(ge=0)
+    prediction_source: PredictionSource = PredictionSource.FALLBACK
     is_paused: bool
     is_active: bool

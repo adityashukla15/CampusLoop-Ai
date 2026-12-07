@@ -32,7 +32,7 @@ report-type/category/status/location combinations and `lostFoundDate` bounds.
 Firebase can request an additional exact index if a new filter combination
 appears in production logs.
 
-## Firebase Emulator
+## Firestore Security Rules and Emulator
 
 The Firestore integration tests are opt-in. Normal `python -m pytest -q`
 runs unit tests without requiring an emulator. The integration fixture refuses
@@ -40,12 +40,32 @@ to connect unless the Firestore emulator host is loopback-only and the Firebase
 project ID is `demo-campusloop-emulator`. It also refuses to use an already
 initialized Firebase app for a different project.
 
-Start the Firestore emulator from the backend directory in one PowerShell
+`firebase.json` loads `firestore.rules` into the emulator. The rules deny all
+client Firestore access: inspection confirmed the frontend uses Firebase
+Authentication but sends profile and application-data requests through the
+FastAPI API; it has no direct Firestore SDK operations. Do not add a direct
+client operation without first designing and testing a narrowly scoped rule.
+Firebase Admin SDK calls made by the backend bypass these rules, so API
+authentication, role, ownership, and campus checks remain mandatory.
+
+Rules tests use a separate Node test package pinned independently from the
+frontend Firebase SDK. From the backend directory, install it once with
+`npm ci --prefix tests/rules`. With the Firestore emulator running, execute
+`npm test --prefix tests/rules`. Tests exercise anonymous clients and
+STUDENT/FACULTY/ADMIN token claims against profiles, campus data, queues,
+registrations, notifications, Lost & Found, audit, device, and outbox
+documents. All client requests are expected to be denied because the app has
+no direct Firestore client use. One test uses the SDK's rules-disabled context
+to seed and clean up its own fixture; that is not a client permission or a
+test of Admin SDK behavior. The separate Python emulator integration tests
+exercise the backend's actual Admin SDK operations.
+
+Start the Firestore and Auth emulators from the backend directory in one PowerShell
 terminal:
 
 ```powershell
 Set-Location C:\Users\LENOVO\CampusLoop-Ai\backend
-firebase emulators:start --only firestore --project demo-campusloop-emulator
+npx firebase-tools emulators:start --only firestore,auth --project demo-campusloop-emulator
 ```
 
 In a second terminal, set the opt-in and emulator environment, then run only
@@ -56,15 +76,19 @@ $env:APP_ENV = "testing"
 $env:RUN_FIRESTORE_EMULATOR_TESTS = "1"
 $env:FIREBASE_PROJECT_ID = "demo-campusloop-emulator"
 $env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8080"
+$env:FIREBASE_AUTH_EMULATOR_HOST = "127.0.0.1:9099"
 Remove-Item Env:GOOGLE_APPLICATION_CREDENTIALS -ErrorAction SilentlyContinue
 python -m pytest -q tests/integration/test_firestore_emulator.py
 ```
 
-The integration module validates profile persistence, campus-scoped event
-queries, event registration transactions and capacity enforcement, plus
-notification outbox persistence and retry scheduling. It uses unique document
-IDs and removes only documents created by each test. Push sending is mocked;
-no Auth emulator or external services are used.
+The integration module validates Firebase Auth emulator user operations and
+ID-token verification through the API, profile persistence, student-versus-
+ADMIN RBAC, campus assignment and audit logs, campus-scoped event queries,
+event registration transactions and capacity enforcement, queue join, status
+and lifecycle transactions, Lost & Found campus isolation, and notification
+outbox persistence and retry scheduling. It uses unique document IDs and
+removes only documents created by each test. Push sending is mocked; no
+external services are used.
 
 The emulator port is defined in `firebase.json`. When the opt-in variable is
 unset or not `1`, these tests are skipped and ordinary unit tests remain

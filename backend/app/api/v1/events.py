@@ -1,5 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.core.rate_limit import (
+    QUEUE_WRITE_POLICY,
+    WRITE_POLICY,
+    rate_limit_dependency,
+)
 from app.core.security import get_active_campus_user, require_roles
 from app.modules.auth.enums import UserRole
 from app.modules.events.enums import EventStatus
@@ -39,6 +44,14 @@ from app.modules.events.service import (
 
 
 router = APIRouter(prefix="/events", tags=["Events"])
+event_write_rate_limit = rate_limit_dependency(
+    WRITE_POLICY,
+    get_active_campus_user,
+)
+registration_rate_limit = rate_limit_dependency(
+    QUEUE_WRITE_POLICY,
+    get_active_campus_user,
+)
 MANAGER_DEPENDENCY = require_roles(
     UserRole.ADMIN,
     UserRole.FACULTY,
@@ -117,6 +130,7 @@ def _map_event_error(exc: Exception, *, hide_campus_mismatch: bool = True):
     "",
     response_model=EventResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(event_write_rate_limit)],
 )
 def create_new_event(
     payload: EventCreate,
@@ -183,7 +197,11 @@ def retrieve_event(
     _not_found()
 
 
-@router.patch("/{event_id}", response_model=EventResponse)
+@router.patch(
+    "/{event_id}",
+    response_model=EventResponse,
+    dependencies=[Depends(event_write_rate_limit)],
+)
 def update_existing_event(
     event_id: str,
     payload: EventUpdate,
@@ -205,7 +223,11 @@ def update_existing_event(
         _map_event_error(exc)
 
 
-@router.post("/{event_id}/publish", response_model=EventResponse)
+@router.post(
+    "/{event_id}/publish",
+    response_model=EventResponse,
+    dependencies=[Depends(event_write_rate_limit)],
+)
 def publish_existing_event(
     event_id: str,
     campus_user: dict = Depends(MANAGER_DEPENDENCY),
@@ -222,7 +244,11 @@ def publish_existing_event(
         _map_event_error(exc)
 
 
-@router.post("/{event_id}/cancel", response_model=EventResponse)
+@router.post(
+    "/{event_id}/cancel",
+    response_model=EventResponse,
+    dependencies=[Depends(event_write_rate_limit)],
+)
 def cancel_existing_event(
     event_id: str,
     campus_user: dict = Depends(MANAGER_DEPENDENCY),
@@ -239,7 +265,11 @@ def cancel_existing_event(
         _map_event_error(exc)
 
 
-@router.post("/{event_id}/complete", response_model=EventResponse)
+@router.post(
+    "/{event_id}/complete",
+    response_model=EventResponse,
+    dependencies=[Depends(event_write_rate_limit)],
+)
 def complete_existing_event(
     event_id: str,
     campus_user: dict = Depends(MANAGER_DEPENDENCY),
@@ -259,6 +289,7 @@ def complete_existing_event(
 @router.post(
     "/{event_id}/reconcile-registration-count",
     response_model=EventRegistrationCountReconciliationResponse,
+    dependencies=[Depends(event_write_rate_limit)],
 )
 def reconcile_existing_event_registration_count(
     event_id: str,
@@ -282,6 +313,7 @@ def reconcile_existing_event_registration_count(
     "/{event_id}/register",
     response_model=EventRegistrationResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(registration_rate_limit)],
 )
 def register_current_user(
     event_id: str,
@@ -305,6 +337,7 @@ def register_current_user(
 @router.delete(
     "/{event_id}/register",
     response_model=EventRegistrationResponse,
+    dependencies=[Depends(registration_rate_limit)],
 )
 def cancel_current_registration(
     event_id: str,

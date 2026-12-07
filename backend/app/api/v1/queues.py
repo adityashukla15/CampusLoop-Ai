@@ -1,5 +1,10 @@
 ﻿from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.core.rate_limit import (
+    QUEUE_WRITE_POLICY,
+    WRITE_POLICY,
+    rate_limit_dependency,
+)
 from app.core.security import get_active_campus_user, require_roles
 from app.modules.auth.enums import UserRole
 from app.modules.queues.schemas import QueueCreate, QueueResponse, QueueUpdate
@@ -56,6 +61,14 @@ router = APIRouter(
     prefix="/queues",
     tags=["Queue Management"],
 )
+queue_write_rate_limit = rate_limit_dependency(
+    QUEUE_WRITE_POLICY,
+    get_active_campus_user,
+)
+write_rate_limit = rate_limit_dependency(
+    WRITE_POLICY,
+    get_active_campus_user,
+)
 
 
 def get_profile_campus_id(campus_user: dict) -> str:
@@ -95,6 +108,7 @@ def ensure_queue_access(queue: dict, campus_user: dict) -> None:
     "",
     response_model=QueueResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(write_rate_limit)],
 )
 def create_new_queue(
     queue_data: QueueCreate,
@@ -168,6 +182,7 @@ def get_all_queues(
     "/{queue_id}/entries",
     response_model=QueueEntryResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(queue_write_rate_limit)],
 )
 def join_queue_entry(
     queue_id: str,
@@ -228,6 +243,7 @@ def get_my_queue_entries(
 @router.patch(
     "/entries/{entry_id}/cancel",
     response_model=QueueEntryResponse,
+    dependencies=[Depends(queue_write_rate_limit)],
 )
 def cancel_my_queue_entry(
     entry_id: str,
@@ -258,6 +274,7 @@ def cancel_my_queue_entry(
 @router.patch(
     "/entries/{entry_id}/serve",
     response_model=QueueEntryResponse,
+    dependencies=[Depends(queue_write_rate_limit)],
 )
 def serve_queue_entry(
     entry_id: str,
@@ -292,6 +309,7 @@ def serve_queue_entry(
 @router.patch(
     "/entries/{entry_id}/complete",
     response_model=QueueEntryResponse,
+    dependencies=[Depends(queue_write_rate_limit)],
 )
 def complete_serving_entry(
     entry_id: str,
@@ -396,7 +414,10 @@ def get_queue_status_endpoint(
 
 
 
-@router.post("/{queue_id}/train-model")
+@router.post(
+    "/{queue_id}/train-model",
+    dependencies=[Depends(write_rate_limit)],
+)
 def train_queue_model(
     queue_id: str,
     campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
@@ -539,6 +560,7 @@ def get_queue_by_id(
 @router.patch(
     "/{queue_id}",
     response_model=QueueResponse,
+    dependencies=[Depends(queue_write_rate_limit)],
 )
 def update_existing_queue(
     queue_id: str,
@@ -581,6 +603,7 @@ def update_existing_queue(
 @router.patch(
     "/{queue_id}/pause",
     response_model=QueueResponse,
+    dependencies=[Depends(queue_write_rate_limit)],
 )
 def pause_or_resume_queue(
     queue_id: str,
@@ -622,6 +645,7 @@ def pause_or_resume_queue(
 @router.post(
     "/{queue_id}/alerts/evaluate",
     response_model=QueueAlertEvaluationResponse,
+    dependencies=[Depends(write_rate_limit)],
 )
 def evaluate_queue_alerts_endpoint(
     queue_id: str,

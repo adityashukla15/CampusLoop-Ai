@@ -76,6 +76,7 @@ def evaluate_queue_alerts(
 
     max_capacity = queue.get("max_capacity")
     estimated_wait = live_status["estimated_wait_minutes"]
+    prediction_source = live_status["prediction_source"]
     waiting_count = live_status["waiting_count"]
 
     capacity_utilization = None
@@ -146,6 +147,7 @@ def evaluate_queue_alerts(
                     "queue_id": queue_id,
                     "alert_type": notification_type.value,
                     "estimated_wait_minutes": estimated_wait,
+                    "prediction_source": prediction_source.value,
                     "waiting_count": waiting_count,
                     "active_count": active_count,
                 },
@@ -186,6 +188,7 @@ def evaluate_queue_alerts(
         active_count=active_count,
         max_capacity=max_capacity,
         estimated_wait_minutes=estimated_wait,
+        prediction_source=prediction_source,
         capacity_utilization_percent=capacity_utilization,
         triggered_alerts=[
             alert[0].value for alert in triggered_alerts

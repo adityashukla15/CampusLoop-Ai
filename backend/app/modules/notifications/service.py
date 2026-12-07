@@ -4,6 +4,7 @@ import hashlib
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from uuid import uuid4
 
 from firebase_admin import firestore, messaging
 from firebase_admin.exceptions import FirebaseError
@@ -115,6 +116,7 @@ def create_notification_with_status(
         "updatedAt": firestore.SERVER_TIMESTAMP,
         "nextAttemptAt": now,
         "claimedAt": None,
+        "claimToken": None,
         "lastErrorCode": None,
     }
     created = False
@@ -770,6 +772,7 @@ def _claim_outbox_job(
     transaction = db.transaction()
     claimed: dict[str, Any] | None = None
     exhausted = False
+    claim_token = uuid4().hex
 
     @firestore.transactional
     def claim_transaction(tx):
@@ -801,6 +804,7 @@ def _claim_outbox_job(
                     "status": OUTBOX_FAILED,
                     "updatedAt": firestore.SERVER_TIMESTAMP,
                     "claimedAt": None,
+                    "claimToken": None,
                     "lastErrorCode": "MAX_ATTEMPTS_EXCEEDED",
                 },
             )
@@ -814,6 +818,7 @@ def _claim_outbox_job(
                 "status": OUTBOX_PROCESSING,
                 "attempts": attempts,
                 "claimedAt": now,
+                "claimToken": claim_token,
                 "updatedAt": firestore.SERVER_TIMESTAMP,
             },
         )
@@ -821,21 +826,49 @@ def _claim_outbox_job(
             "notificationId": job.get("notificationId"),
             "userId": job.get("userId"),
             "attempts": attempts,
+            "claimToken": claim_token,
         }
 
     claim_transaction(transaction)
     return claimed, exhausted
 
 
-def _finish_outbox_job(job_ref: Any, status_value: str, **fields: Any) -> None:
-    job_ref.update(
-        {
-            "status": status_value,
-            "updatedAt": firestore.SERVER_TIMESTAMP,
-            "claimedAt": None,
-            **fields,
-        }
-    )
+def _finish_outbox_job(
+    job_ref: Any,
+    status_value: str,
+    *,
+    claim_token: str,
+    **fields: Any,
+) -> bool:
+    """Finish a job only while this worker still owns its claim."""
+    db = get_firestore_client()
+    transaction = db.transaction()
+
+    @firestore.transactional
+    def finish_transaction(tx):
+        snapshot = job_ref.get(transaction=tx)
+        if not snapshot.exists:
+            return False
+        job = snapshot.to_dict() or {}
+        if (
+            job.get("status") != OUTBOX_PROCESSING
+            or job.get("claimToken") != claim_token
+        ):
+            return False
+
+        tx.update(
+            job_ref,
+            {
+                "status": status_value,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
+                "claimedAt": None,
+                "claimToken": None,
+                **fields,
+            },
+        )
+        return True
+
+    return finish_transaction(transaction)
 
 
 def _retry_or_fail_outbox_job(
@@ -845,7 +878,8 @@ def _retry_or_fail_outbox_job(
     error_code: str,
     retryable: bool,
     now: datetime,
-) -> bool:
+    claim_token: str,
+) -> bool | None:
     exhausted = attempts >= settings.NOTIFICATION_OUTBOX_MAX_ATTEMPTS
     if retryable and not exhausted:
         exponent = min(attempts - 1, 30)
@@ -854,24 +888,26 @@ def _retry_or_fail_outbox_job(
             * (2**exponent),
             settings.NOTIFICATION_OUTBOX_MAX_BACKOFF_SECONDS,
         )
-        _finish_outbox_job(
+        finished = _finish_outbox_job(
             job_ref,
             OUTBOX_PENDING,
+            claim_token=claim_token,
             nextAttemptAt=now + timedelta(seconds=delay),
             lastErrorCode=error_code,
         )
-        return True
+        return True if finished else None
 
-    _finish_outbox_job(
+    finished = _finish_outbox_job(
         job_ref,
         OUTBOX_FAILED,
+        claim_token=claim_token,
         lastErrorCode=(
             "MAX_ATTEMPTS_EXCEEDED"
             if retryable and exhausted
             else error_code
         ),
     )
-    return False
+    return False if finished else None
 
 
 def process_notification_outbox(
@@ -945,12 +981,13 @@ def process_notification_outbox(
             notification_id = claimed.get("notificationId")
             user_id = claimed.get("userId")
             if not notification_id or not user_id:
-                _finish_outbox_job(
+                finished = _finish_outbox_job(
                     job_ref,
                     OUTBOX_FAILED,
+                    claim_token=claimed["claimToken"],
                     lastErrorCode="INVALID_JOB",
                 )
-                result["failed"] += 1
+                result["failed" if finished else "skipped"] += 1
                 continue
 
             notification_snapshot = (
@@ -959,12 +996,13 @@ def process_notification_outbox(
                 .get()
             )
             if not notification_snapshot.exists:
-                _finish_outbox_job(
+                finished = _finish_outbox_job(
                     job_ref,
                     OUTBOX_FAILED,
+                    claim_token=claimed["claimToken"],
                     lastErrorCode="NOTIFICATION_MISSING",
                 )
-                result["failed"] += 1
+                result["failed" if finished else "skipped"] += 1
                 continue
 
             notification = notification_snapshot.to_dict() or {}
@@ -981,8 +1019,12 @@ def process_notification_outbox(
                     error_code="PREFERENCE_LOOKUP_FAILED",
                     retryable=True,
                     now=now,
+                    claim_token=claimed["claimToken"],
                 )
-                result["retried" if retried else "failed"] += 1
+                if retried is None:
+                    result["skipped"] += 1
+                else:
+                    result["retried" if retried else "failed"] += 1
                 continue
 
             notification_type = notification.get("type")
@@ -993,12 +1035,13 @@ def process_notification_outbox(
                     True,
                 )
             ):
-                _finish_outbox_job(
+                finished = _finish_outbox_job(
                     job_ref,
                     OUTBOX_SUPPRESSED,
+                    claim_token=claimed["claimToken"],
                     lastErrorCode=None,
                 )
-                result["suppressed"] += 1
+                result["suppressed" if finished else "skipped"] += 1
                 continue
 
             try:
@@ -1018,17 +1061,22 @@ def process_notification_outbox(
                     error_code=exc.code,
                     retryable=exc.retryable,
                     now=now,
+                    claim_token=claimed["claimToken"],
                 )
-                result["retried" if retried else "failed"] += 1
+                if retried is None:
+                    result["skipped"] += 1
+                else:
+                    result["retried" if retried else "failed"] += 1
                 continue
 
-            _finish_outbox_job(
+            finished = _finish_outbox_job(
                 job_ref,
                 OUTBOX_SENT,
+                claim_token=claimed["claimToken"],
                 sentAt=firestore.SERVER_TIMESTAMP,
                 lastErrorCode=None,
             )
-            result["sent"] += 1
+            result["sent" if finished else "skipped"] += 1
         except Exception as exc:
             logger.error(
                 "Notification outbox job processing failed (%s).",
@@ -1042,8 +1090,12 @@ def process_notification_outbox(
                         error_code="WORKER_ERROR",
                         retryable=True,
                         now=now,
+                        claim_token=claimed["claimToken"],
                     )
-                    result["retried" if retried else "failed"] += 1
+                    if retried is None:
+                        result["skipped"] += 1
+                    else:
+                        result["retried" if retried else "failed"] += 1
                 except Exception as exc:
                     logger.error(
                         "Notification outbox job state could not be updated (%s).",

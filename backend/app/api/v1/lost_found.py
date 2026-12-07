@@ -2,6 +2,11 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile
 
+from app.core.rate_limit import (
+    UPLOAD_POLICY,
+    WRITE_POLICY,
+    rate_limit_dependency,
+)
 from app.core.security import get_active_campus_user
 from app.modules.auth.enums import UserRole
 from app.modules.lost_found.enums import ReportCategory, ReportStatus, ReportType
@@ -57,6 +62,14 @@ from app.modules.notifications.service import create_notification_safely
 
 
 router = APIRouter(prefix="/lost-found", tags=["Lost & Found"])
+write_rate_limit = rate_limit_dependency(
+    WRITE_POLICY,
+    get_active_campus_user,
+)
+upload_rate_limit = rate_limit_dependency(
+    UPLOAD_POLICY,
+    get_active_campus_user,
+)
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 UPLOAD_CHUNK_BYTES = 64 * 1024
 MAX_MATCH_RESULTS = 100
@@ -91,7 +104,12 @@ def notify(user_id: str, event_key: str, title: str, body: str, report_id: str) 
     ))
 
 
-@router.post("/reports", response_model=ReportResponse, status_code=201)
+@router.post(
+    "/reports",
+    response_model=ReportResponse,
+    status_code=201,
+    dependencies=[Depends(write_rate_limit)],
+)
 def create_lost_found_report(
     payload: ReportCreate,
     campus_user: dict = Depends(get_active_campus_user),
@@ -148,7 +166,11 @@ def retrieve_report(report_id: str, campus_user: dict = Depends(get_active_campu
     return report
 
 
-@router.patch("/reports/{report_id}", response_model=ReportResponse)
+@router.patch(
+    "/reports/{report_id}",
+    response_model=ReportResponse,
+    dependencies=[Depends(write_rate_limit)],
+)
 def patch_report(report_id: str, payload: ReportUpdate, campus_user: dict = Depends(get_active_campus_user)):
     try:
         return update_report(
@@ -168,7 +190,11 @@ def patch_report(report_id: str, payload: ReportUpdate, campus_user: dict = Depe
         raise HTTPException(status_code=409, detail={"code": "REPORT_INVALID_STATE", "message": str(exc)})
 
 
-@router.delete("/reports/{report_id}", response_model=ReportResponse)
+@router.delete(
+    "/reports/{report_id}",
+    response_model=ReportResponse,
+    dependencies=[Depends(write_rate_limit)],
+)
 def delete_report(report_id: str, campus_user: dict = Depends(get_active_campus_user)):
     try:
         report = close_report(report_id, get_campus_id(campus_user), uid(campus_user), role(campus_user))
@@ -188,6 +214,7 @@ def delete_report(report_id: str, campus_user: dict = Depends(get_active_campus_
     "/reports/{report_id}/images",
     response_model=PublicImageMetadata,
     status_code=201,
+    dependencies=[Depends(upload_rate_limit)],
 )
 async def upload_report_image_endpoint(
     report_id: str,
@@ -280,7 +307,10 @@ def list_images(report_id: str, campus_user: dict = Depends(get_active_campus_us
         )
 
 
-@router.delete("/reports/{report_id}/images/{image_id}")
+@router.delete(
+    "/reports/{report_id}/images/{image_id}",
+    dependencies=[Depends(upload_rate_limit)],
+)
 def delete_image(report_id: str, image_id: str, campus_user: dict = Depends(get_active_campus_user)):
     try:
         report = get_report(report_id, get_campus_id(campus_user))
@@ -353,7 +383,12 @@ def get_matches(
     return matches
 
 
-@router.post("/reports/{report_id}/claims", response_model=ClaimResponse, status_code=201)
+@router.post(
+    "/reports/{report_id}/claims",
+    response_model=ClaimResponse,
+    status_code=201,
+    dependencies=[Depends(write_rate_limit)],
+)
 def create_claim(report_id: str, payload: ClaimCreate, campus_user: dict = Depends(get_active_campus_user)):
     try:
         claim = submit_claim(report_id, uid(campus_user), get_campus_id(campus_user), payload.model_dump())
@@ -405,7 +440,11 @@ def retrieve_claim(claim_id: str, campus_user: dict = Depends(get_active_campus_
     return claim
 
 
-@router.patch("/claims/{claim_id}/review", response_model=ClaimResponse)
+@router.patch(
+    "/claims/{claim_id}/review",
+    response_model=ClaimResponse,
+    dependencies=[Depends(write_rate_limit)],
+)
 def review_lost_found_claim(claim_id: str, payload: ClaimReview, campus_user: dict = Depends(get_active_campus_user)):
     try:
         claim = review_claim(
@@ -445,7 +484,11 @@ def review_lost_found_claim(claim_id: str, payload: ClaimReview, campus_user: di
         raise HTTPException(status_code=409, detail={"code": "REPORT_NOT_CLAIMABLE", "message": str(exc)})
 
 
-@router.post("/claims/{claim_id}/cancel", response_model=ClaimResponse)
+@router.post(
+    "/claims/{claim_id}/cancel",
+    response_model=ClaimResponse,
+    dependencies=[Depends(write_rate_limit)],
+)
 def cancel_lost_found_claim(claim_id: str, campus_user: dict = Depends(get_active_campus_user)):
     try:
         claim = cancel_claim(

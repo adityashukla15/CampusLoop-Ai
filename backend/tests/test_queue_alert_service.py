@@ -3,6 +3,7 @@
 import pytest
 
 from app.modules.queues import alert_service
+from app.modules.queues.entry_schemas import PredictionSource
 
 
 def setup_alert_dependencies(
@@ -25,6 +26,7 @@ def setup_alert_dependencies(
         "waiting_count": len(waiting_entries or []),
         "serving_token_number": 2,
         "estimated_wait_minutes": estimated_wait,
+        "prediction_source": PredictionSource.ML,
         "is_paused": False,
         "is_active": True,
     }
@@ -120,6 +122,7 @@ def test_delay_alert_targets_only_waiting_students(monkeypatch):
     )
 
     assert result.triggered_alerts == ["QUEUE_DELAYED"]
+    assert result.prediction_source == PredictionSource.ML
     assert result.recipients_targeted == 2
     assert len(notifications) == 2
 

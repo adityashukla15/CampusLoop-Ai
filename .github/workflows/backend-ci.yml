@@ -52,6 +52,7 @@ jobs:
       APP_ENV: testing
       FIREBASE_PROJECT_ID: demo-campusloop-emulator
       FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+      FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
       RUN_FIRESTORE_EMULATOR_TESTS: "1"
       GOOGLE_APPLICATION_CREDENTIALS: ""
     steps:
@@ -84,9 +85,13 @@ jobs:
       - name: Install Firebase CLI
         run: npm install --global firebase-tools@13.29.2
 
-      - name: Run Firestore Emulator integration tests
+      - name: Install Firestore rules test dependencies
+        run: npm ci --prefix tests/rules
+
+      - name: Run Firestore Emulator integration and rules tests
         run: >-
           firebase emulators:exec
-          --only firestore
+          --only firestore,auth
           --project demo-campusloop-emulator
-          "python -m pytest -q tests/integration/test_firestore_emulator.py"
+          "python -m pytest -q tests/integration/test_firestore_emulator.py &&
+          npm test --prefix tests/rules"

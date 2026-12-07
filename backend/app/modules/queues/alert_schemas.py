@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel, Field
 
+from app.modules.queues.entry_schemas import PredictionSource
+
 
 class QueueAlertEvaluationResponse(BaseModel):
     queue_id: str
@@ -12,6 +14,7 @@ class QueueAlertEvaluationResponse(BaseModel):
     active_count: int = Field(ge=0)
     max_capacity: int | None = Field(default=None, ge=1)
     estimated_wait_minutes: int = Field(ge=0)
+    prediction_source: PredictionSource = PredictionSource.FALLBACK
     capacity_utilization_percent: float | None = Field(
         default=None, ge=0
     )

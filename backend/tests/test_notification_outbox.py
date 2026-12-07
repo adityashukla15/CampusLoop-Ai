@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from threading import Barrier, Lock, Thread
 from unittest.mock import patch
 
 import pytest
@@ -149,6 +150,7 @@ def test_outbox_limits_are_validated():
     settings = Settings(_env_file=None)
     assert settings.NOTIFICATION_OUTBOX_MAX_ATTEMPTS == 5
     assert settings.NOTIFICATION_OUTBOX_BATCH_SIZE == 50
+    assert settings.NOTIFICATION_OUTBOX_POLL_INTERVAL_SECONDS == 5
 
     with pytest.raises(ValidationError):
         Settings(
@@ -159,6 +161,11 @@ def test_outbox_limits_are_validated():
         Settings(
             NOTIFICATION_OUTBOX_BASE_BACKOFF_SECONDS=20,
             NOTIFICATION_OUTBOX_MAX_BACKOFF_SECONDS=10,
+            _env_file=None,
+        )
+    with pytest.raises(ValidationError):
+        Settings(
+            NOTIFICATION_OUTBOX_POLL_INTERVAL_SECONDS=0,
             _env_file=None,
         )
 
@@ -469,6 +476,48 @@ def test_second_worker_cannot_claim_current_processing_job(
     assert job.data["attempts"] == 1
 
 
+def test_concurrent_workers_atomically_claim_job_once(worker_db):
+    job = make_pending_job(worker_db)
+    transaction_lock = Lock()
+    start_barrier = Barrier(2)
+
+    def serialize_transaction(function):
+        def serialized(transaction):
+            with transaction_lock:
+                return function(transaction)
+
+        return serialized
+
+    claims = []
+
+    def claim():
+        start_barrier.wait()
+        claims.append(
+            service._claim_outbox_job(
+                job,
+                now=NOW,
+                stale_before=NOW - timedelta(seconds=300),
+            )
+        )
+
+    with patch(
+        "app.modules.notifications.service.firestore.transactional",
+        new=serialize_transaction,
+    ), patch(
+        "app.modules.notifications.service.get_firestore_client",
+        return_value=worker_db,
+    ):
+        workers = [Thread(target=claim), Thread(target=claim)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=5)
+
+    assert all(not worker.is_alive() for worker in workers)
+    assert sum(claim is not None for claim, _ in claims) == 1
+    assert job.data["attempts"] == 1
+
+
 def test_stale_processing_job_is_recovered(worker_db, direct_transaction_callbacks):
     job = make_pending_job(
         worker_db,
@@ -495,6 +544,39 @@ def test_stale_processing_job_is_recovered(worker_db, direct_transaction_callbac
     assert result["sent"] == 1
     assert job.data["status"] == service.OUTBOX_SENT
     assert job.data["attempts"] == 2
+
+
+def test_stale_worker_cannot_finish_job_after_reclaim(
+    worker_db,
+    direct_transaction_callbacks,
+):
+    job = make_pending_job(worker_db)
+    with patch(
+        "app.modules.notifications.service.get_firestore_client",
+        return_value=worker_db,
+    ):
+        first_claim, _ = service._claim_outbox_job(
+            job,
+            now=NOW,
+            stale_before=NOW - timedelta(seconds=300),
+        )
+        second_claim, exhausted = service._claim_outbox_job(
+            job,
+            now=NOW + timedelta(hours=1),
+            stale_before=NOW + timedelta(minutes=55),
+        )
+        old_worker_finished = service._finish_outbox_job(
+            job,
+            service.OUTBOX_SENT,
+            claim_token=first_claim["claimToken"],
+            sentAt=NOW,
+        )
+
+    assert exhausted is False
+    assert second_claim["claimToken"] != first_claim["claimToken"]
+    assert old_worker_finished is False
+    assert job.data["status"] == service.OUTBOX_PROCESSING
+    assert job.data["claimToken"] == second_claim["claimToken"]
 
 
 @pytest.fixture

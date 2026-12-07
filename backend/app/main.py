@@ -5,6 +5,7 @@ from app.core.config import settings
 from app.core.cors import configure_cors
 from app.core.exception_handlers import configure_exception_handlers
 from app.core.logging_config import configure_logging
+from app.core.observability import RequestObservabilityMiddleware
 
 
 configure_logging(
@@ -38,3 +39,4 @@ async def root():
 
 
 configure_cors(app)
+app.add_middleware(RequestObservabilityMiddleware)

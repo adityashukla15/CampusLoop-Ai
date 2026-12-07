@@ -7,6 +7,11 @@ from app.core.security import (
     get_active_campus_user,
     require_roles,
 )
+from app.core.rate_limit import (
+    AUTH_POLICY,
+    WRITE_POLICY,
+    rate_limit_dependency,
+)
 from app.modules.auth.enums import UserStatus
 from app.modules.auth.schemas import (
     AdminUserResponse,
@@ -41,6 +46,10 @@ router = APIRouter(
 admin_router = APIRouter(
     prefix="/admin",
     tags=["Administration"],
+)
+user_write_rate_limit = rate_limit_dependency(
+    WRITE_POLICY,
+    get_active_campus_user,
 )
 
 
@@ -134,7 +143,11 @@ def get_admin_target(
     return serialize_admin_user(profile)
 
 
-@admin_router.patch("/users/{uid}", response_model=AdminUserResponse)
+@admin_router.patch(
+    "/users/{uid}",
+    response_model=AdminUserResponse,
+    dependencies=[Depends(user_write_rate_limit)],
+)
 def update_admin_target(
     uid: str,
     update: AdminUserUpdate,
@@ -179,7 +192,10 @@ async def get_my_profile(
     return serialize_user(current_user)
 
 
-@router.post("/verify")
+@router.post(
+    "/verify",
+    dependencies=[Depends(rate_limit_dependency(AUTH_POLICY))],
+)
 async def verify_authentication(
     current_user: dict[str, Any] = Depends(get_current_user),
 ):
@@ -192,6 +208,7 @@ async def verify_authentication(
 @router.post(
     "/profile/sync",
     response_model=UserProfileResponse,
+    dependencies=[Depends(rate_limit_dependency(AUTH_POLICY))],
 )
 async def sync_profile(
     current_user: dict[str, Any] = Depends(get_current_user),
@@ -218,6 +235,7 @@ async def get_profile(
 @router.put(
     "/profile",
     response_model=UserProfileResponse,
+    dependencies=[Depends(user_write_rate_limit)],
 )
 async def update_profile(
     profile_data: UserProfileUpdate,

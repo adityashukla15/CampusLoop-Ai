@@ -1,6 +1,7 @@
 ﻿
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.core.rate_limit import WRITE_POLICY, rate_limit_dependency
 from app.core.security import get_active_campus_user, require_roles
 from app.modules.auth.enums import UserRole
 from app.modules.campuses.schemas import (
@@ -25,12 +26,17 @@ router = APIRouter(
     prefix="/campuses",
     tags=["Campus Management"],
 )
+write_rate_limit = rate_limit_dependency(
+    WRITE_POLICY,
+    get_active_campus_user,
+)
 
 
 @router.post(
     "",
     response_model=CampusResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(write_rate_limit)],
 )
 def create_new_campus(
     campus_data: CampusCreate,
@@ -107,6 +113,7 @@ def get_campus_by_id(
 @router.patch(
     "/{campus_id}",
     response_model=CampusResponse,
+    dependencies=[Depends(write_rate_limit)],
 )
 def update_existing_campus(
     campus_id: str,
@@ -140,6 +147,7 @@ def update_existing_campus(
 @router.put(
     "/{campus_id}/members/{uid}",
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(write_rate_limit)],
 )
 def assign_campus_member(
     campus_id: str,

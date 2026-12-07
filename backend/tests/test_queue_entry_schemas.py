@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from app.modules.queues.entry_schemas import (
     QueueEntryResponse,
     QueueEntryStatus,
+    PredictionSource,
     QueueStatusResponse,
 )
 
@@ -22,6 +23,7 @@ def test_valid_queue_entry_response():
 
     assert entry.token_number == 5
     assert entry.status == QueueEntryStatus.WAITING
+    assert entry.prediction_source == PredictionSource.FALLBACK
 
 
 def test_queue_entry_rejects_invalid_token():
@@ -68,6 +70,7 @@ def test_valid_queue_status_response():
 
     assert result.waiting_count == 4
     assert result.serving_token_number == 5
+    assert result.prediction_source == PredictionSource.FALLBACK
 
 
 def test_queue_status_allows_no_currently_serving_token():

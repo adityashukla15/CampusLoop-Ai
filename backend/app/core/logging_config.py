@@ -7,6 +7,8 @@ from copy import copy
 from datetime import datetime, timezone
 from typing import Any
 
+from app.core.observability import request_id_context
+
 
 _HANDLER_MARKER = "_campusloop_structured_handler"
 _SENSITIVE_KEY = re.compile(
@@ -64,6 +66,14 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "message": redact_sensitive(record.getMessage()),
         }
+        request_id = (
+            getattr(record, "request_id", None)
+            or request_id_context.get()
+        )
+        if request_id:
+            payload["request_id"] = request_id
+        if isinstance(getattr(record, "metrics", None), dict):
+            payload["metrics"] = redact_sensitive(record.metrics)
         if record.exc_info:
             payload["exception"] = _safe_exception_summary(record.exc_info)
         return json.dumps(payload, ensure_ascii=False)
@@ -74,6 +84,17 @@ class DevelopmentFormatter(logging.Formatter):
         record = copy(record)
         record.msg = redact_sensitive(record.getMessage())
         record.args = ()
+        request_id = (
+            getattr(record, "request_id", None)
+            or request_id_context.get()
+        )
+        if request_id:
+            record.msg = f"{record.msg} request_id={request_id}"
+        if isinstance(getattr(record, "metrics", None), dict):
+            record.msg = (
+                f"{record.msg} metrics="
+                f"{json.dumps(redact_sensitive(record.metrics), sort_keys=True)}"
+            )
         if record.exc_info:
             record.exc_text = _safe_exception_summary(record.exc_info)
         return super().format(record)

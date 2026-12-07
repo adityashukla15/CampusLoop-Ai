@@ -141,6 +141,24 @@ describe('backend-driven feature flows', () => {
     expect(mocks.queueList).toHaveBeenCalled()
   })
 
+  it('shows the prediction source for active queue-entry estimates', async () => {
+    mocks.queueEntries.mockResolvedValue({
+      data: [{
+        id: 'entry-1',
+        token_number: 4,
+        status: 'WAITING',
+        estimated_wait_minutes: 20,
+        prediction_source: 'fallback',
+      }],
+    })
+    const queuesPage = renderPage(QueuesPage)
+    expect(await screen.findByText(/Source: fallback/i)).toBeInTheDocument()
+    queuesPage.unmount()
+
+    renderPage(DashboardPage)
+    expect(await screen.findByText(/WAITING · Source: fallback/i)).toBeInTheDocument()
+  })
+
   it('submits a Lost & Found report using the backend field contract', async () => {
     renderPage(LostFoundPage)
     fireEvent.click(await screen.findByRole('button', { name: /new report/i }))

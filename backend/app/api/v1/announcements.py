@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.core.rate_limit import WRITE_POLICY, rate_limit_dependency
 from app.core.security import get_active_campus_user, require_roles
 from app.modules.auth.enums import UserRole
 from app.modules.announcements.enums import AudienceRole, AnnouncementStatus
@@ -28,6 +29,10 @@ from app.modules.announcements.service import (
 router = APIRouter(
     prefix="/announcements",
     tags=["Announcements"],
+)
+write_rate_limit = rate_limit_dependency(
+    WRITE_POLICY,
+    get_active_campus_user,
 )
 
 MANAGER_DEPENDENCY = require_roles(
@@ -111,6 +116,7 @@ def map_announcement_error(exc: Exception):
     "",
     response_model=AnnouncementResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(write_rate_limit)],
 )
 def create_new_announcement(
     payload: AnnouncementCreate,
@@ -231,6 +237,7 @@ def retrieve_announcement(
 @router.patch(
     "/{announcement_id}",
     response_model=AnnouncementResponse,
+    dependencies=[Depends(write_rate_limit)],
 )
 def update_existing_announcement(
     announcement_id: str,
@@ -256,6 +263,7 @@ def update_existing_announcement(
 @router.post(
     "/{announcement_id}/publish",
     response_model=AnnouncementResponse,
+    dependencies=[Depends(write_rate_limit)],
 )
 def publish_existing_announcement(
     announcement_id: str,
@@ -279,6 +287,7 @@ def publish_existing_announcement(
 @router.post(
     "/{announcement_id}/archive",
     response_model=AnnouncementResponse,
+    dependencies=[Depends(write_rate_limit)],
 )
 def archive_existing_announcement(
     announcement_id: str,

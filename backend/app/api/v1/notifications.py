@@ -3,6 +3,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.config import settings
+from app.core.rate_limit import WRITE_POLICY, rate_limit_dependency
 from app.core.security import get_active_campus_user, require_roles
 from app.modules.auth.enums import UserRole
 from app.modules.notifications.schemas import (
@@ -40,6 +41,10 @@ router = APIRouter(
     tags=["Notifications"],
 )
 logger = logging.getLogger(__name__)
+write_rate_limit = rate_limit_dependency(
+    WRITE_POLICY,
+    get_active_campus_user,
+)
 
 
 def get_authenticated_uid(campus_user: dict) -> str:
@@ -51,6 +56,7 @@ def get_authenticated_uid(campus_user: dict) -> str:
 @router.post(
     "/admin/outbox/process",
     response_model=NotificationOutboxProcessResponse,
+    dependencies=[Depends(write_rate_limit)],
 )
 def process_notification_outbox_batch(
     batch_size: int = Query(
@@ -118,6 +124,7 @@ def get_my_unread_notification_count(
 @router.patch(
     "/read-all",
     response_model=NotificationMarkAllReadResponse,
+    dependencies=[Depends(write_rate_limit)],
 )
 def mark_all_my_notifications_as_read(
     campus_user: dict = Depends(get_active_campus_user),
@@ -134,6 +141,7 @@ def mark_all_my_notifications_as_read(
 @router.patch(
     "/{notification_id}/read",
     response_model=NotificationResponse,
+    dependencies=[Depends(write_rate_limit)],
 )
 def mark_my_notification_as_read(
     notification_id: str,
@@ -160,6 +168,7 @@ def mark_my_notification_as_read(
     "/devices",
     response_model=DeviceResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(write_rate_limit)],
 )
 def register_my_device(
     device_data: DeviceRegisterRequest,
@@ -201,6 +210,7 @@ def get_my_devices(
 @router.delete(
     "/devices/{device_id}",
     response_model=DeviceDeleteResponse,
+    dependencies=[Depends(write_rate_limit)],
 )
 def delete_my_device(
     device_id: str,
@@ -240,6 +250,7 @@ def get_my_notification_preferences(
 @router.patch(
     "/preferences",
     response_model=NotificationPreferencesResponse,
+    dependencies=[Depends(write_rate_limit)],
 )
 def update_my_notification_preferences(
     updates: NotificationPreferencesUpdate,

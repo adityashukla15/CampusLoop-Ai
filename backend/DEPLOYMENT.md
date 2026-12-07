@@ -61,7 +61,79 @@ JSON. Notification retry controls (`NOTIFICATION_OUTBOX_MAX_ATTEMPTS`,
 `NOTIFICATION_OUTBOX_BASE_BACKOFF_SECONDS`,
 `NOTIFICATION_OUTBOX_MAX_BACKOFF_SECONDS`, and
 `NOTIFICATION_OUTBOX_STALE_AFTER_SECONDS`) have validated defaults and can be
-overridden when needed.
+overridden when needed. The dedicated notification worker also uses
+`NOTIFICATION_OUTBOX_POLL_INTERVAL_SECONDS` (default 5 seconds).
+
+## Monitoring and observability
+
+The API generates an opaque `X-Request-ID` for each HTTP request and includes
+it in application logs and the response header. Client-supplied request IDs
+are not trusted. Structured logs redact sensitive values and do not include
+request bodies, authorization headers, user identifiers, or device tokens.
+
+`GET /api/v1/metrics` returns aggregate, process-local JSON counters for HTTP
+requests by method/status, request latency totals/maxima, the most recent
+Firestore readiness result, and ML-versus-fallback prediction counts. It does
+not include request paths, identities, or credential data. The endpoint is
+unauthenticated and is intended for local/demo monitoring; restrict access at
+the network boundary before exposing it beyond a trusted environment. Metrics
+reset on process restart and are not shared across API instances.
+
+`GET /api/v1/ready` actively checks Firestore and updates the process-local
+Firestore readiness metric. `/api/v1/health` remains a lightweight liveness
+check. The dedicated notification worker emits structured batch outcome and
+duration metrics to its own logs; those are not visible through the API
+process's metrics endpoint. Queue prediction records aggregate model and
+fallback counts. No external monitoring service, metrics database, or paid
+infrastructure is configured by this implementation.
+
+Approved queue ML models are stored as versioned `.joblib` files under
+`ML_ARTIFACTS_DIR`. The default is `backend/.artifacts`; set
+`ML_ARTIFACTS_DIR` to another writable local path when needed. Relative paths
+are resolved from the backend process working directory. Keep this directory
+on persistent local storage if artifacts must survive restarts. This is a
+single-filesystem backend, not shared storage for multiple instances, and it
+does not upload artifacts to a cloud service. Model versions are retained
+without automatic pruning.
+
+The registry verifies each artifact's SHA-256 checksum before deserialization
+and falls back to baseline predictions if the selected artifact is missing or
+invalid. A checksum detects accidental corruption but does not establish trust:
+only load files from a directory writable by the trusted backend process.
+
+## API rate limiting
+
+The API uses a small, thread-safe in-memory sliding-window limiter. It needs no
+database, Redis, paid service, or external infrastructure. Authenticated write
+routes use the verified Firebase UID; authentication verification/profile-sync
+requests use the socket peer IP so invalid-token attempts are also counted.
+Arbitrary `X-Forwarded-For` and `Forwarded` headers are ignored. If a trusted
+reverse proxy is added later, configure trust at the server/proxy boundary
+rather than accepting client-supplied forwarding headers.
+
+Defaults are configured in `.env.example`:
+
+| Policy | Default limit | Applies to |
+| --- | --- | --- |
+| `RATE_LIMIT_AUTH_*` | 10 requests / 60 seconds | `POST /api/v1/auth/verify` and `/api/v1/auth/profile/sync`, per socket IP |
+| `RATE_LIMIT_QUEUE_WRITE_*` | 30 requests / 60 seconds | Queue create/join/cancel/serve/complete/update/pause and event register/cancel, per user |
+| `RATE_LIMIT_UPLOAD_*` | 5 requests / 60 seconds | Lost & Found image upload and delete, per user |
+| `RATE_LIMIT_WRITE_*` | 30 requests / 60 seconds | Other protected state-changing routes for profiles/admin, reports/claims, events, announcements, campuses, notifications, and queue model/alert actions, per user |
+
+Each policy has a configurable `*_REQUESTS` and `*_WINDOW_SECONDS` value.
+`RATE_LIMIT_MAX_TRACKED_KEYS` (default 10,000) bounds active in-memory
+identity/policy buckets; expired entries are periodically cleaned. Rejections
+return HTTP 429 with `Retry-After`, `X-RateLimit-Limit`,
+`X-RateLimit-Remaining`, and `X-RateLimit-Reset`. Health/readiness and ordinary
+dashboard reads are not rate limited. Firebase sign-in itself is performed by
+the frontend Firebase Auth SDK; this backend has no password-login endpoint.
+
+Set `RATE_LIMIT_ENABLED=false` only for controlled local testing. Counters live
+in process memory, reset when the backend restarts, and are not shared across
+workers or instances. This is appropriate for the current single-instance
+local/demo setup only; it is not distributed or production-scale rate
+limiting. Do not rely on it as the sole abuse control for a multi-instance
+deployment.
 
 ImageKit variables (`IMAGEKIT_PUBLIC_KEY`, `IMAGEKIT_PRIVATE_KEY`, and
 `IMAGEKIT_URL_ENDPOINT`) are needed only for ImageKit-backed image operations.
@@ -115,6 +187,19 @@ firebase deploy --only firestore:indexes --project <approved-firebase-project-id
 This repository does not deploy indexes automatically. Do not use a production
 project ID for local emulator tests.
 
+## Firestore Security Rules
+
+The repository's `firestore.rules` is deny-by-default. The current frontend
+uses Firebase Auth for identity and accesses CampusLoop data through the
+FastAPI API, so no direct client Firestore permissions are needed. Backend
+Firebase Admin SDK operations bypass Firestore Rules; continue enforcing
+authentication, role, ownership, and campus authorization in API services.
+
+Do not deploy rules as part of this change. A future rules deployment must be
+an explicit approved operation targeting the intended Firebase project.
+Validate changes locally with the Firestore Emulator rules tests described in
+`FIRESTORE_INDEXES.md`.
+
 ## Live verification and remaining external setup
 
 On 2026-12-06, ports `8000` and `5173` were checked and neither had a listening
@@ -161,14 +246,34 @@ production Firebase credentials. A separate CI job starts Firestore Emulator
 with the dedicated `demo-campusloop-emulator` project and runs only the
 opt-in emulator integration tests.
 
-The local normal test suite and compile checks have been run in this
-worktree. Firestore Emulator execution was not available locally because the
-Firebase CLI and Java were absent. GitHub Actions has not run this workflow
-unless a corresponding workflow run is reported separately. No production
-deployment or production Firebase resource change is implied by these checks.
+The local normal backend suite and Firestore/Auth Emulator integration suite
+have been run in this worktree. The emulator tests use the dedicated
+`demo-campusloop-emulator` project on loopback and do not verify production
+Firebase behavior. GitHub Actions has not run this workflow unless a
+corresponding workflow run is reported separately. No production deployment or
+production Firebase resource change is implied by these checks.
 
-## Operational limitation
+## Notification outbox worker
 
-Notification outbox retry processing is an ADMIN-authorized bounded API
-operation. No scheduler is included; an operator must arrange periodic
-invocation through an approved, authenticated process for automatic retries.
+Deploy the notification worker as a separate supervised process alongside the
+API (for example, as a separate Kubernetes Deployment or equivalent managed
+worker service). Start it from the backend directory with:
+
+```powershell
+python -m app.workers.notification_outbox_worker
+```
+
+Provide the same protected production configuration and ADC/workload identity
+as the API. Do not expose a worker endpoint or bake credentials into the
+container image. Configure `NOTIFICATION_OUTBOX_BATCH_SIZE`,
+`NOTIFICATION_OUTBOX_POLL_INTERVAL_SECONDS`, retry/backoff settings, and
+`NOTIFICATION_OUTBOX_STALE_AFTER_SECONDS` based on workload and maximum
+expected processing duration. Firestore transaction claims and claim-token
+fencing allow multiple replicas; stale processing jobs can be recovered after
+the lease interval. Process managers should send SIGTERM for graceful
+shutdown. The existing authenticated ADMIN endpoint remains available for a
+manual bounded batch, but is not the scheduler.
+
+Worker `SENT` counts mean FCM accepted the send request; they are not proof of
+device receipt or display. Delivery records and leases provide at-least-once
+behavior, not exactly-once delivery.

@@ -387,6 +387,7 @@ def test_student_can_list_own_active_entries(authenticated_client):
 
     assert response.status_code == 200
     assert len(response.json()) == 1
+    assert response.json()[0]["prediction_source"] == "fallback"
     mock_list.assert_called_once_with(student_uid=TEST_USER["uid"])
 
 
@@ -579,6 +580,7 @@ QUEUE_STATUS_RESPONSE = {
     "waiting_count": 4,
     "serving_token_number": 5,
     "estimated_wait_minutes": 25,
+    "prediction_source": "ml",
     "is_paused": False,
     "is_active": True,
 }

@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.core import security
+from app.modules.queues.entry_schemas import PredictionSource
 
 
 TEST_USER = {
@@ -34,6 +35,7 @@ ALERT_RESPONSE = {
     "active_count": 15,
     "max_capacity": 50,
     "estimated_wait_minutes": 35,
+    "prediction_source": PredictionSource.ML,
     "capacity_utilization_percent": 30.0,
     "triggered_alerts": ["QUEUE_DELAYED"],
     "recipients_targeted": 12,
@@ -96,6 +98,7 @@ def test_staff_can_evaluate_alerts_for_own_campus(authenticated_client):
     assert response.status_code == 200
     assert response.json()["queue_id"] == "queue-123"
     assert response.json()["triggered_alerts"] == ["QUEUE_DELAYED"]
+    assert response.json()["prediction_source"] == "ml"
 
     mock_evaluate.assert_called_once_with(
         queue_id="queue-123",

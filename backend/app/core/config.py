@@ -1,8 +1,9 @@
 ﻿from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,6 +28,17 @@ class Settings(BaseSettings):
     FIREBASE_AUTH_EMULATOR_HOST: str | None = None
     USE_FIREBASE_EMULATORS: bool = False
     LOG_LEVEL: str = "INFO"
+    ML_ARTIFACTS_DIR: Path = Path(__file__).resolve().parents[2] / ".artifacts"
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_AUTH_REQUESTS: int = Field(default=10, ge=1, le=1000)
+    RATE_LIMIT_AUTH_WINDOW_SECONDS: int = Field(default=60, ge=1, le=86400)
+    RATE_LIMIT_QUEUE_WRITE_REQUESTS: int = Field(default=30, ge=1, le=1000)
+    RATE_LIMIT_QUEUE_WRITE_WINDOW_SECONDS: int = Field(default=60, ge=1, le=86400)
+    RATE_LIMIT_UPLOAD_REQUESTS: int = Field(default=5, ge=1, le=1000)
+    RATE_LIMIT_UPLOAD_WINDOW_SECONDS: int = Field(default=60, ge=1, le=86400)
+    RATE_LIMIT_WRITE_REQUESTS: int = Field(default=30, ge=1, le=1000)
+    RATE_LIMIT_WRITE_WINDOW_SECONDS: int = Field(default=60, ge=1, le=86400)
+    RATE_LIMIT_MAX_TRACKED_KEYS: int = Field(default=10_000, ge=100, le=1_000_000)
     NOTIFICATION_OUTBOX_MAX_ATTEMPTS: int = Field(default=5, ge=1, le=20)
     NOTIFICATION_OUTBOX_BATCH_SIZE: int = Field(default=50, ge=1, le=500)
     NOTIFICATION_OUTBOX_BASE_BACKOFF_SECONDS: int = Field(
@@ -41,6 +53,11 @@ class Settings(BaseSettings):
         default=300,
         ge=30,
     )
+    NOTIFICATION_OUTBOX_POLL_INTERVAL_SECONDS: int = Field(
+        default=5,
+        ge=1,
+        le=3600,
+    )
 
     IMAGEKIT_PUBLIC_KEY: str | None = None
     IMAGEKIT_PRIVATE_KEY: str | None = None
@@ -53,6 +70,13 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
     )
+
+    @field_validator("ML_ARTIFACTS_DIR", mode="before")
+    @classmethod
+    def validate_ml_artifacts_dir(cls, value: object) -> Path:
+        if value is None or not str(value).strip():
+            raise ValueError("ML_ARTIFACTS_DIR must be a non-empty path.")
+        return Path(value).expanduser()
 
     @model_validator(mode="after")
     def validate_environment(self) -> "Settings":

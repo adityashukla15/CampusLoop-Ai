@@ -1,9 +1,11 @@
 ﻿from datetime import datetime, timezone
 from math import ceil, isfinite
 
+from app.core.observability import process_metrics
 from app.database.firestore import get_firestore_client
 from app.modules.queues.model_registry import load_approved_model
 from app.modules.queues.prediction import predict_wait_time
+from app.modules.queues.entry_schemas import PredictionSource
 from app.modules.queues.service import (
     QUEUES_COLLECTION,
     QueueCampusMismatchError,
@@ -20,23 +22,21 @@ def _predict_with_approved_model(
 ) -> int | None:
     """Return an ML estimate in minutes, or None when unavailable."""
 
-    artifact = load_approved_model(queue_id)
-
-    if artifact is None:
-        return None
-
-    now = datetime.now(timezone.utc)
-
-    features = [
-        [
-            queue_load,
-            estimated_service_minutes,
-            now.hour,
-            now.weekday(),
-        ]
-    ]
-
     try:
+        artifact = load_approved_model(queue_id)
+        if artifact is None:
+            process_metrics.record_ml_prediction("fallback")
+            return None
+
+        now = datetime.now(timezone.utc)
+        features = [
+            [
+                queue_load,
+                estimated_service_minutes,
+                now.hour,
+                now.weekday(),
+            ]
+        ]
         prediction = artifact["model"].predict(features)[0]
 
         if (
@@ -45,11 +45,14 @@ def _predict_with_approved_model(
             or not isfinite(prediction)
             or prediction < 0
         ):
+            process_metrics.record_ml_prediction("fallback")
             return None
 
+        process_metrics.record_ml_prediction("ml")
         return ceil(prediction / 60)
 
     except Exception:
+        process_metrics.record_ml_prediction("fallback")
         return None
 
 
@@ -129,12 +132,18 @@ def get_queue_status(
         if ml_wait_minutes is not None
         else baseline_wait_minutes
     )
+    prediction_source = (
+        PredictionSource.ML
+        if ml_wait_minutes is not None
+        else PredictionSource.FALLBACK
+    )
 
     return {
         "queue_id": queue_id,
         "waiting_count": waiting_count,
         "serving_token_number": serving_token_number,
         "estimated_wait_minutes": estimated_wait_minutes,
+        "prediction_source": prediction_source,
         "is_paused": queue_data.get("isPaused", False),
         "is_active": queue_data.get("isActive", True),
     }

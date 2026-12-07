@@ -37,6 +37,17 @@ def test_missing_model_returns_none(mock_loader):
     assert result is None
 
 
+@patch(
+    "app.modules.queues.prediction_service.load_approved_model",
+    side_effect=RuntimeError("artifact unavailable"),
+)
+def test_model_loading_failure_returns_none(mock_loader):
+    result = _predict_with_approved_model("queue-123", 4, 5)
+
+    assert result is None
+    mock_loader.assert_called_once_with("queue-123")
+
+
 @pytest.mark.parametrize("prediction", [-10.0, float("nan"), float("inf"), float("-inf")])
 @patch("app.modules.queues.prediction_service.load_approved_model")
 def test_invalid_model_prediction_returns_none(mock_loader, prediction):

@@ -88,6 +88,7 @@ def serialize_queue_entry(
         "token_number": data["tokenNumber"],
         "status": data["status"],
         "estimated_wait_minutes": data["estimatedWaitMinutes"],
+        "prediction_source": "fallback",
         "joined_at": data["joinedAt"],
         "started_at": data.get("startedAt"),
         "completed_at": data.get("completedAt"),
@@ -648,4 +649,3 @@ def list_my_active_entries(
         )
         for snapshot in snapshots
     ]
-

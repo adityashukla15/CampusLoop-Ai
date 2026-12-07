@@ -41,11 +41,17 @@ async def handle_unexpected_exception(
         "Unhandled API exception type=%s location=%s",
         type(exc).__name__,
         location,
+        extra={"request_id": getattr(request.state, "request_id", None)},
     )
-    headers = None
+    headers = {}
+    request_id = getattr(request.state, "request_id", None)
+    if request_id:
+        headers["X-Request-ID"] = request_id
     origin = request.headers.get("origin")
     if origin and origin in settings.CORS_ORIGINS:
         headers = {"Access-Control-Allow-Origin": origin}
+        if request_id:
+            headers["X-Request-ID"] = request_id
 
     return JSONResponse(
         status_code=500,
