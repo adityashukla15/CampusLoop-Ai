@@ -60,10 +60,10 @@ mocked test is represented as successful live integration.
 
 | Finding | Current status | Evidence | Required changes | Verification |
 |---|---|---|---|---|
-| Frontend CI | Missing | `.github/workflows/backend-ci.yml` contains only backend jobs. `frontend/package-lock.json` exists. | Add frontend test, lint, and build workflow using `npm ci`. | Workflow syntax and job execution. |
-| Monitoring and observability | Local process metrics and correlation logging implemented | API-generated request IDs appear in response headers and logs; `/api/v1/metrics` exposes aggregate HTTP/Firestore-readiness/ML-fallback metrics; outbox worker logs bounded batch outcome/duration metrics. | Metrics are process-local and unauthenticated, with no external monitoring, tracing, alerting, or shared aggregation. Restrict network access before exposure beyond a trusted environment. | Focused observability/health/worker/ML tests and backend regression; verify redaction, request correlation, metric contents, and unchanged liveness/readiness contracts. |
-| Docker and deployment | Missing | No Dockerfile, Compose file, or hosting manifest is present. `backend/DEPLOYMENT.md` describes a future manual deployment. | Add container and worker deployment configuration, health checks, non-root runtime, and deployment documentation. | Static validation and local image build if Docker is available. |
-| README and documentation | Partial | Root README is minimal. `backend/DEPLOYMENT.md`, `backend/NOTIFICATION_OUTBOX.md`, and `FEATURE_INTEGRATION_MATRIX.md` exist. | Expand setup, architecture, emulator, worker, storage, and deployment documentation. | Documentation review against implementation. |
+| Frontend CI | Implemented | `.github/workflows/frontend-ci.yml` runs frontend tests, ESLint, and production build on pull requests and pushes to `main`, using Node.js 24, `npm ci`, lockfile caching, and read-only repository permissions. | GitHub-hosted workflow execution remains pending a future pull request or push. | Local frontend tests: 28 passed; ESLint passed; Vite production build passed with existing large-chunk warning. Workflow execution was not triggered. |
+| Monitoring and observability | Completed with local, zero-cost observability | API-generated request IDs appear in response headers and logs; structured loggers redact sensitive values; `/api/v1/health` is liveness, `/api/v1/ready` checks Firestore; `/api/v1/metrics` exposes aggregate HTTP/Firestore-readiness/ML-fallback metrics; outbox worker logs bounded batch outcome/duration metrics. | Metrics are process-local and unauthenticated, with no external monitoring, tracing, alerting, or shared aggregation. Restrict network access before exposure beyond a trusted environment. | Focused health/observability/config/logging/outbox-worker tests: 48 passed; backend regression: 796 passed, 10 skipped. Runtime health and aggregate metrics passed through the API and Nginx proxy. Runtime readiness could not complete because the isolated Firebase Emulator was unavailable; the request timed out at Nginx (504). Readiness success/failure behavior passed in unit tests. |
+| Docker and deployment | Optional local Docker Compose setup implemented | `backend/Dockerfile` runs the API as a non-root user with a liveness healthcheck; `frontend/Dockerfile` builds static assets with Node 24 and serves them using unprivileged Nginx with SPA fallback, healthcheck, and same-origin API proxy. Root `compose.yaml` binds both services to loopback, persists local ML artifacts, and provides an opt-in notification-worker profile. `.dockerignore` files exclude secrets and development files. | No cloud deployment, hosting-provider manifest, emulator container, or automated deployment is included. Configure trusted credentials locally before Firebase-backed use. | Compose validation passed with and without frontend env-file interpolation. Frontend and API image builds passed; local frontend tests (28), lint, and build passed. Both runtime containers reached healthy status; frontend health/root/deep-link fallback, API proxy/request ID, and metrics passed smoke tests. Readiness via proxy returned 504 because no Firebase Emulator was available. Containers remain running on loopback ports 15173 (frontend) and 18000 (API); no production credentials or Firebase project were used. |
+| README and documentation | Expanded setup and architecture documentation added | Root README now provides a project overview and quick start; `docs/DEVELOPMENT.md` covers architecture, prerequisites, environment variables, API groups, testing, and troubleshooting. Frontend/API mapping and external verification status were reconciled with current routes and Phase 6 evidence. | Keep route/configuration references synchronized with future implementation changes. | Documentation links and route names checked against tracked files and generated FastAPI OpenAPI paths; `git diff --check` passed. |
 
 ## P2 Findings
 
@@ -83,7 +83,7 @@ mocked test is represented as successful live integration.
 | ImageKit | Unit-tested only | Integration and private-image code exist; no live upload/sign/delete verification |
 | Redis/rate limiting | Not configured | No implementation or dependency is present |
 | Persistent ML storage | Local filesystem only | Configurable local directory; no cloud service or shared multi-instance storage |
-| Monitoring | Not configured | Structured logging exists only |
+| Monitoring | Local process metrics and structured logging only | See P1 Monitoring and Observability; no external monitoring provider, alerting, or shared metrics store configured |
 
 ## Phase Checkpoints
 
@@ -119,3 +119,36 @@ mocked test is represented as successful live integration.
   796 passed, 10 skipped; frontend regression: 28 passed. No external
   monitoring service or paid infrastructure added.
 - Phase 8 and later phases: not started.
+- P1 item 1 — Frontend CI: workflow added in
+  `.github/workflows/frontend-ci.yml`. Local tests: 28 passed; lint and build
+  passed. The GitHub-hosted job was not run because no push or pull request was
+  created. Remaining P1 item checkpoints follow.
+- P1 item 2 — Monitoring and Observability: verified the existing local
+  implementation; no additional code change was required. Focused tests: 65
+  passed; backend regression: 796 passed, 10 skipped. No paid or external
+  monitoring service is configured. P1 items 3–4 remain queued.
+- P1 item 3 — Docker and Deployment: local Dockerfile, Compose API service,
+  optional worker profile, healthcheck, non-root user, secret-excluding build
+  context, and local deployment instructions added. The frontend Dockerfile
+  uses a multi-stage Node 24/Nginx build, SPA fallback, healthcheck, and
+  same-origin API proxy; Compose binds frontend and API to loopback and passes
+  Vite configuration as build arguments. Compose validation passed both with
+  and without frontend env-file interpolation. Frontend and API image builds
+  passed; frontend tests: 28 passed; lint and local production build passed.
+  The Docker image build surfaced Firebase dependencies requiring Node 24.12+,
+  so the frontend image, CI runtime, and documented prerequisite were aligned
+  to Node 24. Both frontend and API containers were started in an isolated
+  Compose project, reached healthy status, and passed HTTP smoke checks for
+  Nginx health, SPA fallback, same-origin API proxying, request IDs, and
+  aggregate metrics. Firebase settings were forced to the demo emulator
+  project, with backend `.env` and credential mounts excluded. Runtime
+  Firestore readiness returned 504 because the Firebase CLI was unusable
+  (cached CLI dependency `registry-url` missing) and no emulator was running;
+  mocked readiness tests passed. Containers remain running on loopback ports
+  15173 (frontend) and 18000 (API); nothing was deployed. P1 item 4 is
+  documented below.
+- P1 item 4 — Setup and Architecture Documentation: root README and
+  `docs/DEVELOPMENT.md` added with setup, architecture, environment variables,
+  API overview, tests, and troubleshooting. Updated frontend/API mapping and
+  corrected stale external-verification notes. P1 items 1–4 are complete;
+  P2 work has not started.

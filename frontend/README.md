@@ -6,7 +6,7 @@ React/Vite frontend for the FastAPI + Firebase backend.
 
 ```powershell
 Copy-Item .env.example .env
-npm install
+npm ci
 npm run dev
 ```
 
@@ -21,4 +21,6 @@ npm run build
 npm run preview
 ```
 
-See `../FRONTEND_INTEGRATION.md` for endpoint and authentication integration details.
+See `../FRONTEND_INTEGRATION.md` for endpoint and authentication integration
+details and `../docs/DEVELOPMENT.md` for the full local setup, environment
+configuration, API overview, and troubleshooting guide.

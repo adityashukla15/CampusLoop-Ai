@@ -17,8 +17,85 @@ python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
 Configure the hosting platform's port and process supervision according to
-that platform. The application does not currently include a container image,
-hosting-provider manifest, or automatic deployment workflow.
+that platform. A small optional Docker Compose setup is provided for local
+development; it is not a hosting-provider manifest and does not deploy the
+application.
+
+## Optional local Docker setup
+
+The root `compose.yaml` builds the API and frontend, publishing them only on
+`127.0.0.1`. The API image runs as a non-root user, has a liveness healthcheck,
+and excludes local environment files, credentials, tests, and artifacts from
+its build context. The frontend is built with Node and served by unprivileged
+Nginx; it uses SPA fallback routing and proxies `/api/v1` to the API service.
+A named volume preserves local ML artifacts. The notification worker is
+opt-in and does not run with the default API service.
+
+From the repository root in PowerShell:
+
+```powershell
+if (-not (Test-Path backend\.env)) {
+    Copy-Item backend\.env.example backend\.env
+}
+```
+
+Edit `backend\.env` locally with the Firebase project ID and other settings
+needed for the features you intend to use. This file is ignored by Git. To use
+a Firebase service-account file, place it at
+`backend\secrets\firebase-service-account.json` and set the container path in
+the current PowerShell process before starting Compose:
+
+```powershell
+$env:DOCKER_GOOGLE_APPLICATION_CREDENTIALS = "/run/secrets/firebase-service-account.json"
+docker compose up --build -d api
+Invoke-WebRequest http://127.0.0.1:8000/api/v1/health
+```
+
+The secrets directory is mounted read-only and is not copied into the image.
+Ensure the container's non-root UID `10001` can read the mounted credential
+file. Without usable Firebase credentials, the API can start and its liveness
+check can pass, but Firestore readiness and Firebase-backed operations will
+remain unavailable.
+
+For the frontend, create its local build-time settings file if needed:
+
+```powershell
+if (-not (Test-Path frontend\.env)) {
+    Copy-Item frontend\.env.example frontend\.env
+}
+```
+
+Set the `VITE_FIREBASE_*` browser configuration in `frontend\.env` if the
+Firebase web client is required. These are frontend build-time values, not
+backend credentials; never put Firebase Admin or ImageKit private credentials
+there. The Compose frontend always uses `/api/v1` as its API base and Nginx
+forwards those requests to the API container.
+
+Build and run the local API and frontend together with:
+
+```powershell
+docker compose --env-file frontend/.env up --build -d frontend
+```
+
+Open `http://127.0.0.1:5173` by default. Change the local port with
+`FRONTEND_PORT` in the Compose interpolation environment. The frontend waits
+for the API healthcheck. Compose build arguments embed Firebase web-client
+configuration into the generated static bundle, so rebuild the frontend after
+changing those values. Do not pass backend secrets as build arguments.
+
+Start the notification worker only when Firebase/Firestore and FCM
+configuration is ready:
+
+```powershell
+docker compose --profile worker up --build -d api notification-worker
+docker compose logs -f api notification-worker
+```
+
+Stop local containers with `docker compose down`. This preserves the named
+`ml-artifacts` volume; do not add `--volumes` if trained artifacts should
+remain. Docker Compose does not start Firebase Emulators, deploy cloud
+resources, or change any Firebase configuration. The setup introduces no
+paid service or external hosting infrastructure.
 
 ## Production environment
 
@@ -202,30 +279,22 @@ Validate changes locally with the Firestore Emulator rules tests described in
 
 ## Live verification and remaining external setup
 
-On 2026-12-06, ports `8000` and `5173` were checked and neither had a listening
-process. No live health/readiness request or campus assignment was performed.
-Automated tests do not verify live Firebase Authentication, real Firestore
-mutations, ImageKit private upload/signing, FCM delivery, or browser push.
+The Phase 6 local verification checkpoint made one approved, isolated
+Firestore Admin SDK test document and one synthetic private ImageKit upload;
+the exact test-owned resources were removed after verification. No existing
+user/application data was changed, and no notification was sent. These checks
+do not establish full production readiness.
 
-Campus assignment is implemented as an ADMIN-only operation, but live
-assignment and its Firestore audit record still require a running backend,
-Firebase authentication as an authorized administrator, and an approved
-target project. Do not treat unit/API tests as evidence of a live assignment.
+Live Firebase Authentication signup/login and authenticated API checks remain
+pending a dedicated consented test account, password, and Firebase web API
+configuration. Live FCM send remains pending a dedicated test-device token.
+The current frontend does not implement browser VAPID/service-worker push;
+the Notifications UI reports that live browser delivery is not enabled.
+Mocked/unit tests do not prove external delivery.
 
-Before live Firebase verification, configure the approved project and protected
-runtime variables for the environment, including `FIREBASE_PROJECT_ID`,
-Firebase Web SDK variables prefixed with `VITE_FIREBASE_`, and
-`VITE_API_BASE_URL`.
-
-Before live ImageKit verification, configure `IMAGEKIT_PUBLIC_KEY`,
-`IMAGEKIT_PRIVATE_KEY`, and `IMAGEKIT_URL_ENDPOINT` through secret management.
-Never expose the private key to Vite or browser code.
-
-Before browser push verification, configure the Firebase web app, generate and
-store a public VAPID key, add a service worker, obtain a real FCM token through
-a supported browser, register that token through `POST /api/v1/notifications/devices`,
-and test delivery. Permission denial, unsupported browsers, expired tokens, and
-invalid FCM tokens must be treated as recoverable states.
+Campus assignment is implemented as an ADMIN-only operation. A live assignment
+changes user/campus data and requires a separately approved test target and
+authorized administrator; it was not part of the isolated Phase 6 checks.
 
 ## Health endpoints
 
@@ -240,11 +309,12 @@ readiness to decide whether the instance should receive traffic.
 
 ## CI and verification status
 
-`.github/workflows/backend-ci.yml` runs compilation and the normal backend test
-suite on pull requests and pushes to `main`. Those tests do not require
-production Firebase credentials. A separate CI job starts Firestore Emulator
-with the dedicated `demo-campusloop-emulator` project and runs only the
-opt-in emulator integration tests.
+`.github/workflows/backend-ci.yml` runs compilation and the normal backend
+suite; `.github/workflows/frontend-ci.yml` runs frontend tests, lint, and
+build. Both run on pull requests and pushes to `main`. A separate backend CI
+job starts Firestore Emulator with the dedicated `demo-campusloop-emulator`
+project and runs the opt-in emulator integration and rules tests. The
+workflows do not require production Firebase credentials.
 
 The local normal backend suite and Firestore/Auth Emulator integration suite
 have been run in this worktree. The emulator tests use the dedicated

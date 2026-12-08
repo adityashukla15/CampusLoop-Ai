@@ -1,6 +1,6 @@
 # CampusLoop AI Feature Integration Matrix
 
-Audit date: 2026-12-06
+Audit date: 2026-12-08
 
 Status scale:
 - **COMPLETE**: implementation and integration are present and have passing focused coverage.
@@ -10,7 +10,7 @@ Status scale:
 
 | Feature | Frontend implementation status | Backend implementation status | API integration status | Firestore integration status | Authentication/RBAC status | Test coverage | Missing functionality |
 |---|---|---|---|---|---|---|---|
-| Email/password signup, login, logout | COMPLETE | COMPLETE | COMPLETE | COMPLETE | COMPLETE | Strong mocked/unit coverage | Live end-to-end Firebase verification was manually completed previously; rerun not configured here |
+| Email/password signup, login, logout | COMPLETE | COMPLETE | COMPLETE | COMPLETE | COMPLETE | Strong mocked/unit coverage | Live end-to-end Firebase Auth verification remains pending a dedicated consented test account, password, and web API key |
 | Firebase session persistence and ID-token verification | COMPLETE | COMPLETE | COMPLETE | N/A | COMPLETE | Frontend AuthContext/API client tests | Live refresh persistence should be retested after later changes |
 | User profile retrieval/update/sync | COMPLETE | COMPLETE | COMPLETE | COMPLETE | COMPLETE | API and service tests | No email or account-deletion workflow required by current docs |
 | Campus assignment status and pending-campus warning | COMPLETE | COMPLETE | COMPLETE | COMPLETE | ADMIN assignment; student profile restricted | Campus, profile, RBAC, and frontend flow tests | Live Firestore/emulator persistence remains external verification |
@@ -28,7 +28,7 @@ Status scale:
 | Queue alerts/overload/delay | NOT IMPLEMENTED | COMPLETE | COMPLETE | COMPLETE | COMPLETE | Alert API/service tests | No focused frontend alert panel |
 | Lost/found browsing/search/filter | COMPLETE | COMPLETE | COMPLETE | COMPLETE | COMPLETE | Lost/found API/service/schema tests | Client filters and detail workflow complete |
 | Lost/found report creation/details | COMPLETE | COMPLETE | COMPLETE | COMPLETE | COMPLETE | Lost/found API/service tests | Detail, signed images, matches, claims, and moderation integrated |
-| Lost/found image upload/signed retrieval | COMPLETE | COMPLETE | COMPLETE | COMPLETE | Owner/role rules implemented | ImageKit v5.13 canonical filePath signing, authenticated campus-scoped retrieval, frontend refresh/error states | Live ImageKit credentials/private URL behavior still requires external verification |
+| Lost/found image upload/signed retrieval | COMPLETE | COMPLETE | COMPLETE | COMPLETE | Owner/role rules implemented | ImageKit v5.13 canonical filePath signing, authenticated campus-scoped retrieval, frontend refresh/error states | One approved Phase 6 private test image upload, signed URL generation, and exact-file cleanup passed; no real user image was used |
 | Lost/found claims | COMPLETE | COMPLETE | COMPLETE | COMPLETE | COMPLETE | Lost/found API/service tests | Student submit/cancel and staff/admin review actions integrated |
 | Lost/found matching suggestions | COMPLETE | COMPLETE | COMPLETE | COMPLETE | COMPLETE | Matching service tests | Real match scores and explanations shown; live notification delivery remains external |
 | Lost/found audit/notifications | NOT IMPLEMENTED | COMPLETE | COMPLETE | COMPLETE | COMPLETE | Audit fields covered indirectly | Frontend audit/history view not required as visible feature; live notification delivery external |

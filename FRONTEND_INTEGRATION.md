@@ -23,8 +23,11 @@ After signup or sign-in, the frontend calls `POST /api/v1/auth/profile/sync`. Th
 | Verify token | `/auth/verify` | POST | Firebase bearer token |
 | Sync profile | `/auth/profile/sync` | POST | Firebase bearer token |
 | Get/update profile | `/auth/profile` | GET/PUT | Active profile |
-| Campuses | `/campuses` | GET/POST/PATCH/PUT | Active profile; mutations ADMIN |
+| Admin user listing/detail/update | `/admin/users`, `/admin/users/{uid}` | GET/PATCH | ADMIN |
+| Campuses | `/campuses`, `/campuses/{campus_id}` | GET/POST/PATCH | Active profile; mutations are role-restricted |
+| Campus assignment | `/campuses/{campus_id}/members/{uid}` | PUT | ADMIN |
 | Queues | `/queues` | GET/POST/PATCH | Active profile; mutations by role |
+| Join queue | `/queues/{queue_id}/entries` | POST | STUDENT; UID and campus derived from verified profile |
 | My queue entries | `/queues/my-entries` | GET | STUDENT |
 | Cancel queue entry | `/queues/entries/{entry_id}/cancel` | PATCH | STUDENT |
 | Serve/complete entry | `/queues/entries/{entry_id}/serve`, `/complete` | PATCH | STAFF or ADMIN |
@@ -32,9 +35,10 @@ After signup or sign-in, the frontend calls `POST /api/v1/auth/profile/sync`. Th
 | Queue analytics | `/queues/{queue_id}/analytics` | GET | Active profile |
 | Queue insights | `/queues/{queue_id}/insights`, `/insights/campus` | GET | Active profile |
 | Pause queue | `/queues/{queue_id}/pause?is_paused=` | PATCH | STAFF or ADMIN |
+| Queue alerts/model training | `/queues/{queue_id}/alerts/evaluate`, `/train-model` | POST | Role-restricted |
 | Lost/found reports | `/lost-found/reports` | GET/POST | Active profile |
 | Report update/close | `/lost-found/reports/{id}` | PATCH/DELETE | Owner or authorized role |
-| Report images | `/lost-found/reports/{id}/images` | GET/POST/DELETE | Active profile; owner/STAFF/ADMIN for mutation |
+| Report images | `/lost-found/reports/{report_id}/images`, `/lost-found/reports/{report_id}/images/{image_id}` | GET/POST/DELETE | Active profile; owner/STAFF/ADMIN for mutation |
 | Match suggestions | `/lost-found/reports/{id}/matches` | GET | Active profile |
 | Claims | `/lost-found/reports/{id}/claims` | GET/POST | Active profile |
 | Review/cancel claim | `/lost-found/claims/{claim_id}/review`, `/cancel` | PATCH/POST | Role and ownership rules |
@@ -51,12 +55,21 @@ After signup or sign-in, the frontend calls `POST /api/v1/auth/profile/sync`. Th
 | Outbox retry batch | `/notifications/admin/outbox/process` | POST | ADMIN |
 | Health | `/health` | GET | Public |
 | Readiness | `/ready` | GET | Public |
+| Aggregate metrics | `/metrics` | GET | Public; local/demo use, restrict at the network boundary |
 
-## Missing backend contracts
+Paths in the table are relative to the configured API base URL, normally
+`http://127.0.0.1:8000/api/v1`. The live OpenAPI document at `/openapi.json`
+and Swagger UI at `/docs` are the source of truth for request/response schemas.
 
-- Queue joining is missing from the FastAPI router. `app.modules.queues.entry_service.join_queue(queue_id, student_uid, student_campus_id)` exists and returns the existing `QueueEntryResponse` shape. The required route can be `POST /queues/{queue_id}/entries`, with `require_roles(UserRole.STUDENT)`, no client-supplied UID/campus ID, deriving both from the active verified profile, and returning 201. Map missing queue/campus mismatch to 404/403 and inactive, paused, duplicate-active, or capacity conditions to 409. This is a new public contract; no frontend success is simulated.
-- User/role administration is missing from both the FastAPI router and auth service/schema layer. A secure proposal is `GET /admin/users` with bounded pagination and role/status filters, plus `PATCH /admin/users/{uid}/role` using a new strict `RoleUpdateRequest` schema and a paged admin-user response schema. Require `UserRole.ADMIN`, validate target role against the existing `UserRole` enum, prevent unauthorized privilege escalation, scope and audit all changes, and never accept role changes from signup/profile-update endpoints. Implementing this would add backend service, schema, route, authorization tests, and an audit policy; it has not been implemented.
-- Web Push browser setup has no public FCM browser configuration or public VAPID-key contract, so browser FCM registration is not invented. Existing device-token registration endpoints remain available through backend/device integration only.
+## Current boundaries
+
+- Queue joining is implemented at `POST /queues/{queue_id}/entries`; the
+  backend derives the user and campus from the verified active profile.
+- Admin user list/detail/update routes are implemented under `/admin/users`
+  and require ADMIN authorization.
+- Browser Web Push is not implemented. The notifications UI can manage server
+  preferences and registered devices, but no VAPID token acquisition or
+  browser service-worker delivery is enabled.
 
 ## Environment
 
@@ -65,16 +78,26 @@ Create `frontend/.env` from `.env.example`:
 - `VITE_API_BASE_URL`: FastAPI `/api/v1` URL.
 - Firebase web configuration variables: API key, auth domain, project ID, storage bucket, messaging sender ID, and app ID.
 
-These Firebase values are client configuration, not Admin credentials or secrets.
+These Firebase values are client configuration, not Admin credentials or
+secrets. Vite embeds `VITE_*` values into the browser build; never put Firebase
+service-account credentials or the ImageKit private key in this file.
 
 ## Local run
 
-```powershell
-cd backend
-python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+Run these in separate terminals from the repository root.
 
-cd ../frontend
-npm install
+Backend:
+
+```powershell
+Set-Location .\backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Frontend:
+
+```powershell
+Set-Location .\frontend
+npm ci
 npm run dev
 ```
 
