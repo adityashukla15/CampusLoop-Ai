@@ -279,7 +279,14 @@ def test_admin_user_list_requires_admin_and_returns_bounded_profiles(authenticat
 
     assert response.status_code == 200
     assert response.json()[0]["role"] == "ADMIN"
-    mock_list.assert_called_once_with(limit=25, role=None, status=None, search=None, unassigned=False)
+    mock_list.assert_called_once_with(
+        limit=25,
+        role=None,
+        status=None,
+        search=None,
+        unassigned=False,
+        start_after=None,
+    )
 
 
 def test_admin_cannot_change_own_role(authenticated_client):

@@ -5,6 +5,7 @@ from app.core.rate_limit import (
     WRITE_POLICY,
     rate_limit_dependency,
 )
+from app.core.firestore_pagination import InvalidPaginationCursorError
 from app.core.security import get_active_campus_user, require_roles
 from app.modules.auth.enums import UserRole
 from app.modules.queues.schemas import QueueCreate, QueueResponse, QueueUpdate
@@ -17,6 +18,16 @@ from app.modules.queues.insights_schemas import (
 from app.modules.queues.insights_service import (
     get_queue_insights,
     get_campus_queue_insights,
+)
+from app.modules.queues.reconciliation_schemas import (
+    QueueCounterReconciliationRequest,
+    QueueCounterReconciliationResponse,
+)
+from app.modules.queues.reconciliation_service import (
+    QueueCounterReconciliationConflictError,
+    QueueCounterReconciliationNotFoundError,
+    QueueCounterReconciliationPermissionError,
+    reconcile_queue_counters,
 )
 from app.modules.campuses.service import get_campus
 from app.modules.queues.service import (
@@ -164,6 +175,7 @@ def create_new_queue(
 def get_all_queues(
     active_only: bool = Query(default=True),
     limit: int = Query(default=50, ge=1, le=100),
+    start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
     profile = campus_user["profile"]
@@ -171,11 +183,58 @@ def get_all_queues(
 
     campus_id = None if is_admin else get_profile_campus_id(campus_user)
 
-    return list_queues(
-        campus_id=campus_id,
-        active_only=active_only if is_admin else True,
-        limit=limit,
-    )
+    try:
+        list_options = {
+            "campus_id": campus_id,
+            "active_only": active_only if is_admin else True,
+            "limit": limit,
+        }
+        if start_after is not None:
+            list_options["start_after"] = start_after
+        return list_queues(
+            **list_options,
+        )
+    except InvalidPaginationCursorError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_PAGINATION_CURSOR", "message": str(exc)},
+        ) from exc
+
+
+@router.post(
+    "/{queue_id}/reconcile-counters",
+    response_model=QueueCounterReconciliationResponse,
+    dependencies=[Depends(write_rate_limit)],
+)
+def reconcile_existing_queue_counters(
+    queue_id: str,
+    payload: QueueCounterReconciliationRequest,
+    campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
+):
+    try:
+        return reconcile_queue_counters(
+            queue_id,
+            campus_user,
+            apply=payload.apply,
+        )
+    except QueueCounterReconciliationNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "QUEUE_NOT_FOUND", "message": str(exc)},
+        ) from exc
+    except QueueCounterReconciliationPermissionError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "QUEUE_RECONCILIATION_FORBIDDEN", "message": str(exc)},
+        ) from exc
+    except QueueCounterReconciliationConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "QUEUE_COUNTERS_CHANGED",
+                "message": str(exc),
+            },
+        ) from exc
 
 
 @router.post(
@@ -233,11 +292,25 @@ def join_queue_entry(
     response_model=list[QueueEntryResponse],
 )
 def get_my_queue_entries(
+    limit: int = Query(default=50, ge=1, le=100),
+    start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(require_roles(UserRole.STUDENT)),
 ):
-    return list_my_active_entries(
-        student_uid=campus_user["firebase_user"]["uid"],
-    )
+    try:
+        if limit == 50 and start_after is None:
+            return list_my_active_entries(
+                student_uid=campus_user["firebase_user"]["uid"],
+            )
+        return list_my_active_entries(
+            student_uid=campus_user["firebase_user"]["uid"],
+            limit=limit,
+            start_after=start_after,
+        )
+    except InvalidPaginationCursorError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_PAGINATION_CURSOR", "message": str(exc)},
+        ) from exc
 
 
 @router.patch(

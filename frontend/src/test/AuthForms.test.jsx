@@ -5,6 +5,7 @@ import LoginPage from '../pages/auth/LoginPage'
 import SignupPage from '../pages/auth/SignupPage'
 import { useAuth } from '../context/useAuth'
 import { toast } from 'sonner'
+import { ThemeProvider } from '../context/ThemeProvider'
 
 vi.mock('../context/useAuth', () => ({ useAuth: vi.fn() }))
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
@@ -14,7 +15,11 @@ beforeEach(() => {
 })
 
 function renderForm(Page) {
-  return render(<MemoryRouter><Page /></MemoryRouter>)
+  return render(
+    <ThemeProvider>
+      <MemoryRouter><Page /></MemoryRouter>
+    </ThemeProvider>,
+  )
 }
 
 describe('authentication forms', () => {

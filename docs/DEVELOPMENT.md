@@ -156,6 +156,26 @@ describe the current frontend contract. The metrics endpoint is unauthenticated
 and intended for local/demo use; restrict it at the network boundary before
 exposing the API outside a trusted environment.
 
+## Bounded lists and queue maintenance
+
+Audited list endpoints accept an optional `limit` and `start_after` query
+parameter. Limits are capped per route. `start_after` is the document ID of the
+last item from the previous page; the response remains the existing array or
+wrapper shape, and no response envelope change is required. Cursors are
+validated against the current query scope; invalid or out-of-scope cursors
+return HTTP 400. This is available on queue, campus, announcement, event and
+attendee, admin-user, notification and device, and Lost & Found report and
+claim lists. Clients should stop when a page is shorter than the requested
+limit.
+
+Queue counters can be inspected with the admin-only
+`POST /api/v1/queues/{queue_id}/reconcile-counters` endpoint. An omitted
+`apply` value (or `{"apply": false}`) is report-only. Repair requires
+`{"apply": true}` explicitly. The operation scans at most 5,000 queue entries;
+an incomplete scan cannot repair. Repair checks that the stored counter did not
+change during the operation and records an audit entry. If it reports a
+concurrency conflict, rerun the report before deciding whether to repair.
+
 ## Testing and quality checks
 
 Backend, from the `backend` directory:

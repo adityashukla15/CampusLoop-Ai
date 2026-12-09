@@ -141,6 +141,23 @@ JSON. Notification retry controls (`NOTIFICATION_OUTBOX_MAX_ATTEMPTS`,
 overridden when needed. The dedicated notification worker also uses
 `NOTIFICATION_OUTBOX_POLL_INTERVAL_SECONDS` (default 5 seconds).
 
+## Bounded lists and queue counter reconciliation
+
+Audited list endpoints support bounded `limit` values and optional
+`start_after` document-ID cursors. Use the last returned item's document ID as
+the next request's cursor. Existing array/wrapper response shapes are
+unchanged. Cursors outside the active query scope are rejected with HTTP 400.
+See the API OpenAPI schema for each route's specific maximum page size.
+
+An active administrator can inspect one queue's counters with
+`POST /api/v1/queues/{queue_id}/reconcile-counters`. Omit `apply` or send
+`{"apply": false}` to get a dry-run report. Only send `{"apply": true}` after
+reviewing the report to request a repair. The operation examines at most 5,000
+queue entries, refuses repair when that scan is incomplete, guards against a
+concurrent counter update transactionally, and records successful repairs in
+`queue_audit_logs`. If the operation reports a conflict, rerun the dry run.
+This is an operational maintenance endpoint, not an automatic scheduler.
+
 ## Monitoring and observability
 
 The API generates an opaque `X-Request-ID` for each HTTP request and includes

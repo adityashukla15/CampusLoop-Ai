@@ -3,6 +3,7 @@ from typing import Any
 from firebase_admin import firestore
 
 from app.database.firestore import get_firestore_client
+from app.core.firestore_pagination import apply_document_id_cursor
 
 
 QUEUES_COLLECTION = "queues"
@@ -106,9 +107,17 @@ def get_queue(queue_id: str) -> dict[str, Any] | None:
 def list_queues(
     campus_id: str | None = None,
     active_only: bool = True,
-    limit: int | None = 50,
+    limit: int = 50,
+    start_after: str | None = None,
 ) -> list[dict[str, Any]]:
     """List queues with optional campus and active-status filters."""
+
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= 100
+    ):
+        raise ValueError("Queue limit must be between 1 and 100.")
 
     db = get_firestore_client()
     query = db.collection(QUEUES_COLLECTION)
@@ -119,10 +128,18 @@ def list_queues(
     if active_only:
         query = query.where("isActive", "==", True)
 
-    if limit is not None:
-        query = query.limit(limit)
+    query = apply_document_id_cursor(
+        query,
+        db,
+        QUEUES_COLLECTION,
+        start_after,
+        lambda data: (
+            (campus_id is None or data.get("campusId") == campus_id)
+            and (not active_only or data.get("isActive", True) is True)
+        ),
+    )
 
-    snapshots = query.stream()
+    snapshots = query.limit(limit).stream()
 
     return [
         serialize_queue(snapshot.id, snapshot.to_dict())

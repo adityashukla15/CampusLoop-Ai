@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion'
 import { ArrowRight, BarChart3, Bell, CalendarDays, Clock3, MapPinned, PackageSearch, ShieldCheck, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import ThemeToggle from '../../components/layout/ThemeToggle'
 
 const features = [
   [TicketIcon, 'Smart Queue Management', 'Join organized campus queues and track live entry status.'],
@@ -25,7 +26,7 @@ export default function LandingPage() {
           <nav className="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex">
             <a href="#features">Features</a><a href="#how">How it works</a><a href="#benefits">Benefits</a>
           </nav>
-          <div className="flex items-center gap-2"><Link to="/login" className="hidden px-3 py-2 text-sm font-semibold md:block">Log in</Link><Link to="/signup" className="rounded-md bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">Get started</Link></div>
+          <div className="flex items-center gap-2"><ThemeToggle /><Link to="/login" className="hidden rounded-lg px-3 py-2 text-sm font-semibold transition hover:bg-slate-100 md:block">Log in</Link><Link to="/signup" className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-indigo-200 transition hover:-translate-y-0.5 hover:bg-indigo-700">Get started</Link></div>
         </div>
       </header>
 
@@ -57,4 +58,3 @@ export default function LandingPage() {
     </div>
   )
 }
-

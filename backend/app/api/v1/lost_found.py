@@ -2,6 +2,7 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile
 
+from app.core.firestore_pagination import InvalidPaginationCursorError
 from app.core.rate_limit import (
     UPLOAD_POLICY,
     WRITE_POLICY,
@@ -131,28 +132,56 @@ def list_lost_found_reports(
     location: str | None = None,
     search: str | None = None,
     limit: int = Query(default=50, ge=1, le=100),
+    start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
     campus_id = get_campus_id(campus_user)
-    return list_reports(
-        campus_id=campus_id,
-        report_type=report_type.value if report_type else None,
-        category=category.value if category else None,
-        status=report_status.value if report_status else None,
-        date_from=date_from,
-        date_to=date_to,
-        location=location,
-        search=search,
-        limit=limit,
-    )
+    try:
+        options = dict(
+            campus_id=campus_id,
+            report_type=report_type.value if report_type else None,
+            category=category.value if category else None,
+            status=report_status.value if report_status else None,
+            date_from=date_from,
+            date_to=date_to,
+            location=location,
+            search=search,
+            limit=limit,
+        )
+        if start_after is not None:
+            options["start_after"] = start_after
+        return list_reports(**options)
+    except InvalidPaginationCursorError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_PAGINATION_CURSOR", "message": str(exc)},
+        ) from exc
 
 
 @router.get("/reports/my-reports", response_model=list[ReportResponse])
 def get_my_reports(
     limit: int = Query(default=50, ge=1, le=100),
+    start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
-    return list_my_reports(uid(campus_user), get_campus_id(campus_user), limit)
+    try:
+        if start_after is None:
+            return list_my_reports(
+                uid(campus_user),
+                get_campus_id(campus_user),
+                limit,
+            )
+        return list_my_reports(
+            uid(campus_user),
+            get_campus_id(campus_user),
+            limit,
+            start_after,
+        )
+    except InvalidPaginationCursorError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_PAGINATION_CURSOR", "message": str(exc)},
+        ) from exc
 
 
 @router.get("/reports/{report_id}", response_model=ReportResponse)
@@ -406,14 +435,33 @@ def create_claim(report_id: str, payload: ClaimCreate, campus_user: dict = Depen
 
 
 @router.get("/reports/{report_id}/claims", response_model=list[ClaimResponse])
-def get_report_claims(report_id: str, campus_user: dict = Depends(get_active_campus_user)):
+def get_report_claims(
+    report_id: str,
+    limit: int = Query(default=50, ge=1, le=100),
+    start_after: str | None = Query(default=None, min_length=1, max_length=1500),
+    campus_user: dict = Depends(get_active_campus_user),
+):
     try:
+        if limit == 50 and start_after is None:
+            return list_claims(
+                report_id,
+                get_campus_id(campus_user),
+                uid(campus_user),
+                role(campus_user),
+            )
         return list_claims(
             report_id,
             get_campus_id(campus_user),
             uid(campus_user),
             role(campus_user),
+            limit,
+            start_after,
         )
+    except InvalidPaginationCursorError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_PAGINATION_CURSOR", "message": str(exc)},
+        ) from exc
     except ReportNotFoundError as exc:
         raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": str(exc)})
     except ReportCampusMismatchError as exc:

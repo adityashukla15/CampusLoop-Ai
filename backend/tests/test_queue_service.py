@@ -143,6 +143,7 @@ def test_list_queues_filters_by_campus(mock_firestore):
     _, queue_collection, _, _, _ = mock_firestore
 
     queue_collection.where.return_value = queue_collection
+    queue_collection.order_by.return_value = queue_collection
     queue_collection.limit.return_value = queue_collection
 
     queue_collection.stream.return_value = [
@@ -251,17 +252,6 @@ def test_pause_queue_rejects_different_campus(mock_firestore):
     transaction = db.transaction.return_value
     transaction.update.assert_not_called()
 
-def test_list_queues_without_limit_streams_all_matching_queues(mock_firestore):
-    _, queue_collection, _, _, _ = mock_firestore
-
-    queue_collection.where.return_value = queue_collection
-    queue_collection.stream.return_value = [
-        make_snapshot(),
-        make_snapshot(),
-    ]
-
-    result = list_queues(campus_id="campus-123", limit=None)
-
-    assert len(result) == 2
-    queue_collection.limit.assert_not_called()
-    queue_collection.stream.assert_called_once()
+def test_list_queues_rejects_unbounded_limit():
+    with pytest.raises(ValueError, match="between 1 and 100"):
+        list_queues(campus_id="campus-123", limit=None)

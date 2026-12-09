@@ -4,6 +4,7 @@ from typing import Any
 
 from firebase_admin import firestore
 
+from app.core.firestore_pagination import apply_document_id_cursor
 from app.database.firestore import get_firestore_client
 from app.modules.auth.enums import UserRole
 from app.modules.lost_found.enums import ReportStatus
@@ -183,8 +184,12 @@ def list_reports(
     date_to: date | None = None,
     location: str | None = None,
     search: str | None = None,
-    limit: int | None = 50,
+    limit: int = 50,
+    start_after: str | None = None,
 ) -> list[dict[str, Any]]:
+    if not 1 <= limit <= 100:
+        raise ValueError("Report limit must be between 1 and 100.")
+
     db = get_firestore_client()
     query = db.collection(REPORTS_COLLECTION).where("campusId", "==", campus_id)
     if report_type:
@@ -199,11 +204,43 @@ def list_reports(
         query = query.where("lostFoundDate", ">=", date_from.isoformat())
     if date_to:
         query = query.where("lostFoundDate", "<=", date_to.isoformat())
-    if limit is not None:
-        query = query.limit(limit)
-    snapshots = query.stream()
-    results = []
     keyword = search.strip().lower() if search else None
+    query = apply_document_id_cursor(
+        query,
+        db,
+        REPORTS_COLLECTION,
+        start_after,
+        lambda data: (
+            data.get("campusId") == campus_id
+            and (report_type is None or data.get("reportType") == report_type)
+            and (category is None or data.get("category") == category)
+            and (status is None or data.get("status") == status)
+            and (
+                date_from is None
+                or data.get("lostFoundDate", "") >= date_from.isoformat()
+            )
+            and (
+                date_to is None
+                or data.get("lostFoundDate", "") <= date_to.isoformat()
+            )
+            and (location is None or data.get("location") == location)
+            and (
+                keyword is None
+                or keyword
+                in (
+                    f"{data.get('itemTitle', '')} "
+                    f"{data.get('description', '')}"
+                ).lower()
+            )
+        ),
+        order_by_fields=(
+            (("lostFoundDate", firestore.Query.ASCENDING),)
+            if date_from is not None or date_to is not None
+            else ()
+        ),
+    )
+    snapshots = query.limit(limit).stream()
+    results = []
     for snapshot in snapshots:
         data = snapshot.to_dict()
         if keyword:
@@ -243,9 +280,31 @@ def iter_matching_reports(
         cursor = page[-1]
 
 
-def list_my_reports(reporter_uid: str, campus_id: str, limit: int = 50) -> list[dict[str, Any]]:
+def list_my_reports(
+    reporter_uid: str,
+    campus_id: str,
+    limit: int = 50,
+    start_after: str | None = None,
+) -> list[dict[str, Any]]:
+    if not 1 <= limit <= 100:
+        raise ValueError("Report limit must be between 1 and 100.")
+
     db = get_firestore_client()
-    query = db.collection(REPORTS_COLLECTION).where("campusId", "==", campus_id).where("reporterUid", "==", reporter_uid)
+    query = (
+        db.collection(REPORTS_COLLECTION)
+        .where("campusId", "==", campus_id)
+        .where("reporterUid", "==", reporter_uid)
+    )
+    query = apply_document_id_cursor(
+        query,
+        db,
+        REPORTS_COLLECTION,
+        start_after,
+        lambda data: (
+            data.get("campusId") == campus_id
+            and data.get("reporterUid") == reporter_uid
+        ),
+    )
     snapshots = query.limit(limit).stream()
     return [serialize_report(snapshot.id, snapshot.to_dict()) for snapshot in snapshots]
 
@@ -459,7 +518,12 @@ def list_claims(
     campus_id: str,
     requester_uid: str,
     requester_role: str,
+    limit: int = 50,
+    start_after: str | None = None,
 ) -> list[dict[str, Any]]:
+    if not 1 <= limit <= 100:
+        raise ValueError("Claim limit must be between 1 and 100.")
+
     db = get_firestore_client()
     report = db.collection(REPORTS_COLLECTION).document(report_id).get()
     if not report.exists:
@@ -482,13 +546,34 @@ def list_claims(
             "==",
             requester_uid,
         )
-        snapshots = list(claims_query.stream())
+        claims_query = apply_document_id_cursor(
+            claims_query,
+            db,
+            CLAIMS_COLLECTION,
+            start_after,
+            lambda data: (
+                data.get("reportId") == report_id
+                and data.get("campusId") == campus_id
+                and data.get("claimantUid") == requester_uid
+            ),
+        )
+        snapshots = list(claims_query.limit(limit).stream())
         if not snapshots:
             raise ClaimPermissionError(
                 "Only the report owner, a claimant on this report, staff, or administrators may view claims."
             )
     else:
-        snapshots = claims_query.stream()
+        claims_query = apply_document_id_cursor(
+            claims_query,
+            db,
+            CLAIMS_COLLECTION,
+            start_after,
+            lambda data: (
+                data.get("reportId") == report_id
+                and data.get("campusId") == campus_id
+            ),
+        )
+        snapshots = claims_query.limit(limit).stream()
     return [serialize_claim(snapshot.id, snapshot.to_dict()) for snapshot in snapshots]
 
 

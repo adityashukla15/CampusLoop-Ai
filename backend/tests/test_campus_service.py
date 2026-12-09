@@ -152,6 +152,7 @@ def test_list_active_campuses(mock_firestore):
 
     query = campus_collection
     query.where.return_value = query
+    query.order_by.return_value = query
     query.limit.return_value = query
 
     snapshot = MagicMock()

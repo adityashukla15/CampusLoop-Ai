@@ -428,9 +428,13 @@ def test_list_announcements_filters_expired_results():
     filters = [call.args for call in query.where.call_args_list]
     assert ("status", "==", "PUBLISHED") in filters
     assert ("targetRoles", "array_contains", "STUDENT") in filters
-    query.order_by.assert_called_once_with(
+    query.order_by.assert_any_call(
         "publishedAt",
         direction=service.firestore.Query.DESCENDING,
+    )
+    query.order_by.assert_any_call(
+        "__name__",
+        direction=service.firestore.Query.ASCENDING,
     )
     query.limit.assert_called_once_with(100)
 

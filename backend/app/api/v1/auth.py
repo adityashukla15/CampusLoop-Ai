@@ -1,7 +1,8 @@
 ﻿from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.core.firestore_pagination import InvalidPaginationCursorError
 from app.core.security import (
     get_current_user,
     get_active_campus_user,
@@ -113,21 +114,29 @@ def ensure_active_profile(profile: dict[str, Any]) -> None:
 
 @admin_router.get("/users", response_model=list[AdminUserResponse])
 def list_users(
-    limit: int = 50,
+    limit: int = Query(default=50, ge=1, le=100),
     role: str | None = None,
     status_filter: str | None = None,
     search: str | None = None,
     unassigned: bool = False,
+    start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict[str, Any] = Depends(require_roles(UserRole.ADMIN)),
 ):
     del campus_user
-    profiles = list_admin_users(
-        limit=min(max(limit, 1), 100),
-        role=role,
-        status=status_filter,
-        search=search,
-        unassigned=unassigned,
-    )
+    try:
+        profiles = list_admin_users(
+            limit=limit,
+            role=role,
+            status=status_filter,
+            search=search,
+            unassigned=unassigned,
+            start_after=start_after,
+        )
+    except InvalidPaginationCursorError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_PAGINATION_CURSOR", "message": str(exc)},
+        ) from exc
     return [serialize_admin_user(profile) for profile in profiles]
 
 

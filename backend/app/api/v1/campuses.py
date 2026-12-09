@@ -1,6 +1,7 @@
 ﻿
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.core.firestore_pagination import InvalidPaginationCursorError
 from app.core.rate_limit import WRITE_POLICY, rate_limit_dependency
 from app.core.security import get_active_campus_user, require_roles
 from app.modules.auth.enums import UserRole
@@ -63,16 +64,26 @@ def create_new_campus(
 def get_all_campuses(
     active_only: bool = Query(default=True),
     limit: int = Query(default=50, ge=1, le=100),
+    start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
     is_admin = (
         campus_user["profile"].get("role") == UserRole.ADMIN.value
     )
 
-    return list_campuses(
-        active_only=True if not is_admin else active_only,
-        limit=limit,
-    )
+    try:
+        options = {
+            "active_only": True if not is_admin else active_only,
+            "limit": limit,
+        }
+        if start_after is not None:
+            options["start_after"] = start_after
+        return list_campuses(**options)
+    except InvalidPaginationCursorError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_PAGINATION_CURSOR", "message": str(exc)},
+        ) from exc
 
 
 @router.get(

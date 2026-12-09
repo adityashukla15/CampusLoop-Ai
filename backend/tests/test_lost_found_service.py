@@ -205,12 +205,23 @@ class ClaimListQuery:
         self.filters.append((field, operator, value))
         return self
 
+    def order_by(self, field, direction=None):
+        return self
+
+    def limit(self, count):
+        self.result_limit = count
+        return self
+
+    def start_after(self, cursor):
+        return self
+
     def stream(self):
-        return [
+        rows = [
             row
             for row in self.rows
             if all(row.to_dict().get(field) == value for field, _, value in self.filters)
         ]
+        return rows[:getattr(self, "result_limit", len(rows))]
 
 
 class ClaimListCollection:

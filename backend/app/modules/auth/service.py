@@ -3,6 +3,7 @@
 from firebase_admin import firestore
 from google.api_core.exceptions import AlreadyExists
 
+from app.core.firestore_pagination import apply_document_id_cursor
 from app.database.firestore import get_firestore_client
 
 
@@ -104,9 +105,38 @@ def list_admin_users(
     status: str | None = None,
     search: str | None = None,
     unassigned: bool = False,
+    start_after: str | None = None,
 ) -> list[dict[str, Any]]:
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= 100
+    ):
+        raise ValueError("User limit must be between 1 and 100.")
+
     db = get_firestore_client()
-    snapshots = db.collection(USERS_COLLECTION).limit(limit).stream()
+    query = db.collection(USERS_COLLECTION)
+    needle = search.strip().lower() if search else None
+    query = apply_document_id_cursor(
+        query,
+        db,
+        USERS_COLLECTION,
+        start_after,
+        lambda profile: (
+            (role is None or profile.get("role") == role)
+            and (status is None or profile.get("status") == status)
+            and (not unassigned or not profile.get("campusId"))
+            and (
+                needle is None
+                or needle
+                in " ".join(
+                    str(profile.get(field, ""))
+                    for field in ("uid", "email", "displayName", "department")
+                ).lower()
+            )
+        ),
+    )
+    snapshots = query.limit(limit).stream()
     users: list[dict[str, Any]] = []
 
     for snapshot in snapshots:
@@ -117,8 +147,7 @@ def list_admin_users(
             continue
         if unassigned and profile.get("campusId"):
             continue
-        if search:
-            needle = search.strip().lower()
+        if needle:
             searchable = " ".join([
                 str(profile.get("uid", "")),
                 str(profile.get("email", "")),

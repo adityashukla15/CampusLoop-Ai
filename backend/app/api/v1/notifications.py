@@ -2,6 +2,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.core.firestore_pagination import InvalidPaginationCursorError
 from app.core.config import settings
 from app.core.rate_limit import WRITE_POLICY, rate_limit_dependency
 from app.core.security import get_active_campus_user, require_roles
@@ -88,14 +89,21 @@ def process_notification_outbox_batch(
 )
 def get_my_notifications(
     limit: int = Query(default=20, ge=1, le=100),
+    start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
     user_id = get_authenticated_uid(campus_user)
 
-    notifications = list_notifications(
-        user_id=user_id,
-        limit=limit,
-    )
+    try:
+        options = {"user_id": user_id, "limit": limit}
+        if start_after is not None:
+            options["start_after"] = start_after
+        notifications = list_notifications(**options)
+    except InvalidPaginationCursorError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_PAGINATION_CURSOR", "message": str(exc)},
+        ) from exc
 
     unread_count = get_unread_notification_count(user_id)
     total = count_notifications(user_id)
@@ -196,10 +204,21 @@ def register_my_device(
     response_model=DeviceListResponse,
 )
 def get_my_devices(
+    limit: int = Query(default=50, ge=1, le=100),
+    start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
     user_id = get_authenticated_uid(campus_user)
-    devices = list_user_devices(user_id)
+    try:
+        if limit == 50 and start_after is None:
+            devices = list_user_devices(user_id)
+        else:
+            devices = list_user_devices(user_id, limit, start_after)
+    except InvalidPaginationCursorError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_PAGINATION_CURSOR", "message": str(exc)},
+        ) from exc
 
     return {
         "items": devices,

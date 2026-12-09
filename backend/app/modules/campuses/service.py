@@ -4,6 +4,7 @@ from typing import Any
 from firebase_admin import firestore
 
 from app.database.firestore import get_firestore_client
+from app.core.firestore_pagination import apply_document_id_cursor
 
 
 CAMPUSES_COLLECTION = "campuses"
@@ -111,8 +112,16 @@ def get_campus(campus_id: str) -> dict[str, Any] | None:
 def list_campuses(
     active_only: bool = True,
     limit: int = 50,
+    start_after: str | None = None,
 ) -> list[dict[str, Any]]:
     """List campuses with a bounded result size."""
+
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= 100
+    ):
+        raise ValueError("Campus limit must be between 1 and 100.")
 
     db = get_firestore_client()
 
@@ -121,6 +130,13 @@ def list_campuses(
     if active_only:
         query = query.where("isActive", "==", True)
 
+    query = apply_document_id_cursor(
+        query,
+        db,
+        CAMPUSES_COLLECTION,
+        start_after,
+        lambda data: not active_only or data.get("isActive", True) is True,
+    )
     snapshots = query.limit(limit).stream()
 
     return [

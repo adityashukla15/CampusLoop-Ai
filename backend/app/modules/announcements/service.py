@@ -3,6 +3,7 @@ from typing import Any
 
 from firebase_admin import firestore
 
+from app.core.firestore_pagination import InvalidPaginationCursorError
 from app.database.firestore import get_firestore_client
 from app.modules.announcements.enums import (
     AnnouncementStatus,
@@ -173,6 +174,7 @@ def list_announcements(
     campus_id: str,
     audience_role: str | None,
     limit: int = 50,
+    start_after: str | None = None,
 ) -> list[dict[str, Any]]:
     if not 1 <= limit <= MAX_ANNOUNCEMENT_LIMIT:
         raise ValueError(
@@ -198,6 +200,25 @@ def list_announcements(
     now = datetime.now(timezone.utc)
     results = []
     cursor = None
+    if start_after is not None:
+        cursor = (
+            db.collection(ANNOUNCEMENTS_COLLECTION)
+            .document(start_after)
+            .get()
+        )
+        cursor_data = cursor.to_dict() if cursor.exists else None
+        if (
+            cursor_data is None
+            or cursor_data.get("campusId") != campus_id
+            or cursor_data.get("status") != AnnouncementStatus.PUBLISHED.value
+            or (
+                audience_role is not None
+                and audience_role not in cursor_data.get("targetRoles", [])
+            )
+        ):
+            raise InvalidPaginationCursorError(
+                "Pagination cursor is invalid for this query."
+            )
 
     while len(results) < limit:
         query = (
@@ -205,6 +226,10 @@ def list_announcements(
             .order_by(
                 "publishedAt",
                 direction=firestore.Query.DESCENDING,
+            )
+            .order_by(
+                "__name__",
+                direction=firestore.Query.ASCENDING,
             )
             .limit(ANNOUNCEMENT_PAGE_SIZE)
         )

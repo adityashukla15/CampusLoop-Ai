@@ -4,6 +4,7 @@ from typing import Any
 
 from firebase_admin import firestore
 
+from app.core.firestore_pagination import apply_document_id_cursor
 from app.database.firestore import get_firestore_client
 from app.modules.notifications.schemas import (
     NotificationCreate,
@@ -630,17 +631,36 @@ def complete_queue_entry(
 
 def list_my_active_entries(
     student_uid: str,
+    limit: int = 50,
+    start_after: str | None = None,
 ) -> list[dict[str, Any]]:
     """Return the student's currently active queue entries."""
 
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= 100
+    ):
+        raise ValueError("Active queue entry limit must be between 1 and 100.")
+
     db = get_firestore_client()
 
-    snapshots = (
+    query = (
         db.collection(QUEUE_ENTRIES_COLLECTION)
         .where("studentUid", "==", student_uid)
         .where("status", "in", ["WAITING", "SERVING"])
-        .stream()
     )
+    query = apply_document_id_cursor(
+        query,
+        db,
+        QUEUE_ENTRIES_COLLECTION,
+        start_after,
+        lambda data: (
+            data.get("studentUid") == student_uid
+            and data.get("status") in {"WAITING", "SERVING"}
+        ),
+    )
+    snapshots = query.limit(limit).stream()
 
     return [
         serialize_queue_entry(

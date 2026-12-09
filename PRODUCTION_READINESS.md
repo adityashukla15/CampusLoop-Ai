@@ -69,9 +69,9 @@ mocked test is represented as successful live integration.
 
 | Finding | Current status | Evidence | Required changes | Verification |
 |---|---|---|---|---|
-| Frontend bundle size | Approximately 859 KB | Vite build emits a chunk-size warning. | Evaluate route-level splitting and lazy loading. | Rebuilt bundle and route smoke tests. |
-| Unbounded list queries | Partially addressed | Several endpoints have limits, but all list behavior should be reviewed for stable cursor pagination and maximum page sizes. | Add consistent cursor pagination and limits while preserving response compatibility. | Endpoint/API tests. |
-| Queue counter reconciliation | Missing | Queue transactions update counters and active mappings, but no reconciliation utility is present. | Add dry-run/report-only reconciliation, explicit repair authorization, and transaction/race safeguards. | Reconciliation tests for inconsistent counters. |
+| Frontend bundle size | Route-level splitting implemented | All page routes are lazy-loaded behind an accessible Suspense fallback. The production entry chunk is 507.55 KB (159.42 KB gzip); page chunks are emitted separately. The entry chunk still triggers Vite's 500 KB warning. | Consider further dependency-level splitting if initial-load budgets require it. | Frontend tests, lint, and Vite production build passed. |
+| Unbounded list queries | Bounded pagination implemented on audited list routes | Added page limits and optional, scope-validated document-ID cursors while retaining existing response shapes; unread notification counts use Firestore aggregation. | Clients should request subsequent pages using the last item's document ID as `start_after`. | Backend pagination and API tests passed. |
+| Queue counter reconciliation | Admin-only dry-run and explicit repair implemented | Per-queue scan capped at 5,000 entries; incomplete scans cannot repair. Repair uses a counter-version transaction guard and writes an audit record. | Review the report before explicitly requesting repair; rerun after a concurrency conflict. | Reconciliation tests cover dry run, repair, authorization, conflicts, truncation, and audit writes. |
 
 ## External Service Status
 
@@ -151,4 +151,13 @@ mocked test is represented as successful live integration.
   `docs/DEVELOPMENT.md` added with setup, architecture, environment variables,
   API overview, tests, and troubleshooting. Updated frontend/API mapping and
   corrected stale external-verification notes. P1 items 1–4 are complete;
-  P2 work has not started.
+  P2 implementation is recorded below.
+- P2 — Frontend bundle splitting, bounded list pagination, and queue-counter
+  reconciliation: implemented. Frontend tests: 29 passed; ESLint and production
+  build passed. The generated entry JavaScript is 507.55 KB (159.42 KB gzip)
+  with route chunks emitted separately; Vite still reports the entry chunk
+  above its 500 KB warning threshold. Focused backend P2 tests: 401 passed.
+  Full backend regression: 811 passed, 10 skipped, 9 warnings. The skipped
+  tests are opt-in Firebase Emulator tests and are not represented as emulator
+  verification for this phase. Python compilation passed. The emulator and
+  external services were not started or contacted.

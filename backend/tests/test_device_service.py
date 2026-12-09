@@ -278,6 +278,8 @@ def test_list_user_devices(mock_device_firestore):
 
     query = MagicMock()
     collection.where.return_value = query
+    query.order_by.return_value = query
+    query.limit.return_value = query
 
     query.stream.return_value = [
         make_snapshot(

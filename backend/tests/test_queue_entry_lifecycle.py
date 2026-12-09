@@ -362,7 +362,10 @@ def test_list_my_active_entries(mock_lifecycle_firestore):
     )
 
     query = collections["queue_entries"].where.return_value
-    query.where.return_value.stream.return_value = [snapshot]
+    query.where.return_value = query
+    query.order_by.return_value = query
+    query.limit.return_value = query
+    query.stream.return_value = [snapshot]
 
     result = list_my_active_entries("student-123")
 

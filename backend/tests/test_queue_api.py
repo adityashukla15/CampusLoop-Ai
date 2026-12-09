@@ -341,6 +341,44 @@ def test_suspended_staff_cannot_access_queues(authenticated_client):
     mock_list.assert_not_called()
 
 
+def test_queue_list_accepts_cursor_and_keeps_list_response_compatibility(
+    authenticated_client,
+):
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.list_queues",
+        return_value=[QUEUE_RESPONSE],
+    ) as mock_list:
+        response = authenticated_client.get(
+            "/api/v1/queues?limit=10&start_after=queue-previous",
+            headers={"Authorization": "Bearer queue-test-token"},
+        )
+
+    assert response.status_code == 200
+    assert isinstance(response.json(), list)
+    mock_list.assert_called_once_with(
+        campus_id="campus-123",
+        active_only=True,
+        limit=10,
+        start_after="queue-previous",
+    )
+
+
+def test_queue_list_rejects_cursor_outside_current_query(authenticated_client):
+    from app.core.firestore_pagination import InvalidPaginationCursorError
+
+    with authenticate_role("STUDENT"), patch(
+        "app.api.v1.queues.list_queues",
+        side_effect=InvalidPaginationCursorError("invalid cursor"),
+    ):
+        response = authenticated_client.get(
+            "/api/v1/queues?start_after=other-campus-queue",
+            headers={"Authorization": "Bearer queue-test-token"},
+        )
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "INVALID_PAGINATION_CURSOR"
+
+
 def test_unauthenticated_user_cannot_list_queues(authenticated_client):
     response = authenticated_client.get("/api/v1/queues")
 

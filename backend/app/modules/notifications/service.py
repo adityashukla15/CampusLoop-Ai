@@ -12,6 +12,10 @@ from google.api_core.exceptions import AlreadyExists
 
 from app.core.config import settings
 from app.core.firebase import get_firebase_app
+from app.core.firestore_pagination import (
+    InvalidPaginationCursorError,
+    apply_document_id_cursor,
+)
 from app.database.firestore import get_firestore_client
 from app.modules.notifications.schemas import (
     DeviceRegisterRequest,
@@ -191,24 +195,41 @@ def create_notification_safely(
 def list_notifications(
     user_id: str,
     limit: int = 20,
+    start_after: str | None = None,
 ) -> list[dict[str, Any]]:
     """List the newest notifications belonging to one user."""
 
-    if not 1 <= limit <= 100:
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= 100
+    ):
         raise ValueError("Notification limit must be between 1 and 100.")
 
     db = get_firestore_client()
 
-    snapshots = (
+    query = (
         db.collection(NOTIFICATIONS_COLLECTION)
         .where("userId", "==", user_id)
         .order_by(
             "createdAt",
             direction=firestore.Query.DESCENDING,
         )
-        .limit(limit)
-        .stream()
+        .order_by(
+            "__name__",
+            direction=firestore.Query.DESCENDING,
+        )
     )
+    if start_after is not None:
+        cursor = db.collection(NOTIFICATIONS_COLLECTION).document(start_after).get()
+        cursor_data = cursor.to_dict() if cursor.exists else None
+        if cursor_data is None or cursor_data.get("userId") != user_id:
+            raise InvalidPaginationCursorError(
+                "Pagination cursor is invalid for this query."
+            )
+        query = query.start_after(cursor)
+
+    snapshots = query.limit(limit).stream()
 
     return [
         serialize_notification(
@@ -239,14 +260,15 @@ def get_unread_notification_count(user_id: str) -> int:
 
     db = get_firestore_client()
 
-    snapshots = (
+    aggregation = (
         db.collection(NOTIFICATIONS_COLLECTION)
         .where("userId", "==", user_id)
         .where("isRead", "==", False)
-        .stream()
+        .count()
     )
 
-    return sum(1 for _ in snapshots)
+    result = aggregation.get()
+    return int(result[0][0].value)
 
 
 def mark_notification_as_read(
@@ -427,16 +449,30 @@ def register_device(
     return serialize_device(snapshot.id, snapshot.to_dict())
 
 
-def list_user_devices(user_id: str) -> list[dict[str, Any]]:
+def list_user_devices(
+    user_id: str,
+    limit: int = 50,
+    start_after: str | None = None,
+) -> list[dict[str, Any]]:
     """List active and inactive devices belonging to a user."""
+
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+        raise ValueError("Device limit must be between 1 and 100.")
 
     db = get_firestore_client()
 
-    snapshots = (
+    query = (
         db.collection(DEVICES_COLLECTION)
         .where("userId", "==", user_id)
-        .stream()
     )
+    query = apply_document_id_cursor(
+        query,
+        db,
+        DEVICES_COLLECTION,
+        start_after,
+        lambda data: data.get("userId") == user_id,
+    )
+    snapshots = query.limit(limit).stream()
 
     return [
         serialize_device(snapshot.id, snapshot.to_dict())

@@ -294,7 +294,9 @@ def test_get_unread_notification_count():
         db.collection.return_value = collection
         collection.where.return_value = query
         query.where.return_value = query
-        query.stream.return_value = [MagicMock(), MagicMock()]
+        query.count.return_value.get.return_value = [
+            [MagicMock(value=2)]
+        ]
 
         result = get_unread_notification_count("student-123")
 
@@ -305,6 +307,7 @@ def test_get_unread_notification_count():
         "==",
         False,
     )
+    query.count.assert_called_once_with()
 
 
 def test_mark_notification_as_read():
