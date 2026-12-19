@@ -120,6 +120,20 @@ DEBUG=false
 Do not commit real deployment values to `.env`, workflow files, or source
 control. Production startup requires ADC to be available to the process.
 
+For Render, `render.yaml` is a provider-independent template: set `FIREBASE_PROJECT_ID`,
+`CORS_ORIGINS`, and either secure ADC or `GOOGLE_APPLICATION_CREDENTIALS` in the
+Render dashboard. The start command uses Render's `$PORT` and the health check
+uses `/api/v1/health`. `CORS_ORIGINS` must be a JSON array containing exact
+HTTPS origins. `CORS_PREVIEW_ORIGINS` is optional and also accepts exact HTTPS
+preview origins only; do not add wildcard origins.
+
+For Vercel, set `VITE_API_BASE_URL` to the complete HTTPS Render URL including
+`/api/v1` in Production and Preview environments as appropriate. Set all
+`VITE_FIREBASE_*` values from the same Firebase project used by the backend.
+Redeploy after changing build-time variables. `frontend/vercel.json` rewrites
+React Router paths to `index.html`; it intentionally does not proxy `/api/v1`
+because the frontend uses the configured Render URL directly.
+
 The Vite frontend is configured for `VITE_API_BASE_URL` and Firebase Web SDK
 client variables. Development defaults allow `http://localhost:5173` and
 `http://127.0.0.1:5173`; production must use only the exact HTTPS frontend

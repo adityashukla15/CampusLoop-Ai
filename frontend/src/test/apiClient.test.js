@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../config/firebase', () => ({ auth: mocks.auth }))
 vi.mock('firebase/auth', () => ({ signOut: mocks.signOut }))
 
-import { api, getApiError } from '../services/apiClient'
+import { api, getApiError, resolveApiBaseUrl } from '../services/apiClient'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -18,6 +18,18 @@ beforeEach(() => {
 })
 
 describe('central API client', () => {
+  it('resolves local development and HTTPS production API URLs safely', () => {
+    expect(resolveApiBaseUrl(undefined, false)).toBe('/api/v1')
+    expect(resolveApiBaseUrl('https://api.example.com/', false)).toBe('https://api.example.com/api/v1')
+    expect(resolveApiBaseUrl('https://api.example.com/api/v1/', true)).toBe('https://api.example.com/api/v1')
+  })
+
+  it('rejects missing, loopback, insecure, or malformed production API URLs', () => {
+    expect(() => resolveApiBaseUrl(undefined, true)).toThrow('VITE_API_BASE_URL is required')
+    expect(() => resolveApiBaseUrl('http://127.0.0.1:8000/api/v1', true)).toThrow('absolute HTTPS URL')
+    expect(() => resolveApiBaseUrl('not-a-url', true)).toThrow('absolute HTTPS URL')
+  })
+
   it('attaches a Firebase bearer token to a protected request', async () => {
     let capturedConfig
     const adapter = async (config) => {

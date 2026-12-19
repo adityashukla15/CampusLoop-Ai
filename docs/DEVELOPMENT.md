@@ -116,7 +116,7 @@ Start from `frontend/.env.example`:
 
 | Variable | Purpose |
 |---|---|
-| `VITE_API_BASE_URL` | FastAPI URL including `/api/v1`; local default is `http://127.0.0.1:8000/api/v1`. |
+| `VITE_API_BASE_URL` | Production FastAPI URL including `/api/v1`, for example `https://your-render-service.onrender.com/api/v1`. Local development defaults to `http://127.0.0.1:8000/api/v1`. |
 | `VITE_FIREBASE_API_KEY` | Firebase Web SDK client configuration. |
 | `VITE_FIREBASE_AUTH_DOMAIN` | Firebase Web SDK client configuration. |
 | `VITE_FIREBASE_PROJECT_ID` | Firebase Web SDK client configuration. |

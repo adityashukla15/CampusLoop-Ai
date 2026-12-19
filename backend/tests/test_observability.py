@@ -86,6 +86,26 @@ def test_ml_prediction_metrics_are_aggregate_only():
     assert after["fallback"] == before.get("fallback", 0) + 1
 
 
+def test_api_responses_include_security_headers():
+    response = client.get("/api/v1/health")
+
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert "geolocation=()" in response.headers["permissions-policy"]
+
+
+def test_api_rejects_declared_request_bodies_over_the_limit():
+    response = client.post(
+        "/api/v1/auth/verify",
+        content=b"x",
+        headers={"Content-Length": str(10 * 1024 * 1024 + 1)},
+    )
+
+    assert response.status_code == 413
+    assert response.json()["detail"]["code"] == "REQUEST_TOO_LARGE"
+
+
 def test_http_metric_labels_remain_bounded_for_unusual_methods_and_statuses():
     metrics = ProcessMetrics()
 

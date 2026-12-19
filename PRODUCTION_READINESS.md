@@ -2,7 +2,7 @@
 
 ## Phase 0 Baseline
 
-Audit date: 2026-12-07
+Audit date: 2026-12-20
 Baseline branch: `main`
 
 No implementation phases are started by this document. External live-service
@@ -152,6 +152,22 @@ mocked test is represented as successful live integration.
   API overview, tests, and troubleshooting. Updated frontend/API mapping and
   corrected stale external-verification notes. P1 items 1–4 are complete;
   P2 implementation is recorded below.
+- Vercel + Render integration checkpoint — 2026-12-20: Vercel SPA fallback
+  configuration and a Render web-service manifest were added. The Axios API
+  resolver now requires an absolute HTTPS production API URL, normalizes trailing
+  slashes and `/api/v1`, prevents loopback URLs, and uses a Vite `/api` proxy only
+  in local development. Exact preview CORS origins are supported without
+  wildcards. The configured Vercel root returned HTTP 200. Public Render health
+  requests timed out and remain pending dashboard/deployment verification.
+- Production audit checkpoint — 2026-12-20: the frontend production API fallback
+  was corrected to same-origin `/api/v1` unless an HTTPS absolute API URL is
+  configured explicitly. API and frontend response security headers, a 10 MB
+  general request-body ceiling, and HSTS at the Nginx edge were implemented.
+  Focused API/security tests pass. Final isolated backend regression: 813 passed,
+  10 emulator-only tests skipped. Frontend: 31 tests passed, ESLint passed, and
+  Vite production build passed. Live Firebase Authentication, FCM delivery,
+  browser push, production rules deployment, and real hosting verification remain
+  pending explicit external credentials and approval.
 - P2 — Frontend bundle splitting, bounded list pagination, and queue-counter
   reconciliation: implemented. Frontend tests: 29 passed; ESLint and production
   build passed. The generated entry JavaScript is 507.55 KB (159.42 KB gzip)

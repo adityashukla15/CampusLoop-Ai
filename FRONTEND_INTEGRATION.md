@@ -75,7 +75,7 @@ and Swagger UI at `/docs` are the source of truth for request/response schemas.
 
 Create `frontend/.env` from `.env.example`:
 
-- `VITE_API_BASE_URL`: FastAPI `/api/v1` URL.
+- `VITE_API_BASE_URL`: `/api/v1` for same-origin hosting or the HTTPS FastAPI `/api/v1` URL for separate hosting.
 - Firebase web configuration variables: API key, auth domain, project ID, storage bucket, messaging sender ID, and app ID.
 
 These Firebase values are client configuration, not Admin credentials or

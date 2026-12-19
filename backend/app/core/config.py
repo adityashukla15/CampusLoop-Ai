@@ -20,6 +20,7 @@ class Settings(BaseSettings):
         "http://localhost:5173",
         "http://127.0.0.1:5173",
     ]
+    CORS_PREVIEW_ORIGINS: list[str] = []
 
     FIREBASE_PROJECT_ID: str | None = None
 
@@ -119,7 +120,8 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "CORS_ORIGINS must be configured in production."
                 )
-            for origin in self.CORS_ORIGINS:
+            production_origins = [*self.CORS_ORIGINS, *self.CORS_PREVIEW_ORIGINS]
+            for origin in production_origins:
                 try:
                     parsed_origin = urlsplit(origin)
                     port = parsed_origin.port

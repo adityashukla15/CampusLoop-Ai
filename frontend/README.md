@@ -10,7 +10,7 @@ npm ci
 npm run dev
 ```
 
-Set `VITE_API_BASE_URL` to the FastAPI `/api/v1` URL and provide the Firebase Web SDK client configuration variables from the approved Firebase project.
+Set `VITE_API_BASE_URL` to `/api/v1` for same-origin hosting or to the HTTPS FastAPI `/api/v1` URL for separate hosting. Provide the Firebase Web SDK client configuration variables from the approved Firebase project.
 
 ## Commands
 

@@ -64,6 +64,31 @@ def test_invalid_environment_is_rejected():
         Settings(APP_ENV="staging", _env_file=None)
 
 
+def test_production_accepts_exact_https_preview_origins():
+    settings = Settings(
+        APP_ENV="production",
+        FIREBASE_PROJECT_ID="example-project",
+        CORS_ORIGINS=["https://campus-loop.example.com"],
+        CORS_PREVIEW_ORIGINS=["https://campus-loop-preview.vercel.app"],
+        _env_file=None,
+    )
+
+    assert settings.CORS_PREVIEW_ORIGINS == [
+        "https://campus-loop-preview.vercel.app"
+    ]
+
+
+def test_production_rejects_insecure_preview_origins():
+    with pytest.raises(ValidationError, match="HTTPS origins"):
+        Settings(
+            APP_ENV="production",
+            FIREBASE_PROJECT_ID="example-project",
+            CORS_ORIGINS=["https://campus-loop.example.com"],
+            CORS_PREVIEW_ORIGINS=["http://campus-loop-preview.vercel.app"],
+            _env_file=None,
+        )
+
+
 def test_missing_production_project_is_rejected():
     with pytest.raises(ValidationError, match="FIREBASE_PROJECT_ID"):
         Settings(

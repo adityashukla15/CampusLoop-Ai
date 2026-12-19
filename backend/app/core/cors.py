@@ -5,9 +5,13 @@ from app.core.config import settings
 
 
 def configure_cors(app: FastAPI) -> FastAPI:
+    allowed_origins = [
+        *settings.CORS_ORIGINS,
+        *settings.CORS_PREVIEW_ORIGINS,
+    ]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.CORS_ORIGINS,
+        allow_origins=allowed_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
