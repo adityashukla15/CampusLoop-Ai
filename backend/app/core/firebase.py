@@ -1,4 +1,5 @@
 from functools import lru_cache
+import logging
 import os
 from pathlib import Path
 
@@ -8,6 +9,9 @@ from google.auth.credentials import AnonymousCredentials
 from google.auth.exceptions import DefaultCredentialsError
 
 from app.core.config import settings
+
+
+logger = logging.getLogger(__name__)
 
 
 class _AnonymousFirebaseCredential(credentials.Base):
@@ -60,7 +64,15 @@ def get_firebase_app():
             raise RuntimeError(
                 "Firebase service account credentials file was not found."
             )
-        firebase_credential = credentials.Certificate(str(credential_path))
+        try:
+            firebase_credential = credentials.Certificate(str(credential_path))
+        except (ValueError, OSError) as exc:
+            logger.warning(
+                "Firebase service account credentials could not be loaded."
+            )
+            raise RuntimeError(
+                "Firebase service account credentials are invalid or unreadable."
+            ) from exc
     else:
         try:
             firebase_credential = credentials.ApplicationDefault()
@@ -72,9 +84,26 @@ def get_firebase_app():
     options = {"projectId": project_id}
 
     try:
-        return firebase_admin.get_app()
+        existing_app = firebase_admin.get_app()
     except ValueError:
+        existing_app = None
+
+    if existing_app is not None:
+        existing_project_id = getattr(existing_app, "project_id", None)
+        if existing_project_id and existing_project_id != project_id:
+            logger.warning("Firebase Admin project mismatch detected.")
+            raise RuntimeError(
+                "Firebase Admin is initialized for a different project."
+            )
+        return existing_app
+
+    try:
         return firebase_admin.initialize_app(
             firebase_credential,
             options,
         )
+    except (ValueError, OSError) as exc:
+        logger.warning("Firebase Admin initialization failed.")
+        raise RuntimeError(
+            "Firebase Admin could not be initialized with the configured credentials."
+        ) from exc

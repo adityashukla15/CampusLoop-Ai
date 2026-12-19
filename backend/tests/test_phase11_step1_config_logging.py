@@ -2,6 +2,7 @@ import io
 import json
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -168,6 +169,49 @@ def test_adc_configuration(monkeypatch):
 
     adc.assert_called_once_with()
     initialize.assert_called_once()
+
+
+def test_existing_firebase_app_rejects_project_mismatch():
+    get_firebase_app.cache_clear()
+    settings_values = Settings(
+        APP_ENV="production",
+        FIREBASE_PROJECT_ID="configured-project",
+        CORS_ORIGINS=["https://campus.example.com"],
+        _env_file=None,
+    )
+    existing_app = SimpleNamespace(project_id="different-project")
+
+    with (
+        patch("app.core.firebase.settings", settings_values),
+        patch(
+            "app.core.firebase.firebase_admin.get_app",
+            return_value=existing_app,
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="different project"):
+            get_firebase_app()
+
+
+def test_invalid_service_account_json_fails_clearly_without_secrets():
+    get_firebase_app.cache_clear()
+    settings_values = Settings(
+        APP_ENV="production",
+        FIREBASE_PROJECT_ID="configured-project",
+        CORS_ORIGINS=["https://campus.example.com"],
+        GOOGLE_APPLICATION_CREDENTIALS="firebase.json",
+        _env_file=None,
+    )
+
+    with (
+        patch("app.core.firebase.settings", settings_values),
+        patch("app.core.firebase.Path.is_file", return_value=True),
+        patch(
+            "app.core.firebase.credentials.Certificate",
+            side_effect=ValueError("private key material"),
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="invalid or unreadable"):
+            get_firebase_app()
 
 
 def test_missing_adc_configuration_fails_clearly():
