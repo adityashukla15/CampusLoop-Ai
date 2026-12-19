@@ -6,7 +6,8 @@ from pathlib import Path
 import firebase_admin
 from firebase_admin import credentials
 from google.auth.credentials import AnonymousCredentials
-from google.auth.exceptions import DefaultCredentialsError
+from google.auth.exceptions import GoogleAuthError
+from firebase_admin.exceptions import FirebaseError
 
 from app.core.config import settings
 
@@ -60,9 +61,18 @@ def get_firebase_app():
             backend_root = Path(__file__).resolve().parents[2]
             credential_path = backend_root / credential_path
 
-        if not credential_path.is_file():
+        credential_exists = credential_path.is_file()
+        credential_readable = bool(
+            credential_exists and os.access(credential_path, os.R_OK)
+        )
+        logger.info(
+            "Firebase credential file diagnostics exists=%s readable=%s",
+            credential_exists,
+            credential_readable,
+        )
+        if not credential_exists or not credential_readable:
             raise RuntimeError(
-                "Firebase service account credentials file was not found."
+                "Firebase service account credentials file was not found or is unreadable."
             )
         try:
             firebase_credential = credentials.Certificate(str(credential_path))
@@ -73,10 +83,28 @@ def get_firebase_app():
             raise RuntimeError(
                 "Firebase service account credentials are invalid or unreadable."
             ) from exc
+
+        credential_project_id = getattr(
+            firebase_credential,
+            "project_id",
+            None,
+        )
+        project_matches = bool(
+            credential_project_id
+            and credential_project_id == project_id
+        )
+        logger.info(
+            "Firebase credential project matches configuration=%s",
+            project_matches,
+        )
+        if credential_project_id and not project_matches:
+            raise RuntimeError(
+                "Firebase credential project does not match configuration."
+            )
     else:
         try:
             firebase_credential = credentials.ApplicationDefault()
-        except (ValueError, OSError, DefaultCredentialsError) as exc:
+        except (ValueError, OSError, GoogleAuthError) as exc:
             raise RuntimeError(
                 "Firebase ADC credentials are unavailable."
             ) from exc
@@ -102,7 +130,7 @@ def get_firebase_app():
             firebase_credential,
             options,
         )
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, FirebaseError) as exc:
         logger.warning("Firebase Admin initialization failed.")
         raise RuntimeError(
             "Firebase Admin could not be initialized with the configured credentials."

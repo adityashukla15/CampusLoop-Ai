@@ -1,6 +1,7 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
+from google.api_core.exceptions import PermissionDenied
 from fastapi.testclient import TestClient
 
 from app.core import security
@@ -137,6 +138,68 @@ def test_unhandled_profile_sync_error_keeps_vite_cors_header():
     assert response.headers["access-control-allow-origin"] == "http://127.0.0.1:5173"
 
 
+def test_readiness_distinguishes_firebase_initialization_failure(caplog):
+    with patch(
+        "app.api.v1.health.get_firestore_client",
+        side_effect=RuntimeError(
+            "Firebase credential project does not match configuration."
+        ),
+    ):
+        response = client.get("/api/v1/ready")
+
+    assert response.status_code == 503
+    assert "configured-project" not in response.text
+    assert "firebase_project_mismatch" in caplog.text
+
+
+def test_readiness_distinguishes_firestore_permission_failure(caplog):
+    firestore_client = MagicMock()
+    firestore_client.collection.return_value.limit.return_value.get.side_effect = (
+        PermissionDenied("private IAM detail")
+    )
+
+    with patch(
+        "app.api.v1.health.get_firestore_client",
+        return_value=firestore_client,
+    ):
+        response = client.get("/api/v1/ready")
+
+    assert response.status_code == 503
+    assert "private IAM detail" not in response.text
+    assert "firestore_permission_denied" in caplog.text
+
+
+def test_readiness_distinguishes_firebase_initialization_failure(caplog):
+    with patch(
+        "app.api.v1.health.get_firestore_client",
+        side_effect=RuntimeError(
+            "Firebase credential project does not match configuration."
+        ),
+    ):
+        response = client.get("/api/v1/ready")
+
+    assert response.status_code == 503
+    assert "configured-project" not in response.text
+    assert "firebase_project_mismatch" in caplog.text
+
+
+def test_readiness_distinguishes_firestore_permission_failure(caplog):
+    firestore_client = MagicMock()
+    firestore_client.collection.return_value.limit.return_value.get.side_effect = (
+        PermissionDenied("private IAM detail")
+    )
+
+    with patch(
+        "app.api.v1.health.get_firestore_client",
+        return_value=firestore_client,
+    ):
+        response = client.get("/api/v1/ready")
+
+    assert response.status_code == 503
+    assert "private IAM detail" not in response.text
+    assert "firestore_permission_denied" in caplog.text
+
+
 @pytest.mark.parametrize("environment", ["testing", "production"])
 def test_readiness_route_is_registered_for_supported_environments(
     environment,
@@ -146,6 +209,9 @@ def test_readiness_route_is_registered_for_supported_environments(
         values.update(
             FIREBASE_PROJECT_ID="example-project",
             CORS_ORIGINS=["https://campus.example.com"],
+            USE_FIREBASE_EMULATORS=False,
+            FIRESTORE_EMULATOR_HOST=None,
+            FIREBASE_AUTH_EMULATOR_HOST=None,
         )
 
     configured = Settings(**values)

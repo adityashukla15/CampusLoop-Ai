@@ -192,6 +192,29 @@ def test_existing_firebase_app_rejects_project_mismatch():
             get_firebase_app()
 
 
+def test_service_account_project_mismatch_fails_clearly():
+    get_firebase_app.cache_clear()
+    settings_values = Settings(
+        APP_ENV="production",
+        FIREBASE_PROJECT_ID="configured-project",
+        CORS_ORIGINS=["https://campus.example.com"],
+        GOOGLE_APPLICATION_CREDENTIALS="firebase.json",
+        _env_file=None,
+    )
+
+    with (
+        patch("app.core.firebase.settings", settings_values),
+        patch("app.core.firebase.Path.is_file", return_value=True),
+        patch("app.core.firebase.os.access", return_value=True),
+        patch(
+            "app.core.firebase.credentials.Certificate",
+            return_value=SimpleNamespace(project_id="different-project"),
+        ),
+    ):
+        with pytest.raises(RuntimeError, match="does not match"):
+            get_firebase_app()
+
+
 def test_invalid_service_account_json_fails_clearly_without_secrets():
     get_firebase_app.cache_clear()
     settings_values = Settings(
