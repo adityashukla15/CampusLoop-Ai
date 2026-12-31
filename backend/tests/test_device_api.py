@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.core import security
+from app.core.device_tokens import DeviceTokenEncryptionError
 from app.modules.notifications.service import DeviceNotFoundError
 
 
@@ -24,7 +25,8 @@ DEVICE_TOKEN = "test-fcm-token-do-not-expose"
 
 
 @pytest.fixture
-def authenticated_client():
+def authenticated_client(monkeypatch):
+    monkeypatch.setattr("app.core.config.settings.FCM_ENABLED", True)
     with patch.object(
         security,
         "get_firebase_app",
@@ -82,6 +84,23 @@ def test_register_device(authenticated_client):
     assert args["device_data"].platform.value == "ANDROID"
 
 
+def test_register_device_returns_disabled_when_fcm_is_off(
+    authenticated_client,
+    monkeypatch,
+):
+    monkeypatch.setattr("app.core.config.settings.FCM_ENABLED", False)
+    with authenticate_profile():
+        response = authenticated_client.post(
+            "/api/v1/notifications/devices",
+            json={"token": DEVICE_TOKEN, "platform": "ANDROID"},
+            headers=auth_headers(),
+        )
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "FCM_DISABLED"
+    assert DEVICE_TOKEN not in response.text
+
+
 def test_register_device_returns_409_for_token_owned_by_another_user(
     authenticated_client,
 ):
@@ -102,6 +121,27 @@ def test_register_device_returns_409_for_token_owned_by_another_user(
     assert response.json()["detail"]["code"] == (
         "DEVICE_TOKEN_ALREADY_REGISTERED"
     )
+
+
+def test_register_device_returns_503_when_token_encryption_is_unavailable(
+    authenticated_client,
+):
+    with authenticate_profile(), patch(
+        "app.api.v1.notifications.register_device",
+        side_effect=DeviceTokenEncryptionError("Encryption key is missing."),
+    ):
+        response = authenticated_client.post(
+            "/api/v1/notifications/devices",
+            json={
+                "token": DEVICE_TOKEN,
+                "platform": "ANDROID",
+            },
+            headers=auth_headers(),
+        )
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "DEVICE_TOKEN_STORAGE_UNAVAILABLE"
+    assert DEVICE_TOKEN not in response.text
 
 
 def test_list_my_devices(authenticated_client):

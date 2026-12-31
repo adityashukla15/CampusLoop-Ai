@@ -2,6 +2,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.core.device_tokens import DeviceTokenEncryptionError
 from app.core.firestore_pagination import InvalidPaginationCursorError
 from app.core.config import settings
 from app.core.rate_limit import WRITE_POLICY, rate_limit_dependency
@@ -35,6 +36,7 @@ from app.modules.notifications.service import (
     process_notification_outbox,
     update_notification_preferences,
 )
+from app.modules.notifications.fcm_provider import FCMDisabledError
 
 
 router = APIRouter(
@@ -67,6 +69,14 @@ def process_notification_outbox_batch(
     ),
     _: dict = Depends(require_roles(UserRole.ADMIN)),
 ):
+    if not settings.FCM_ENABLED:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "FCM_DISABLED",
+                "message": "Push delivery is disabled.",
+            },
+        )
     try:
         return process_notification_outbox(batch_size)
     except Exception as exc:
@@ -189,6 +199,22 @@ def register_my_device(
             user_id=user_id,
             device_data=device_data,
         )
+    except FCMDisabledError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "FCM_DISABLED",
+                "message": "Push device registration is disabled.",
+            },
+        ) from exc
+    except DeviceTokenEncryptionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "DEVICE_TOKEN_STORAGE_UNAVAILABLE",
+                "message": "Device token encryption is not configured.",
+            },
+        ) from exc
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

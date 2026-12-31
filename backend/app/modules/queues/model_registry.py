@@ -14,7 +14,7 @@ from typing import Any
 import joblib
 
 from app.core.config import settings
-from app.modules.queues.training import FEATURE_COLUMNS
+from app.modules.queues.feature_contract import FEATURE_COLUMNS
 
 
 _MANIFEST_SCHEMA_VERSION = 1

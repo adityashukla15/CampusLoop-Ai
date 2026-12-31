@@ -1,115 +1,138 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { browserLocalPersistence, browserSessionPersistence, createUserWithEmailAndPassword, onAuthStateChanged, sendPasswordResetEmail, setPersistence, signInWithEmailAndPassword, signOut, updateProfile } from 'firebase/auth'
-import { auth, isConfigured } from '../config/firebase'
-import { authApi } from '../services/services'
+import { authV2ApiService } from '../services/services'
 import { getApiError } from '../services/apiClient'
-
+import { refreshAuthV2Session, setAuthV2AccessToken } from '../services/authV2Client'
 import { AuthContext } from './auth-context-value'
+
+function normalizeProfile(profile) {
+  if (!profile) return null
+  return { ...profile, uid: profile.id }
+}
 
 export function AuthProvider({ children }) {
   const queryClient = useQueryClient()
-  const previousUid = useRef(null)
-  const [firebaseUser, setFirebaseUser] = useState(null)
+  const [authUser, setAuthUser] = useState(null)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
   async function loadProfile() {
-    try {
-      await authApi.syncProfile()
-      const response = await authApi.getProfile()
-      setProfile(response.data)
-      return response.data
-    } catch (syncError) {
-      if (syncError?.response?.status === 404) {
-        setProfile(null)
-      }
-      throw syncError
-    }
+    const response = await authV2ApiService.getProfile()
+    const normalized = normalizeProfile(response.data)
+    setAuthUser(normalized ? { uid: normalized.id } : null)
+    setProfile(normalized)
+    return normalized
   }
 
   useEffect(() => {
-    if (!isConfigured || !auth) {
-      const timer = window.setTimeout(() => {
-        setLoading(false)
-        setError('Firebase client configuration is missing.')
-      }, 0)
-      return () => window.clearTimeout(timer)
-    }
-    const intervalId = window.setInterval(() => {
-      if (previousUid.current) {
-        loadProfile().catch((profileError) => setError(getApiError(profileError)))
-      }
-    }, 30000)
+    let disposed = false
 
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      const nextUid = user?.uid || null
-      if (previousUid.current && previousUid.current !== nextUid) {
-        queryClient.clear()
-      }
-      previousUid.current = nextUid
-      setFirebaseUser(user)
-      setError(null)
-      if (user) {
-        try {
-          await loadProfile()
-        } catch (profileError) {
-          setError(getApiError(profileError))
-        }
-      } else {
+    async function restoreSession() {
+      try {
+        await refreshAuthV2Session()
+        await loadProfile()
+      } catch (restoreError) {
+        setAuthV2AccessToken(null)
+        setAuthUser(null)
         setProfile(null)
+        setError(restoreError?.response?.status === 401 ? null : getApiError(restoreError))
+      } finally {
+        if (!disposed) setLoading(false)
       }
-      setLoading(false)
-    })
-
-    return () => {
-      window.clearInterval(intervalId)
-      unsubscribe()
     }
-  }, [queryClient])
 
-  async function login(email, password, remember = true) {
-    if (!auth) throw new Error('Firebase client is not configured.')
-    await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence)
-    const credential = await signInWithEmailAndPassword(auth, email, password)
-    await loadProfile()
-    return credential.user
+    restoreSession()
+    return () => {
+      disposed = true
+    }
+  }, [])
+
+  async function login(email, password) {
+    const response = await authV2ApiService.login({ email, password })
+    setAuthV2AccessToken(response.data.access_token)
+    const normalized = normalizeProfile(response.data.profile)
+    setAuthUser(normalized ? { uid: normalized.id } : null)
+    setProfile(normalized)
+    setError(null)
+    return normalized
   }
 
   async function signup({ name, email, password }) {
-    if (!auth) throw new Error('Firebase client is not configured.')
-    const credential = await createUserWithEmailAndPassword(auth, email, password)
-    if (name) {
-      await updateProfile(credential.user, { displayName: name })
-      await credential.user.getIdToken(true)
-    }
-    const syncedProfile = await loadProfile()
-    if (name && syncedProfile?.display_name !== name) {
-      const response = await authApi.updateProfile({ display_name: name })
-      setProfile(response.data)
-    }
-    return credential.user
+    const response = await authV2ApiService.register({
+      name,
+      email,
+      password,
+      password_confirmation: password,
+    })
+    setAuthV2AccessToken(response.data.access_token)
+    const normalized = normalizeProfile(response.data.profile)
+    setAuthUser(normalized ? { uid: normalized.id } : null)
+    setProfile(normalized)
+    setError(null)
+    return normalized
   }
 
   async function logout() {
-    if (auth) await signOut(auth)
-    setFirebaseUser(null)
-    setProfile(null)
+    try {
+      await authV2ApiService.logout()
+    } finally {
+      setAuthV2AccessToken(null)
+      setAuthUser(null)
+      setProfile(null)
+      setError(null)
+      queryClient.clear()
+    }
   }
 
-  async function resetPassword(email) {
-    if (!auth) throw new Error('Firebase client is not configured.')
-    await sendPasswordResetEmail(auth, email)
+  async function logoutAll() {
+    await authV2ApiService.logoutAll()
+    setAuthV2AccessToken(null)
+    setAuthUser(null)
+    setProfile(null)
+    setError(null)
+    queryClient.clear()
+  }
+
+  function resetPassword(email) {
+    return authV2ApiService.requestPasswordReset(email)
+  }
+
+  function confirmPasswordReset(token, password) {
+    return authV2ApiService.confirmPasswordReset({
+      token,
+      password,
+      password_confirmation: password,
+    })
   }
 
   async function refreshProfile() {
-    if (!firebaseUser) return null
     return loadProfile()
   }
 
+  async function updateProfileData(payload) {
+    const response = await authV2ApiService.updateProfile(payload)
+    const normalized = normalizeProfile(response.data)
+    setProfile(normalized)
+    return response.data
+  }
+
   return (
-    <AuthContext.Provider value={{ firebaseUser, profile, loading, error, login, signup, logout, resetPassword, refreshProfile }}>
+    <AuthContext.Provider value={{
+      authUser,
+      authMode: 'auth-v2',
+      profile,
+      loading,
+      error,
+      login,
+      signup,
+      logout,
+      logoutAll,
+      resetPassword,
+      confirmPasswordReset,
+      refreshProfile,
+      updateProfile: updateProfileData,
+    }}>
       {children}
     </AuthContext.Provider>
   )

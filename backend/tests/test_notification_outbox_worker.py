@@ -6,6 +6,11 @@ from app.core.config import settings
 from app.workers.notification_outbox_worker import run_worker
 
 
+@pytest.fixture(autouse=True)
+def enable_fcm(monkeypatch):
+    monkeypatch.setattr(settings, "FCM_ENABLED", True)
+
+
 class StopAfterWait:
     def __init__(self):
         self.waited = []
@@ -112,6 +117,7 @@ def test_worker_recovers_from_batch_error_and_shuts_down(caplog):
 
 
 def test_worker_logs_bounded_batch_outcome_metrics(caplog):
+    caplog.set_level("INFO", logger="app.workers.notification_outbox_worker")
     stop_event = StopAfterWait()
 
     run_worker(

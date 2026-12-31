@@ -26,6 +26,8 @@ class ProcessMetrics:
         )
         self._dependency_checks: dict[str, bool] = {}
         self._ml_predictions: Counter[str] = Counter()
+        self._worker_heartbeat: dict[str, Any] = {}
+        self._worker_batches: Counter[str] = Counter()
 
     def record_request(
         self,
@@ -69,6 +71,24 @@ class ProcessMetrics:
         with self._lock:
             self._ml_predictions[source] += 1
 
+    def record_worker_heartbeat(
+        self,
+        *,
+        healthy: bool,
+        timestamp_seconds: float,
+    ) -> None:
+        with self._lock:
+            self._worker_heartbeat = {
+                "status": "healthy" if healthy else "unavailable",
+                "last_seen_unix": round(timestamp_seconds, 3),
+            }
+
+    def record_worker_batch(self, outcome: str) -> None:
+        if outcome not in {"completed", "failed"}:
+            raise ValueError("Worker batch outcome is invalid.")
+        with self._lock:
+            self._worker_batches[outcome] += 1
+
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             requests: dict[str, dict[str, int]] = {}
@@ -100,6 +120,10 @@ class ProcessMetrics:
                     )
                 },
                 "ml_predictions": dict(sorted(self._ml_predictions.items())),
+                "worker": {
+                    "heartbeat": dict(self._worker_heartbeat),
+                    "batches": dict(sorted(self._worker_batches.items())),
+                },
             }
 
 

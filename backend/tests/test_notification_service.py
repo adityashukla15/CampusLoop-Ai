@@ -71,7 +71,10 @@ def make_notification_input():
 
 
 @pytest.fixture(autouse=True)
-def use_transactional_callbacks_directly():
+def use_transactional_callbacks_directly(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "FCM_ENABLED", True)
     with patch(
         "app.modules.notifications.service.firestore.transactional",
         new=lambda function: function,

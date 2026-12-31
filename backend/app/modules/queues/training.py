@@ -5,16 +5,10 @@ from sklearn.ensemble import RandomForestRegressor
 
 from app.database.firestore import get_firestore_client
 from app.modules.queues.evaluation import evaluate_wait_time_model
+from app.modules.queues.feature_contract import FEATURE_COLUMNS
 
 
 QUEUE_ENTRIES_COLLECTION = "queue_entries"
-
-FEATURE_COLUMNS = [
-    "queueLoadAtJoin",
-    "estimatedServiceMinutesAtJoin",
-    "joinedHourUtc",
-    "joinedDayOfWeekUtc",
-]
 
 MINIMUM_TRAINING_RECORDS = 30
 TEST_RATIO = 0.20

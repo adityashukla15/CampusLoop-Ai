@@ -23,7 +23,7 @@ function renderForm(Page) {
 }
 
 describe('authentication forms', () => {
-  it('blocks a short login password before calling Firebase', async () => {
+  it('blocks a short login password before calling the backend', async () => {
     const login = vi.fn()
     useAuth.mockReturnValue({ login })
     renderForm(LoginPage)
@@ -32,12 +32,12 @@ describe('authentication forms', () => {
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'x' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
-    expect(await screen.findByText('Password must be at least 6 characters')).toBeInTheDocument()
+    expect(await screen.findByText('Password must be at least 12 characters')).toBeInTheDocument()
     expect(login).not.toHaveBeenCalled()
   })
 
-  it('shows the Firebase invalid-credential error without logging sensitive details', async () => {
-    const login = vi.fn().mockRejectedValue({ code: 'auth/invalid-credential' })
+  it('shows a generic authentication error without logging sensitive details', async () => {
+    const login = vi.fn().mockRejectedValue({ response: { data: { detail: { code: 'INVALID_CREDENTIALS', message: 'Email or password is incorrect.' } } } })
     useAuth.mockReturnValue({ login })
     renderForm(LoginPage)
 
@@ -45,7 +45,7 @@ describe('authentication forms', () => {
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'valid-pass-1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('invalid credential'))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Email or password is incorrect.'))
     expect(login).toHaveBeenCalledWith('riley@example.test', 'valid-pass-1', true)
   })
 

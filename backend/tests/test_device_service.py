@@ -2,8 +2,11 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+from firebase_admin import firestore
 from google.api_core.exceptions import AlreadyExists
 
+from app.core.config import settings
+from app.core.device_tokens import decrypt_device_token
 from app.modules.notifications.schemas import (
     DevicePlatform,
     DeviceRegisterRequest,
@@ -44,7 +47,13 @@ def make_device_input(
 
 
 @pytest.fixture
-def mock_device_firestore():
+def mock_device_firestore(monkeypatch):
+    monkeypatch.setattr(settings, "FCM_ENABLED", True)
+    monkeypatch.setattr(
+        settings,
+        "FCM_DEVICE_TOKEN_ENCRYPTION_KEY",
+        "test-device-encryption-key-with-at-least-32-bytes",
+    )
     db = MagicMock()
     collection = MagicMock()
     document_ref = MagicMock()
@@ -93,7 +102,7 @@ def test_serialize_device_does_not_expose_token():
     assert "token" not in result
 
 
-def test_register_new_device(mock_device_firestore):
+def test_register_new_device(mock_device_firestore, caplog):
     _, collection, document_ref = mock_device_firestore
 
     document_ref.get.side_effect = [
@@ -101,7 +110,7 @@ def test_register_new_device(mock_device_firestore):
         make_snapshot(
             data={
                 "userId": "student-123",
-                "token": "valid-fcm-token",
+                "encryptedToken": "encrypted-token",
                 "platform": "ANDROID",
                 "isActive": True,
             },
@@ -120,10 +129,13 @@ def test_register_new_device(mock_device_firestore):
     stored_data = document_ref.create.call_args.args[0]
 
     assert stored_data["userId"] == "student-123"
-    assert stored_data["token"] == "valid-fcm-token"
+    assert stored_data["tokenHash"] == _device_document_id("valid-fcm-token")
+    assert "token" not in stored_data
+    assert decrypt_device_token(stored_data["encryptedToken"]) == "valid-fcm-token"
     assert stored_data["isActive"] is True
     assert stored_data["platform"] == "ANDROID"
     assert "token" not in result
+    assert "valid-fcm-token" not in caplog.text
 
     collection.document.assert_called_once_with(
         _device_document_id("valid-fcm-token")
@@ -162,6 +174,9 @@ def test_register_existing_device_updates_metadata(
     assert result["platform"] == "IOS"
     assert result["is_active"] is True
     document_ref.update.assert_called_once()
+    updated_data = document_ref.update.call_args.args[0]
+    assert updated_data["token"] is firestore.DELETE_FIELD
+    assert decrypt_device_token(updated_data["encryptedToken"]) == "valid-fcm-token"
     document_ref.create.assert_not_called()
 
 

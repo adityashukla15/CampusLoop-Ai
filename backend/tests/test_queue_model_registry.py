@@ -61,7 +61,11 @@ def test_default_artifact_directory_is_inside_backend():
 
 
 def test_artifact_directory_can_be_configured_and_rejects_empty_value(tmp_path):
-    configured = Settings(ML_ARTIFACTS_DIR=tmp_path)
+    configured = Settings(
+        APP_ENV="testing",
+        ML_ARTIFACTS_DIR=tmp_path,
+        _env_file=None,
+    )
 
     assert configured.ML_ARTIFACTS_DIR == tmp_path
     with pytest.raises(ValueError, match="non-empty path"):

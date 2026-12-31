@@ -1,6 +1,30 @@
+
 name: campusloop-ai
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: campusloop_dev
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - type: bind
+        source: ./backend/docker/postgres-init.sql
+        target: /docker-entrypoint-initdb.d/10-campusloop-test.sql
+        read_only: true
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U postgres -d campusloop_dev
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   api:
     build:
       context: ./backend
@@ -8,11 +32,21 @@ services:
     env_file:
       - ./backend/.env
     environment:
-      GOOGLE_APPLICATION_CREDENTIALS: ${DOCKER_GOOGLE_APPLICATION_CREDENTIALS:-}
+      APP_COMPONENT: api
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://postgres:postgres@postgres:5432/campusloop_dev}
+      POSTGRES_READY_CHECK_ENABLED: ${POSTGRES_READY_CHECK_ENABLED:-true}
+      AUTH_V2_ENABLED: ${AUTH_V2_ENABLED:-true}
+      MIGRATION_MODE: ${MIGRATION_MODE:-postgres}
+      FCM_ENABLED: ${FCM_ENABLED:-false}
+      WEB_PUSH_ENABLED: ${WEB_PUSH_ENABLED:-false}
+      WEB_PUSH_PRIVATE_KEY: ""
       ML_ARTIFACTS_DIR: /data/ml-artifacts
     init: true
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
     volumes:
       - ml-artifacts:/data/ml-artifacts
       - type: bind
@@ -27,7 +61,7 @@ services:
         - CMD
         - python
         - -c
-        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)"
+        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/ready', timeout=2)"
       interval: 30s
       timeout: 3s
       retries: 3
@@ -44,12 +78,7 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_BASE_URL: /api/v1
-        VITE_FIREBASE_API_KEY: ${VITE_FIREBASE_API_KEY:-}
-        VITE_FIREBASE_AUTH_DOMAIN: ${VITE_FIREBASE_AUTH_DOMAIN:-}
-        VITE_FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID:-}
-        VITE_FIREBASE_STORAGE_BUCKET: ${VITE_FIREBASE_STORAGE_BUCKET:-}
-        VITE_FIREBASE_MESSAGING_SENDER_ID: ${VITE_FIREBASE_MESSAGING_SENDER_ID:-}
-        VITE_FIREBASE_APP_ID: ${VITE_FIREBASE_APP_ID:-}
+        VITE_WEB_PUSH_PUBLIC_KEY: ${VITE_WEB_PUSH_PUBLIC_KEY:-}
     init: true
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-5173}:8080"
@@ -79,10 +108,16 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      args:
+        INSTALL_FIREBASE_ADMIN: ${INSTALL_FIREBASE_ADMIN:-false}
     env_file:
       - ./backend/.env
     environment:
+      APP_COMPONENT: notification-worker
       GOOGLE_APPLICATION_CREDENTIALS: ${DOCKER_GOOGLE_APPLICATION_CREDENTIALS:-}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://postgres:postgres@postgres:5432/campusloop_dev}
+      FCM_ENABLED: ${FCM_ENABLED:-false}
+      WEB_PUSH_ENABLED: ${WEB_PUSH_ENABLED:-false}
       ML_ARTIFACTS_DIR: /data/ml-artifacts
     command:
       - python
@@ -108,3 +143,4 @@ services:
 
 volumes:
   ml-artifacts:
+  postgres-data:

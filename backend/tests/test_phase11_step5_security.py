@@ -10,7 +10,8 @@ from app.main import app
 
 
 @pytest.fixture
-def authenticated_client():
+def authenticated_client(monkeypatch):
+    monkeypatch.setattr(settings, "FCM_ENABLED", True)
     claims = {
         "uid": "maintenance-user",
         "email": "maintenance@example.com",

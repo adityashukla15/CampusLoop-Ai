@@ -1,10 +1,12 @@
 import json
 import logging
 import re
-from unittest.mock import patch
+import asyncio
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
+from app.core.config import settings
 from app.core.logging_config import configure_logging
 from app.core.observability import (
     ProcessMetrics,
@@ -50,26 +52,33 @@ def test_request_correlation_id_is_in_structured_logs(monkeypatch):
     assert payload["request_id"] == "safe-correlation-id"
 
 
-def test_readiness_records_firestore_dependency_state():
-    with patch("app.api.v1.health.get_firestore_client"):
+def test_readiness_records_postgres_dependency_state(monkeypatch):
+    monkeypatch.setattr(settings, "POSTGRES_READY_CHECK_ENABLED", True)
+    with patch(
+        "app.api.v1.health.check_database_connection",
+        new=AsyncMock(return_value=None),
+    ):
         ready = client.get("/api/v1/ready")
 
     assert ready.status_code == 200
     metrics = client.get("/api/v1/metrics").json()
-    assert metrics["dependency_checks"]["firestore"] == "healthy"
+    assert metrics["dependency_checks"]["postgres"] == "healthy"
 
 
-def test_readiness_records_failure_without_exposing_provider_details():
+def test_readiness_records_failure_without_exposing_database_details(monkeypatch):
+    monkeypatch.setattr(settings, "POSTGRES_READY_CHECK_ENABLED", True)
     with patch(
-        "app.api.v1.health.get_firestore_client",
+        "app.api.v1.health.check_database_connection",
+        new=AsyncMock(
         side_effect=RuntimeError("private project and credential details"),
+        ),
     ):
         unavailable = client.get("/api/v1/ready")
 
     assert unavailable.status_code == 503
     metrics_response = client.get("/api/v1/metrics")
     assert metrics_response.status_code == 200
-    assert metrics_response.json()["dependency_checks"]["firestore"] == (
+    assert metrics_response.json()["dependency_checks"]["postgres"] == (
         "unavailable"
     )
     assert "private project" not in metrics_response.text
@@ -114,3 +123,60 @@ def test_http_metric_labels_remain_bounded_for_unusual_methods_and_statuses():
     snapshot = metrics.snapshot()
     assert snapshot["http_requests"] == {"OTHER": {"0": 1}}
     assert snapshot["http_latency"]["OTHER"]["count"] == 1
+
+
+def test_worker_heartbeat_and_batch_metrics_are_bounded():
+    metrics = ProcessMetrics()
+
+    metrics.record_worker_heartbeat(healthy=True, timestamp_seconds=123.4567)
+    metrics.record_worker_batch("completed")
+    metrics.record_worker_batch("failed")
+
+    snapshot = metrics.snapshot()
+    assert snapshot["worker"]["heartbeat"]["status"] == "healthy"
+    assert snapshot["worker"]["heartbeat"]["last_seen_unix"] == 123.457
+    assert snapshot["worker"]["batches"] == {"completed": 1, "failed": 1}
+
+
+def test_chunked_request_body_is_rejected_at_stream_limit():
+    from app.core.security_middleware import RequestSizeLimitMiddleware
+
+    async def exercise():
+        async def app(scope, receive, send):
+            while True:
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    return
+                if not message.get("more_body", False):
+                    break
+            await send({
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"content-type", b"text/plain")],
+            })
+            await send({"type": "http.response.body", "body": b"unexpected"})
+
+        middleware = RequestSizeLimitMiddleware(app, max_body_bytes=16)
+        chunks = iter([
+            {"type": "http.request", "body": b"x" * 10, "more_body": True},
+            {"type": "http.request", "body": b"y" * 10, "more_body": False},
+        ])
+        received = []
+
+        async def receive():
+            return next(chunks)
+
+        async def send(message):
+            received.append(message)
+
+        await middleware(
+            {"type": "http", "headers": [], "method": "POST", "path": "/upload"},
+            receive,
+            send,
+        )
+
+        return received
+
+    received = asyncio.run(exercise())
+    assert received[0]["type"] == "http.response.start"
+    assert received[0]["status"] == 413

@@ -3,11 +3,9 @@ import logging
 from typing import Any
 from uuid import uuid4
 
-from firebase_admin import firestore
 from imagekitio import ImageKit
 
 from app.core.config import settings
-from app.database.firestore import get_firestore_client
 
 
 REPORTS_COLLECTION = "lost_found_reports"
@@ -15,6 +13,26 @@ AUDIT_COLLECTION = "lost_found_audit_logs"
 IMAGE_FOLDER = "/campusloop/lost-found/"
 MAX_IMAGE_SIZE = 5 * 1024 * 1024
 logger = logging.getLogger(__name__)
+
+
+class _LazyFirestore:
+    def __getattr__(self, name):
+        from firebase_admin import firestore as firebase_firestore
+
+        return getattr(firebase_firestore, name)
+
+
+firestore = _LazyFirestore()
+
+
+def get_firestore_client():
+    from app.database.firestore import get_firestore_client as get_client
+
+    return get_client()
+
+
+def _get_legacy_firestore():
+    return firestore, get_firestore_client()
 
 
 class ImageKitConfigurationError(RuntimeError):
@@ -184,7 +202,7 @@ def upload_report_image(
         raise InvalidImageError("Unsupported or invalid image content.")
     mime_type, extension = detected
 
-    db = get_firestore_client()
+    firestore, db = _get_legacy_firestore()
     report_ref = db.collection(REPORTS_COLLECTION).document(report_id)
     snapshot = report_ref.get()
     if not snapshot.exists:
@@ -282,7 +300,7 @@ def upload_report_image(
 
 
 def list_report_images(report_id: str, campus_id: str) -> list[dict[str, Any]]:
-    db = get_firestore_client()
+    _, db = _get_legacy_firestore()
     snapshot = db.collection(REPORTS_COLLECTION).document(report_id).get()
     if not snapshot.exists:
         raise FileNotFoundError("Report does not exist.")
@@ -325,7 +343,7 @@ def delete_report_image(
     campus_id: str,
     actor_uid: str | None = None,
 ) -> None:
-    db = get_firestore_client()
+    firestore, db = _get_legacy_firestore()
     report_ref = db.collection(REPORTS_COLLECTION).document(report_id)
     snapshot = report_ref.get()
     if not snapshot.exists:

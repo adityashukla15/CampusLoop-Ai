@@ -11,6 +11,12 @@ from firebase_admin.exceptions import FirebaseError
 from google.api_core.exceptions import AlreadyExists
 
 from app.core.config import settings
+from app.modules.notifications.fcm_provider import FCMDisabledError
+from app.core.device_tokens import (
+    DeviceTokenEncryptionError,
+    decrypt_device_token,
+    encrypt_device_token,
+)
 from app.core.firebase import get_firebase_app
 from app.core.firestore_pagination import (
     InvalidPaginationCursorError,
@@ -377,13 +383,21 @@ def serialize_device(device_id: str, data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _reactivate_device(device_ref: Any, platform: str) -> None:
+def _reactivate_device(
+    device_ref: Any,
+    platform: str,
+    token_hash: str,
+    encrypted_token: str,
+) -> None:
     """Update a device atomically and reactivate it."""
 
     device_ref.update(
         {
             "platform": platform,
             "isActive": True,
+            "tokenHash": token_hash,
+            "encryptedToken": encrypted_token,
+            "token": firestore.DELETE_FIELD,
             "updatedAt": firestore.SERVER_TIMESTAMP,
             "lastSeenAt": firestore.SERVER_TIMESTAMP,
         }
@@ -396,9 +410,13 @@ def register_device(
 ) -> dict[str, Any]:
     """Register or update an FCM device token."""
 
+    if not settings.FCM_ENABLED:
+        raise FCMDisabledError("FCM device registration is disabled.")
+
     db = get_firestore_client()
 
     device_id = _device_document_id(device_data.token)
+    encrypted_token = encrypt_device_token(device_data.token)
 
     device_ref = (
         db.collection(DEVICES_COLLECTION)
@@ -412,13 +430,19 @@ def register_device(
 
         if existing_data.get("userId") != user_id:
             raise ValueError("This device token is already registered.")
-        _reactivate_device(device_ref, device_data.platform.value)
+        _reactivate_device(
+            device_ref,
+            device_data.platform.value,
+            device_id,
+            encrypted_token,
+        )
     else:
         try:
             device_ref.create(
                 {
                     "userId": user_id,
-                    "token": device_data.token,
+                    "tokenHash": device_id,
+                    "encryptedToken": encrypted_token,
                     "platform": device_data.platform.value,
                     "isActive": True,
                     "createdAt": firestore.SERVER_TIMESTAMP,
@@ -439,6 +463,8 @@ def register_device(
             _reactivate_device(
                 device_ref,
                 device_data.platform.value,
+                device_id,
+                encrypted_token,
             )
 
     snapshot = device_ref.get()
@@ -619,6 +645,11 @@ def send_push_notification(
         "failed": 0,
         "deactivated": 0,
     }
+    if not settings.FCM_ENABLED:
+        if raise_on_failure:
+            raise PushDeliveryError(retryable=False, code="FCM_DISABLED")
+        return result
+
     retryable_failure = False
 
     try:
@@ -655,7 +686,31 @@ def send_push_notification(
                 )
 
         device_data = device.to_dict() or {}
-        token = device_data.get("token")
+        try:
+            encrypted_token = device_data.get("encryptedToken")
+            token = (
+                decrypt_device_token(encrypted_token)
+                if encrypted_token
+                else device_data.get("token")
+            )
+        except DeviceTokenEncryptionError as error:
+            result["failed"] += 1
+            retryable_failure = True
+            if notification_id:
+                _record_delivery_status(
+                    db,
+                    notification_id,
+                    device.id,
+                    user_id,
+                    notification_type,
+                    "FAILED",
+                    "TOKEN_DECRYPTION_FAILED",
+                )
+            logger.error(
+                "Could not decrypt FCM device token (%s).",
+                type(error).__name__,
+            )
+            continue
 
         if not token:
             result["failed"] += 1
@@ -950,6 +1005,16 @@ def process_notification_outbox(
     batch_size: int | None = None,
 ) -> dict[str, int]:
     """Process one bounded batch of eligible push jobs."""
+    if not settings.FCM_ENABLED:
+        return {
+            "processed": 0,
+            "sent": 0,
+            "suppressed": 0,
+            "retried": 0,
+            "failed": 0,
+            "skipped": 1,
+        }
+
     if batch_size is None:
         batch_size = settings.NOTIFICATION_OUTBOX_BATCH_SIZE
     if not 1 <= batch_size <= settings.NOTIFICATION_OUTBOX_BATCH_SIZE:

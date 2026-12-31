@@ -18,7 +18,11 @@ createRoot(document.getElementById('root')).render(
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <App />
-        <Toaster richColors position="top-right" />
+        <Toaster
+          richColors
+          position="top-right"
+          toastOptions={{ style: { pointerEvents: 'none' } }}
+        />
       </AuthProvider>
     </QueryClientProvider>
   </StrictMode>,

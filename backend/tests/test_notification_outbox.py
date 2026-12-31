@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.core import security
-from app.core.config import Settings
+from app.core.config import Settings, settings
 from app.main import app
 from app.modules.notifications import service
 from app.modules.notifications.schemas import (
@@ -18,6 +18,16 @@ from app.modules.notifications.schemas import (
 
 NOW = datetime.now(timezone.utc)
 HEADERS = {"Authorization": "Bearer test-token"}
+
+
+@pytest.fixture(autouse=True)
+def enable_fcm(monkeypatch):
+    monkeypatch.setattr(settings, "FCM_ENABLED", True)
+
+
+@pytest.fixture(autouse=True)
+def enable_fcm(monkeypatch):
+    monkeypatch.setattr(settings, "FCM_ENABLED", True)
 
 
 class Snapshot:

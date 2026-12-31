@@ -1,0 +1,3 @@
+Generic SQLAlchemy/Alembic migration environment for CampusLoop AI.
+
+No application schema is created in Phase 1. Feature migrations begin in later phases.

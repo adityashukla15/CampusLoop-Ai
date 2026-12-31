@@ -7,8 +7,9 @@ import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useAuth } from '../../context/useAuth'
 import ThemeToggle from '../../components/layout/ThemeToggle'
+import { getApiError } from '../../services/apiClient'
 
-const schema = z.object({ name: z.string().trim().min(2, 'Enter your name'), email: z.string().email('Enter a valid email'), password: z.string().min(6, 'Password must be at least 6 characters'), confirm: z.string() }).refine((values) => values.password === values.confirm, { path: ['confirm'], message: 'Passwords do not match' })
+const schema = z.object({ name: z.string().trim().min(2, 'Enter your name'), email: z.string().email('Enter a valid email'), password: z.string().min(12, 'Password must be at least 12 characters'), confirm: z.string() }).refine((values) => values.password === values.confirm, { path: ['confirm'], message: 'Passwords do not match' })
 
 export default function SignupPage() {
   const [showPassword, setShowPassword] = useState(false)
@@ -22,7 +23,7 @@ export default function SignupPage() {
       toast.success('Account created')
       navigate('/dashboard', { replace: true })
     } catch (error) {
-      toast.error(error?.code?.replace('auth/', '').replaceAll('-', ' ') || 'Unable to create account')
+      toast.error(getApiError(error) || 'Unable to create account')
     }
   }
 

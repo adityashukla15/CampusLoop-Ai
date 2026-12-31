@@ -2,17 +2,17 @@
 from math import ceil, isfinite
 
 from app.core.observability import process_metrics
-from app.database.firestore import get_firestore_client
 from app.modules.queues.model_registry import load_approved_model
 from app.modules.queues.prediction import predict_wait_time
 from app.modules.queues.entry_schemas import PredictionSource
-from app.modules.queues.service import (
-    QUEUES_COLLECTION,
-    QueueCampusMismatchError,
-    QueueNotFoundError,
-)
 
 QUEUE_ENTRIES_COLLECTION = "queue_entries"
+
+
+def get_firestore_client():
+    from app.database.firestore import get_firestore_client as get_client
+
+    return get_client()
 
 
 def _predict_with_approved_model(
@@ -27,7 +27,6 @@ def _predict_with_approved_model(
         if artifact is None:
             process_metrics.record_ml_prediction("fallback")
             return None
-
         now = datetime.now(timezone.utc)
         features = [
             [
@@ -56,11 +55,34 @@ def _predict_with_approved_model(
         return None
 
 
+def predict_postgres_queue_wait(
+    queue_id: str,
+    queue_load: int,
+    estimated_service_minutes: int,
+) -> tuple[int | None, str]:
+    """Reuse the existing registry and feature contract for PostgreSQL queues."""
+
+    ml_wait = _predict_with_approved_model(
+        queue_id=str(queue_id),
+        queue_load=queue_load,
+        estimated_service_minutes=estimated_service_minutes,
+    )
+    if ml_wait is not None:
+        return ml_wait, "ml"
+    return None, "fallback"
+
+
 def get_queue_status(
     queue_id: str,
     campus_id: str | None = None,
 ) -> dict:
     """Return queue status with ML prediction and baseline fallback."""
+
+    from app.modules.queues.service import (
+        QUEUES_COLLECTION,
+        QueueCampusMismatchError,
+        QueueNotFoundError,
+    )
 
     db = get_firestore_client()
 

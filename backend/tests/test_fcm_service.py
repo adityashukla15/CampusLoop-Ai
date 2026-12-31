@@ -4,6 +4,8 @@ import pytest
 from firebase_admin import messaging
 from firebase_admin.exceptions import FirebaseError
 
+from app.core.config import settings
+from app.core.device_tokens import encrypt_device_token
 from app.modules.notifications.service import send_push_notification
 
 
@@ -12,6 +14,11 @@ def make_device(device_id, token):
     device.id = device_id
     device.to_dict.return_value = {"token": token}
     return device
+
+
+@pytest.fixture(autouse=True)
+def enable_fcm(monkeypatch):
+    monkeypatch.setattr(settings, "FCM_ENABLED", True)
 
 
 @pytest.fixture
@@ -184,6 +191,67 @@ def test_send_push_notification_success(mock_fcm_firestore):
         "position": "2",
     }
     mock_send.assert_called_once()
+
+
+def test_fcm_disabled_does_not_query_devices_or_initialize_provider(
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "FCM_ENABLED", False)
+    with patch(
+        "app.modules.notifications.service.get_firestore_client",
+        side_effect=AssertionError("FCM-disabled delivery must not access Firestore."),
+    ) as firestore_client, patch(
+        "app.modules.notifications.service.get_firebase_app",
+        side_effect=AssertionError("FCM-disabled delivery must not initialize Firebase."),
+    ) as firebase_app:
+        result = send_push_notification(
+            "student-123",
+            "Queue Update",
+            "Your queue status changed.",
+        )
+
+    assert result == {
+        "attempted": 0,
+        "sent": 0,
+        "failed": 0,
+        "deactivated": 0,
+    }
+    firestore_client.assert_not_called()
+    firebase_app.assert_not_called()
+
+
+def test_send_push_notification_decrypts_stored_device_token(
+    mock_fcm_firestore,
+    monkeypatch,
+):
+    _, _, query, _ = mock_fcm_firestore
+    raw_token = "encrypted-fcm-test-token"
+    monkeypatch.setattr(
+        settings,
+        "FCM_DEVICE_TOKEN_ENCRYPTION_KEY",
+        "test-device-encryption-key-with-at-least-32-bytes",
+    )
+    device = make_device("device-1", raw_token)
+    device.to_dict.return_value = {
+        "encryptedToken": encrypt_device_token(raw_token, settings),
+    }
+    query.stream.return_value = [device]
+
+    with patch(
+        "app.modules.notifications.service.get_firebase_app",
+        return_value="firebase-app",
+    ), patch(
+        "app.modules.notifications.service.messaging.send",
+        return_value="message-id",
+    ) as mock_send:
+        result = send_push_notification(
+            "student-123",
+            "Queue Update",
+            "Your turn is approaching.",
+        )
+
+    assert result["sent"] == 1
+    assert mock_send.call_args.args[0].token == raw_token
 
 
 def test_retry_skips_device_already_marked_sent(mock_fcm_firestore):

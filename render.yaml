@@ -5,25 +5,96 @@ services:
     rootDir: backend
     buildCommand: python -m pip install -r requirements.txt
     startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /api/v1/health
+    healthCheckPath: /api/v1/ready
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.5
       - key: APP_ENV
         value: production
+      - key: APP_COMPONENT
+        value: api
       - key: DEBUG
         value: false
       - key: API_V1_PREFIX
         value: /api/v1
-      - key: FIREBASE_PROJECT_ID
-        sync: false
       - key: CORS_ORIGINS
         sync: false
-      - key: GOOGLE_APPLICATION_CREDENTIALS
+      - key: DATABASE_URL
         sync: false
+      - key: POSTGRES_READY_CHECK_ENABLED
+        value: true
+      - key: AUTH_V2_ENABLED
+        value: true
+      - key: MIGRATION_MODE
+        value: postgres
+      - key: FCM_ENABLED
+        value: false
+      - key: WEB_PUSH_ENABLED
+        value: false
+      - key: WEB_PUSH_PUBLIC_KEY
+        sync: false
+      - key: DEVICE_SUBSCRIPTION_ENCRYPTION_KEY
+        sync: false
+      - key: AUTH_V2_ACCESS_TOKEN_SECRET
+        sync: false
+      - key: AUTH_V2_REFRESH_TOKEN_SECRET
+        sync: false
+      - key: AUTH_V2_PASSWORD_RESET_SECRET
+        sync: false
+      - key: AUTH_V2_COOKIE_SECURE
+        value: true
+      - key: AUTH_V2_COOKIE_SAMESITE
+        value: none
+      - key: FRONTEND_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: 587
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM_EMAIL
+        sync: false
+      - key: SMTP_STARTTLS
+        value: true
       - key: IMAGEKIT_PUBLIC_KEY
         sync: false
       - key: IMAGEKIT_PRIVATE_KEY
         sync: false
       - key: IMAGEKIT_URL_ENDPOINT
+        sync: false
+  - type: worker
+    name: campusloop-notification-worker
+    runtime: python
+    rootDir: backend
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: python -m app.workers.notification_outbox_worker
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.5
+      - key: APP_ENV
+        value: production
+      - key: APP_COMPONENT
+        value: notification-worker
+      - key: DATABASE_URL
+        sync: false
+      - key: DEVICE_SUBSCRIPTION_ENCRYPTION_KEY
+        sync: false
+      - key: WEB_PUSH_ENABLED
+        value: false
+      - key: WEB_PUSH_PUBLIC_KEY
+        sync: false
+      - key: WEB_PUSH_PRIVATE_KEY
+        sync: false
+      - key: WEB_PUSH_SUBJECT
+        sync: false
+      - key: WEB_PUSH_TIMEOUT_SECONDS
+        value: 10
+      - key: FCM_ENABLED
+        value: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: GOOGLE_APPLICATION_CREDENTIALS
         sync: false

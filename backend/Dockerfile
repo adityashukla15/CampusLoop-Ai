@@ -7,15 +7,22 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+ARG INSTALL_FIREBASE_ADMIN=false
+
 RUN groupadd --system --gid 10001 campusloop \
     && useradd --system --uid 10001 --gid campusloop \
         --home-dir /nonexistent --shell /usr/sbin/nologin campusloop \
     && mkdir -p /data/ml-artifacts \
     && chown -R campusloop:campusloop /data/ml-artifacts
 
-COPY requirements.txt ./
-RUN python -m pip install --no-cache-dir --disable-pip-version-check \
-    -r requirements.txt
+COPY requirements.txt requirements-firebase.txt ./
+RUN if [ "$INSTALL_FIREBASE_ADMIN" = "true" ]; then \
+        python -m pip install --no-cache-dir --disable-pip-version-check \
+            -r requirements-firebase.txt; \
+    else \
+        python -m pip install --no-cache-dir --disable-pip-version-check \
+            -r requirements.txt; \
+    fi
 
 COPY --chown=campusloop:campusloop app ./app
 

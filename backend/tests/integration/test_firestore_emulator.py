@@ -13,6 +13,8 @@ from google.auth.credentials import AnonymousCredentials
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
+from app.core.config import settings as app_settings
+from app.core.device_tokens import decrypt_device_token
 from app.core import firebase as firebase_core
 from app.database import firestore as firestore_database
 from app.main import app
@@ -25,7 +27,12 @@ from app.modules.lost_found import service as lost_found_service
 from app.modules.lost_found.schemas import ReportCreate
 from app.modules.lost_found.enums import ReportCategory, ReportType
 from app.modules.notifications import service as notification_service
-from app.modules.notifications.schemas import NotificationCreate, NotificationType
+from app.modules.notifications.schemas import (
+    DevicePlatform,
+    DeviceRegisterRequest,
+    NotificationCreate,
+    NotificationType,
+)
 from app.modules.queues import entry_service as queue_entry_service
 from app.modules.queues import prediction_service as queue_prediction_service
 from app.modules.queues import service as queue_service
@@ -45,6 +52,7 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture
 def emulator_firestore(monkeypatch):
+    monkeypatch.setattr(app_settings, "FCM_ENABLED", True)
     host = os.environ.get("FIRESTORE_EMULATOR_HOST", "").strip()
     if not host:
         pytest.fail(
@@ -133,6 +141,7 @@ def emulator_firestore(monkeypatch):
         "queue_ids": set(),
         "entry_ids": set(),
         "lost_report_ids": set(),
+        "device_ids": set(),
         "firebase_app": firebase_app,
     }
     try:
@@ -234,6 +243,11 @@ def emulator_firestore(monkeypatch):
                 db.collection(
                     notification_service.OUTBOX_COLLECTION
                 ).document(notification.id).delete()
+
+        for device_id in data["device_ids"]:
+            db.collection(notification_service.DEVICES_COLLECTION).document(
+                device_id
+            ).delete()
 
         for notification_id in data["notification_ids"]:
             db.collection(
@@ -776,3 +790,91 @@ def test_notification_outbox_persists_and_schedules_retry(
     assert job["attempts"] == 1
     assert job["lastErrorCode"] == "EMULATOR_TEST_RETRY"
     assert job["nextAttemptAt"] > datetime.now(timezone.utc)
+
+
+def test_firestore_device_tokens_are_encrypted_and_legacy_tokens_remain_deliverable(
+    emulator_firestore,
+    monkeypatch,
+    caplog,
+):
+    user_id = f"step7-user-{uuid4().hex}"
+    emulator_firestore["user_ids"].add(user_id)
+    monkeypatch.setattr(
+        notification_service.settings,
+        "FCM_DEVICE_TOKEN_ENCRYPTION_KEY",
+        "local-emulator-encryption-key-with-at-least-32-bytes",
+    )
+    raw_token = f"emulator-device-token-{uuid4().hex}"
+    device_data = DeviceRegisterRequest(
+        token=raw_token,
+        platform=DevicePlatform.WEB,
+    )
+
+    registered = notification_service.register_device(user_id, device_data)
+    device_id = registered["device_id"]
+    emulator_firestore["device_ids"].add(device_id)
+    stored = (
+        emulator_firestore["db"]
+        .collection(notification_service.DEVICES_COLLECTION)
+        .document(device_id)
+        .get()
+        .to_dict()
+    )
+    assert "token" not in stored
+    assert raw_token not in str(stored)
+    assert decrypt_device_token(stored["encryptedToken"]) == raw_token
+    assert raw_token not in str(registered)
+    assert raw_token not in str(notification_service.list_user_devices(user_id))
+
+    legacy_token = f"legacy-device-token-{uuid4().hex}"
+    legacy_device_id = notification_service._device_document_id(legacy_token)
+    emulator_firestore["device_ids"].add(legacy_device_id)
+    (
+        emulator_firestore["db"]
+        .collection(notification_service.DEVICES_COLLECTION)
+        .document(legacy_device_id)
+        .set({
+            "userId": user_id,
+            "token": legacy_token,
+            "platform": "ANDROID",
+            "isActive": True,
+        })
+    )
+
+    captured_tokens = []
+    monkeypatch.setattr(
+        notification_service,
+        "get_firebase_app",
+        lambda: object(),
+    )
+    monkeypatch.setattr(
+        notification_service.messaging,
+        "send",
+        lambda message, app: captured_tokens.append(message.token) or "mock-id",
+    )
+    result = notification_service.send_push_notification(
+        user_id,
+        "Test notification",
+        "Mocked delivery only.",
+    )
+    assert result["sent"] == 2
+    assert set(captured_tokens) == {raw_token, legacy_token}
+
+    notification_service.register_device(
+        user_id,
+        DeviceRegisterRequest(
+            token=legacy_token,
+            platform=DevicePlatform.ANDROID,
+        ),
+    )
+    upgraded_legacy = (
+        emulator_firestore["db"]
+        .collection(notification_service.DEVICES_COLLECTION)
+        .document(legacy_device_id)
+        .get()
+        .to_dict()
+    )
+    assert "token" not in upgraded_legacy
+    assert decrypt_device_token(upgraded_legacy["encryptedToken"]) == legacy_token
+    assert raw_token not in caplog.text
+    assert legacy_token not in caplog.text

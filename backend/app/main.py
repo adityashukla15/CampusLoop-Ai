@@ -1,4 +1,6 @@
-﻿from fastapi import FastAPI
+﻿from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
 
 from app.api.router import api_router
 from app.core.config import settings
@@ -10,6 +12,13 @@ from app.core.security_middleware import (
     RequestSizeLimitMiddleware,
     SecurityHeadersMiddleware,
 )
+from app.database.session import dispose_database
+
+
+if settings.APP_COMPONENT != "api":
+    raise RuntimeError(
+        "The notification-worker component cannot start the HTTP API."
+    )
 
 
 configure_logging(
@@ -18,11 +27,18 @@ configure_logging(
 )
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    await dispose_database()
+
+
 app = FastAPI(
     title=settings.APP_NAME,
     description="CampusLoop AI - Smarter Campus. Less Waiting. Nothing Lost.",
     version="1.0.0",
     debug=False,
+    lifespan=lifespan,
 )
 
 configure_exception_handlers(app)
@@ -42,7 +58,7 @@ async def root():
     }
 
 
-configure_cors(app)
 app.add_middleware(RequestObservabilityMiddleware)
 app.add_middleware(RequestSizeLimitMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
+configure_cors(app)

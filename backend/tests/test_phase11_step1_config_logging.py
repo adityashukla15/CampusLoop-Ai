@@ -15,6 +15,27 @@ from app.core.firebase import get_firebase_app
 from app.core.logging_config import configure_logging, redact_sensitive
 
 
+def production_settings(**values):
+    configuration = {
+        "APP_ENV": "production",
+        "DATABASE_URL": "postgresql+asyncpg://localhost/campusloop",
+        "FRONTEND_URL": "https://campus.example.com",
+        "CORS_ORIGINS": ["https://campus.example.com"],
+        "AUTH_V2_ENABLED": True,
+        "AUTH_V2_ACCESS_TOKEN_SECRET": "a" * 40,
+        "AUTH_V2_REFRESH_TOKEN_SECRET": "b" * 40,
+        "AUTH_V2_PASSWORD_RESET_SECRET": "c" * 40,
+        "AUTH_V2_COOKIE_SECURE": True,
+        "SMTP_HOST": "smtp.example.com",
+        "SMTP_FROM_EMAIL": "no-reply@example.com",
+        "SMTP_STARTTLS": True,
+        "FIREBASE_COMPATIBILITY_ROUTES_ENABLED": False,
+        "_env_file": None,
+    }
+    configuration.update(values)
+    return Settings(**configuration)
+
+
 def test_development_configuration_defaults():
     settings = Settings(
         APP_ENV="development",
@@ -24,6 +45,8 @@ def test_development_configuration_defaults():
 
     assert settings.APP_ENV == "development"
     assert settings.DEBUG is True
+    assert settings.FCM_ENABLED is False
+    assert settings.AUTH_V2_COOKIE_SAMESITE == "lax"
 
 
 def test_testing_configuration_disables_debug():
@@ -38,26 +61,25 @@ def test_testing_configuration_disables_debug():
 
 
 def test_production_configuration_defaults_debug_disabled():
-    settings = Settings(
-        APP_ENV="production",
-        DEBUG=None,
-        FIREBASE_PROJECT_ID="example-project",
-        CORS_ORIGINS=["https://campus.example.com"],
-        _env_file=None,
-    )
+    settings = production_settings(DEBUG=None)
 
     assert settings.DEBUG is False
+    assert settings.AUTH_V2_COOKIE_SECURE is True
+    assert settings.AUTH_V2_COOKIE_SAMESITE == "none"
+
+
+def test_development_rejects_wildcard_cors_origin():
+    with pytest.raises(ValidationError, match="exact HTTP or HTTPS origins"):
+        Settings(
+            APP_ENV="development",
+            CORS_ORIGINS=["*"],
+            _env_file=None,
+        )
 
 
 def test_production_rejects_explicit_debug():
     with pytest.raises(ValidationError, match="DEBUG must be false"):
-        Settings(
-            APP_ENV="production",
-            DEBUG=True,
-            FIREBASE_PROJECT_ID="example-project",
-            CORS_ORIGINS=["https://campus.example.com"],
-            _env_file=None,
-        )
+        production_settings(DEBUG=True)
 
 
 def test_invalid_environment_is_rejected():
@@ -66,12 +88,9 @@ def test_invalid_environment_is_rejected():
 
 
 def test_production_accepts_exact_https_preview_origins():
-    settings = Settings(
-        APP_ENV="production",
-        FIREBASE_PROJECT_ID="example-project",
+    settings = production_settings(
         CORS_ORIGINS=["https://campus-loop.example.com"],
         CORS_PREVIEW_ORIGINS=["https://campus-loop-preview.vercel.app"],
-        _env_file=None,
     )
 
     assert settings.CORS_PREVIEW_ORIGINS == [
@@ -81,20 +100,47 @@ def test_production_accepts_exact_https_preview_origins():
 
 def test_production_rejects_insecure_preview_origins():
     with pytest.raises(ValidationError, match="HTTPS origins"):
-        Settings(
-            APP_ENV="production",
-            FIREBASE_PROJECT_ID="example-project",
+        production_settings(
             CORS_ORIGINS=["https://campus-loop.example.com"],
             CORS_PREVIEW_ORIGINS=["http://campus-loop-preview.vercel.app"],
-            _env_file=None,
         )
 
 
-def test_missing_production_project_is_rejected():
-    with pytest.raises(ValidationError, match="FIREBASE_PROJECT_ID"):
+def test_production_configuration_does_not_require_firebase_project():
+    configured = production_settings()
+
+    assert configured.FIREBASE_PROJECT_ID is None
+    assert configured.FCM_ENABLED is False
+
+
+def test_production_notification_worker_can_be_disabled_without_firebase_or_api_secrets(
+    monkeypatch,
+):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("DEVELOPMENT_DATABASE_URL", raising=False)
+    configured = Settings(
+        APP_ENV="production",
+        APP_COMPONENT="notification-worker",
+        FCM_ENABLED=False,
+        _env_file=None,
+    )
+
+    assert configured.FCM_ENABLED is False
+    assert configured.get_database_url() is None
+
+
+def test_production_notification_worker_requires_database_when_fcm_is_enabled(
+    monkeypatch,
+):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
+    monkeypatch.delenv("DEVELOPMENT_DATABASE_URL", raising=False)
+    with pytest.raises(ValidationError, match="DATABASE_URL is required"):
         Settings(
             APP_ENV="production",
-            CORS_ORIGINS=["https://campus.example.com"],
+            APP_COMPONENT="notification-worker",
+            FCM_ENABLED=True,
             _env_file=None,
         )
 
@@ -111,12 +157,7 @@ def test_missing_production_project_is_rejected():
 )
 def test_production_rejects_non_https_or_non_origin_cors_values(origin):
     with pytest.raises(ValidationError, match="HTTPS origins"):
-        Settings(
-            APP_ENV="production",
-            FIREBASE_PROJECT_ID="example-project",
-            CORS_ORIGINS=[origin],
-            _env_file=None,
-        )
+        production_settings(CORS_ORIGINS=[origin])
 
 
 @pytest.mark.parametrize(
@@ -131,23 +172,14 @@ def test_production_rejects_firebase_emulator_configuration(
     emulator_configuration,
 ):
     with pytest.raises(ValidationError, match="emulators"):
-        Settings(
-            APP_ENV="production",
-            FIREBASE_PROJECT_ID="example-project",
-            CORS_ORIGINS=["https://campus.example.com"],
-            _env_file=None,
-            **emulator_configuration,
-        )
+        production_settings(**emulator_configuration)
 
 
 def test_adc_configuration(monkeypatch):
     get_firebase_app.cache_clear()
-    settings_values = Settings(
-        APP_ENV="production",
+    settings_values = production_settings(
         FIREBASE_PROJECT_ID="example-project",
-        CORS_ORIGINS=["https://campus.example.com"],
         GOOGLE_APPLICATION_CREDENTIALS=None,
-        _env_file=None,
     )
 
     with (
@@ -173,11 +205,9 @@ def test_adc_configuration(monkeypatch):
 
 def test_existing_firebase_app_rejects_project_mismatch():
     get_firebase_app.cache_clear()
-    settings_values = Settings(
-        APP_ENV="production",
+    settings_values = production_settings(
         FIREBASE_PROJECT_ID="configured-project",
-        CORS_ORIGINS=["https://campus.example.com"],
-        _env_file=None,
+        GOOGLE_APPLICATION_CREDENTIALS=None,
     )
     existing_app = SimpleNamespace(project_id="different-project")
 
@@ -194,12 +224,9 @@ def test_existing_firebase_app_rejects_project_mismatch():
 
 def test_service_account_project_mismatch_fails_clearly():
     get_firebase_app.cache_clear()
-    settings_values = Settings(
-        APP_ENV="production",
+    settings_values = production_settings(
         FIREBASE_PROJECT_ID="configured-project",
-        CORS_ORIGINS=["https://campus.example.com"],
         GOOGLE_APPLICATION_CREDENTIALS="firebase.json",
-        _env_file=None,
     )
 
     with (
@@ -217,12 +244,9 @@ def test_service_account_project_mismatch_fails_clearly():
 
 def test_invalid_service_account_json_fails_clearly_without_secrets():
     get_firebase_app.cache_clear()
-    settings_values = Settings(
-        APP_ENV="production",
+    settings_values = production_settings(
         FIREBASE_PROJECT_ID="configured-project",
-        CORS_ORIGINS=["https://campus.example.com"],
         GOOGLE_APPLICATION_CREDENTIALS="firebase.json",
-        _env_file=None,
     )
 
     with (
@@ -239,12 +263,9 @@ def test_invalid_service_account_json_fails_clearly_without_secrets():
 
 def test_missing_adc_configuration_fails_clearly():
     get_firebase_app.cache_clear()
-    settings_values = Settings(
-        APP_ENV="production",
+    settings_values = production_settings(
         FIREBASE_PROJECT_ID="example-project",
-        CORS_ORIGINS=["https://campus.example.com"],
         GOOGLE_APPLICATION_CREDENTIALS=None,
-        _env_file=None,
     )
 
     with (

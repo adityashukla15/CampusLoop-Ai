@@ -48,8 +48,13 @@ async def handle_unexpected_exception(
     if request_id:
         headers["X-Request-ID"] = request_id
     origin = request.headers.get("origin")
-    if origin and origin in settings.CORS_ORIGINS:
-        headers = {"Access-Control-Allow-Origin": origin}
+    allowed_origins = [*settings.CORS_ORIGINS, *settings.CORS_PREVIEW_ORIGINS]
+    if origin and origin in allowed_origins:
+        headers.update({
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Credentials": "true",
+            "Vary": "Origin",
+        })
         if request_id:
             headers["X-Request-ID"] = request_id
 

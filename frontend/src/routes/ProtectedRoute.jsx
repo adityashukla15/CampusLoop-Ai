@@ -3,13 +3,13 @@ import { useAuth } from '../context/useAuth'
 import { useState } from 'react'
 
 export default function ProtectedRoute({ roles }) {
-  const { firebaseUser, profile, loading, error, refreshProfile, logout } = useAuth()
+  const { authUser, profile, loading, error, refreshProfile, logout } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const [retrying, setRetrying] = useState(false)
 
   if (loading) return <div className="min-h-screen grid place-items-center bg-slate-50"><div className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" /></div>
-  if (!firebaseUser) return <Navigate to="/login" replace state={{ from: location }} />
+  if (!authUser) return <Navigate to="/login" replace state={{ from: location }} />
   if (error && !profile) {
     async function retryProfile() {
       setRetrying(true)

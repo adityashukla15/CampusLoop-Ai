@@ -1,129 +1,91 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../context/AuthContext'
-import { AuthContext } from '../context/auth-context-value'
 import { useAuth } from '../context/useAuth'
 
 const mocks = vi.hoisted(() => ({
-  auth: { currentUser: null },
-  onAuthStateChanged: vi.fn(),
-  createUserWithEmailAndPassword: vi.fn(),
-  signInWithEmailAndPassword: vi.fn(),
-  setPersistence: vi.fn(),
-  signOut: vi.fn(),
-  updateProfile: vi.fn(),
-  syncProfile: vi.fn(),
+  refresh: vi.fn(),
+  setAccessToken: vi.fn(),
   getProfile: vi.fn(),
-  updateBackendProfile: vi.fn(),
-  listener: null,
-  localPersistence: { name: 'local' },
-  sessionPersistence: { name: 'session' },
+  register: vi.fn(),
+  requestPasswordReset: vi.fn(),
 }))
 
-vi.mock('../config/firebase', () => ({ auth: mocks.auth, isConfigured: true }))
-vi.mock('firebase/auth', () => ({
-  browserLocalPersistence: mocks.localPersistence,
-  browserSessionPersistence: mocks.sessionPersistence,
-  onAuthStateChanged: mocks.onAuthStateChanged,
-  createUserWithEmailAndPassword: mocks.createUserWithEmailAndPassword,
-  signInWithEmailAndPassword: mocks.signInWithEmailAndPassword,
-  setPersistence: mocks.setPersistence,
-  signOut: mocks.signOut,
-  updateProfile: mocks.updateProfile,
-  sendPasswordResetEmail: vi.fn(),
+vi.mock('../services/authV2Client', () => ({
+  refreshAuthV2Session: mocks.refresh,
+  setAuthV2AccessToken: mocks.setAccessToken,
 }))
 vi.mock('../services/services', () => ({
-  authApi: {
-    syncProfile: mocks.syncProfile,
+  authV2ApiService: {
     getProfile: mocks.getProfile,
-    updateProfile: mocks.updateBackendProfile,
+    register: mocks.register,
+    requestPasswordReset: mocks.requestPasswordReset,
   },
 }))
-vi.mock('../services/apiClient', () => ({ getApiError: () => 'Profile request failed' }))
+vi.mock('../services/apiClient', () => ({
+  getApiError: () => 'Backend request failed',
+}))
 
 function AuthProbe() {
-  const { profile, login, signup, logout } = useAuth()
+  const { profile, signup, resetPassword } = useAuth()
   return (
     <div>
       <output data-testid="profile">{profile?.display_name || 'none'}</output>
-      <button onClick={() => signup({ name: 'Riley Student', email: 'riley@example.test', password: 'valid-pass-1' })}>signup</button>
-      <button onClick={() => login('riley@example.test', 'valid-pass-1', false)}>login</button>
-      <button onClick={logout}>logout</button>
+      <button onClick={() => signup({
+        name: 'Riley Student',
+        email: 'riley@example.com',
+        password: 'Strong-Password-123',
+      })}>signup</button>
+      <button onClick={() => resetPassword('riley@example.com')}>reset</button>
     </div>
   )
 }
 
 function renderAuth() {
-  expect(AuthProvider).toBeTypeOf('function')
-  expect(AuthContext.Provider).toBeDefined()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={queryClient}><AuthProvider><AuthProbe /></AuthProvider></QueryClientProvider>)
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider><AuthProbe /></AuthProvider>
+    </QueryClientProvider>,
+  )
 }
-
-const user = { uid: 'user-1', getIdToken: vi.fn().mockResolvedValue('fresh-id-token') }
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.auth.currentUser = null
-  mocks.listener = null
-  mocks.onAuthStateChanged.mockImplementation((_auth, listener) => {
-    mocks.listener = listener
-    return vi.fn()
+  mocks.refresh.mockRejectedValue({ response: { status: 401 } })
+  mocks.register.mockResolvedValue({
+    data: {
+      access_token: 'in-memory-access-token',
+      profile: { id: 'student-1', display_name: 'Riley Student', role: 'STUDENT' },
+    },
   })
-  mocks.syncProfile.mockResolvedValue({ data: { display_name: 'Riley Student', role: 'STUDENT' } })
-  mocks.getProfile.mockResolvedValue({ data: { display_name: 'Riley Student', role: 'STUDENT' } })
-  mocks.updateBackendProfile.mockResolvedValue({ data: { display_name: 'Riley Student', role: 'STUDENT' } })
-  mocks.setPersistence.mockResolvedValue(undefined)
-  mocks.updateProfile.mockResolvedValue(undefined)
-  mocks.signOut.mockImplementation(async () => { mocks.auth.currentUser = null })
-  mocks.createUserWithEmailAndPassword.mockImplementation(async () => {
-    mocks.auth.currentUser = user
-    return { user }
-  })
-  mocks.signInWithEmailAndPassword.mockImplementation(async () => {
-    mocks.auth.currentUser = user
-    return { user }
-  })
+  mocks.requestPasswordReset.mockResolvedValue({ data: { message: 'If an account exists, instructions will be sent.' } })
 })
 
-describe('AuthContext backend integration', () => {
-  it('syncs a new account and persists the signup name through the profile API', async () => {
-    mocks.getProfile.mockResolvedValueOnce({ data: { display_name: null, role: 'STUDENT' } })
+describe('backend-only auth context', () => {
+  it('registers with the backend and stores only the backend-issued access token', async () => {
     renderAuth()
-    await screen.findByTestId('profile')
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce())
+    fireEvent.click(screen.getByRole('button', { name: 'signup' }))
 
-    fireEvent.click(screen.getByText('signup'))
-
-    await waitFor(() => expect(mocks.updateBackendProfile).toHaveBeenCalledWith({ display_name: 'Riley Student' }))
-    expect(mocks.syncProfile).toHaveBeenCalledOnce()
-    expect(mocks.getProfile).toHaveBeenCalledOnce()
-    expect(mocks.auth.currentUser).toBe(user)
-    expect(mocks.updateProfile).toHaveBeenCalledWith(user, { displayName: 'Riley Student' })
-    expect(user.getIdToken).toHaveBeenCalledWith(true)
+    await waitFor(() => expect(screen.getByTestId('profile')).toHaveTextContent('Riley Student'))
+    expect(mocks.register).toHaveBeenCalledWith({
+      name: 'Riley Student',
+      email: 'riley@example.com',
+      password: 'Strong-Password-123',
+      password_confirmation: 'Strong-Password-123',
+    })
+    expect(mocks.setAccessToken).toHaveBeenCalledWith('in-memory-access-token')
   })
 
-  it('sets session persistence before login and loads the backend profile', async () => {
+  it('sends password-reset requests only through the FastAPI client', async () => {
     renderAuth()
-    await screen.findByTestId('profile')
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce())
+    fireEvent.click(screen.getByRole('button', { name: 'reset' }))
 
-    fireEvent.click(screen.getByText('login'))
-
-    await waitFor(() => expect(mocks.getProfile).toHaveBeenCalled())
-    expect(mocks.setPersistence).toHaveBeenCalledWith(mocks.auth, mocks.sessionPersistence)
-    expect(mocks.signInWithEmailAndPassword).toHaveBeenCalledWith(mocks.auth, 'riley@example.test', 'valid-pass-1')
-    expect(screen.getByTestId('profile')).toHaveTextContent('Riley Student')
-  })
-
-  it('restores a Firebase session and signs out cleanly', async () => {
-    renderAuth()
-    await waitFor(() => expect(mocks.listener).toBeTypeOf('function'))
-
-    await act(async () => { await mocks.listener(user) })
-    expect(await screen.findByTestId('profile')).toHaveTextContent('Riley Student')
-
-    fireEvent.click(screen.getByText('logout'))
-    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledWith(mocks.auth))
-    expect(screen.getByTestId('profile')).toHaveTextContent('none')
+    await waitFor(() => {
+      expect(mocks.requestPasswordReset).toHaveBeenCalledWith('riley@example.com')
+    })
   })
 })

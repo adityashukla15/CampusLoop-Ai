@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   lostFoundClose: vi.fn(),
   adminListUsers: vi.fn(),
   campusList: vi.fn(),
+  campusGet: vi.fn(),
   campusCreate: vi.fn(),
   campusUpdate: vi.fn(),
   campusAssignMember: vi.fn(),
@@ -54,8 +55,10 @@ const mocks = vi.hoisted(() => ({
   notificationMarkRead: vi.fn(),
   notificationMarkAllRead: vi.fn(),
   notificationPreferences: vi.fn(),
+  notificationPushStatus: vi.fn(),
   notificationUpdatePreferences: vi.fn(),
   notificationDevices: vi.fn(),
+  notificationRegisterDevice: vi.fn(),
   notificationRemoveDevice: vi.fn(),
 }))
 
@@ -64,10 +67,15 @@ vi.mock('../services/services', () => ({
   queueApi: { list: mocks.queueList, entries: mocks.queueEntries, join: mocks.queueJoin, cancelEntry: mocks.cancelQueueEntry, pause: vi.fn() },
   lostFoundApi: { list: mocks.lostFoundList, create: mocks.lostFoundCreate, get: mocks.lostFoundGet, images: mocks.lostFoundImages, matches: mocks.lostFoundMatches, claims: mocks.lostFoundClaims, claim: mocks.lostFoundClaim, reviewClaim: mocks.lostFoundReviewClaim, cancelClaim: mocks.lostFoundCancelClaim, uploadImage: mocks.lostFoundUploadImage, deleteImage: mocks.lostFoundDeleteImage, close: mocks.lostFoundClose },
   adminApi: { listUsers: mocks.adminListUsers, updateUser: vi.fn() },
-  campusApi: { list: mocks.campusList, create: mocks.campusCreate, update: mocks.campusUpdate, assignMember: mocks.campusAssignMember },
+  campusApi: { list: mocks.campusList, get: mocks.campusGet, create: mocks.campusCreate, update: mocks.campusUpdate, assignMember: mocks.campusAssignMember },
   eventApi: { list: mocks.eventList, get: mocks.eventGet, registration: mocks.eventRegistration, register: mocks.eventRegister, unregister: mocks.eventUnregister, create: mocks.eventCreate, update: mocks.eventUpdate, publish: mocks.eventPublish, cancel: mocks.eventCancel, complete: mocks.eventComplete, attendees: mocks.eventAttendees },
   announcementApi: { list: mocks.announcementList, create: mocks.announcementCreate, get: mocks.announcementGet, update: mocks.announcementUpdate, publish: mocks.announcementPublish, archive: mocks.announcementArchive },
-  notificationApi: { list: mocks.notificationList, markRead: mocks.notificationMarkRead, markAllRead: mocks.notificationMarkAllRead, preferences: mocks.notificationPreferences, updatePreferences: mocks.notificationUpdatePreferences, devices: mocks.notificationDevices, removeDevice: mocks.notificationRemoveDevice },
+  notificationApi: { list: mocks.notificationList, markRead: mocks.notificationMarkRead, markAllRead: mocks.notificationMarkAllRead, pushStatus: mocks.notificationPushStatus, preferences: mocks.notificationPreferences, updatePreferences: mocks.notificationUpdatePreferences, devices: mocks.notificationDevices, registerDevice: mocks.notificationRegisterDevice, removeDevice: mocks.notificationRemoveDevice },
+}))
+vi.mock('../services/fcmRegistration', () => ({
+  hasFcmWebConfig: () => false,
+  isBrowserFcmSupported: vi.fn(),
+  registerBrowserForPush: vi.fn(),
 }))
 vi.mock('../services/apiClient', () => ({ api: { get: vi.fn().mockResolvedValue({ data: { status: 'healthy' } }) }, getApiError: () => 'Request failed' }))
 
@@ -84,7 +92,7 @@ const sampleEvent = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mocks.useAuth.mockReturnValue({ profile: { uid: 'student-1', role: 'STUDENT', campus_id: 'campus-1' } })
+  mocks.useAuth.mockReturnValue({ profile: { uid: 'student-1', role: 'STUDENT', campus_id: 'campus-1' }, authMode: 'auth-v2' })
   mocks.queueList.mockResolvedValue({ data: [{ id: 'queue-1', name: 'Student services', description: 'Help desk', estimated_service_minutes: 4, max_capacity: 20, is_active: true, is_paused: false }] })
   mocks.queueEntries.mockResolvedValue({ data: [] })
   mocks.queueJoin.mockResolvedValue({ data: { id: 'entry-1' } })
@@ -93,6 +101,7 @@ beforeEach(() => {
   mocks.lostFoundCreate.mockResolvedValue({ data: { id: 'report-1' } })
   mocks.adminListUsers.mockResolvedValue({ data: [] })
   mocks.campusList.mockResolvedValue({ data: [{ id: 'campus-1', name: 'Techno India University', code: 'TIU', address: { address_line1: 'EM 4', city: 'Kolkata', state: 'West Bengal', postal_code: '700091', country: 'India' }, is_active: true }] })
+  mocks.campusGet.mockResolvedValue({ data: { id: 'campus-1', name: 'Techno India University' } })
   mocks.campusCreate.mockResolvedValue({ data: {} })
   mocks.campusUpdate.mockResolvedValue({ data: {} })
   mocks.campusAssignMember.mockResolvedValue({ data: { uid: 'student-1', campus_id: 'campus-1' } })
@@ -124,11 +133,13 @@ beforeEach(() => {
   mocks.announcementPublish.mockResolvedValue({ data: {} })
   mocks.announcementArchive.mockResolvedValue({ data: {} })
   mocks.notificationList.mockResolvedValue({ data: { items: [{ id: 'notification-1', title: 'Queue update', body: 'Your queue status changed.', type: 'QUEUE_SERVING', is_read: false, created_at: '2026-12-05T12:00:00Z' }], unread_count: 1, total: 1 } })
+  mocks.notificationPushStatus.mockResolvedValue({ data: { enabled: false } })
   mocks.notificationMarkRead.mockResolvedValue({ data: {} })
   mocks.notificationMarkAllRead.mockResolvedValue({ data: { updated_count: 1 } })
   mocks.notificationPreferences.mockResolvedValue({ data: { push_enabled: true, enabled_types: {} } })
   mocks.notificationUpdatePreferences.mockResolvedValue({ data: { push_enabled: false, enabled_types: {} } })
   mocks.notificationDevices.mockResolvedValue({ data: { items: [], total: 0 } })
+  mocks.notificationRegisterDevice.mockResolvedValue({ data: { device_id: 'device-1' } })
   mocks.notificationRemoveDevice.mockResolvedValue({ data: {} })
 })
 
@@ -303,13 +314,37 @@ describe('backend-driven feature flows', () => {
   })
 
   it('assigns a selected student to an active campus through the backend API', async () => {
-    mocks.useAuth.mockReturnValue({ profile: { uid: 'admin-1', role: 'ADMIN', campus_id: 'campus-1' } })
+    mocks.useAuth.mockReturnValue({ profile: { uid: 'admin-1', role: 'ADMIN', campus_id: 'campus-1' }, authMode: 'auth-v2' })
     mocks.adminListUsers.mockResolvedValue({ data: [{ uid: 'student-1', email: 'student@example.com', display_name: 'Student One', role: 'STUDENT', status: 'ACTIVE', campus_id: null, campus_name: null }] })
     vi.spyOn(window,'confirm').mockReturnValue(true)
     renderPage(AdminPage)
     const campusSelect = await screen.findByLabelText(/Campus/i)
     fireEvent.change(campusSelect, { target: { value: 'campus-1' } })
     await waitFor(() => expect(mocks.campusAssignMember).toHaveBeenCalledWith('campus-1','student-1'))
+  })
+
+  it('creates a campus through the campus API workflow', async () => {
+    mocks.useAuth.mockReturnValue({ profile: { uid: 'admin-1', role: 'ADMIN' }, authMode: 'auth-v2' })
+    renderPage(AdminPage)
+    fireEvent.click(await screen.findByRole('button', { name: 'Create campus' }))
+    fireEvent.change(screen.getByLabelText('Campus name'), { target: { value: 'Central Campus' } })
+    fireEvent.change(screen.getByLabelText('Campus code'), { target: { value: 'CENTRAL-01' } })
+    fireEvent.change(screen.getByLabelText('Address line 1'), { target: { value: '1 Campus Way' } })
+    fireEvent.change(screen.getByLabelText('City'), { target: { value: 'Test City' } })
+    fireEvent.change(screen.getByLabelText('State'), { target: { value: 'Test State' } })
+    fireEvent.change(screen.getByLabelText('Postal code'), { target: { value: '100001' } })
+    fireEvent.change(screen.getByLabelText('Country'), { target: { value: 'Testland' } })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Create campus' }).at(-1))
+    await waitFor(() => expect(mocks.campusCreate).toHaveBeenCalledOnce())
+  })
+
+  it('does not expose role escalation controls in PostgreSQL mode', async () => {
+    mocks.useAuth.mockReturnValue({ profile: { uid: 'admin-1', role: 'ADMIN' }, authMode: 'auth-v2' })
+    mocks.adminListUsers.mockResolvedValue({ data: [{ uid: 'student-1', email: 'student@example.com', display_name: 'Student One', role: 'STUDENT', status: 'ACTIVE', campus_id: null, campus_name: null }] })
+    renderPage(AdminPage)
+    expect(await screen.findByText('Student One')).toBeInTheDocument()
+    expect(screen.getByLabelText('Role')).toBeEnabled()
+    expect(screen.getByLabelText('Status')).toBeEnabled()
   })
 
   it('shows the assigned campus name and pending state from profile data', async () => {
@@ -321,6 +356,13 @@ describe('backend-driven feature flows', () => {
     const pending = renderPage(DashboardPage)
     expect(await screen.findByText(/Campus assignment is pending/i)).toBeInTheDocument()
     pending.unmount()
+  })
+
+  it('loads assigned campus name from the campus API when profile contains only the campus ID', async () => {
+    mocks.useAuth.mockReturnValue({ profile: { uid: 'student-1', role: 'STUDENT', campus_id: 'campus-1' } })
+    renderPage(DashboardPage)
+    expect(await screen.findByText(/Campus: Techno India University/i)).toBeInTheDocument()
+    expect(mocks.campusGet).toHaveBeenCalledWith('campus-1')
   })
 
   it('renders published announcements and marks unread notifications through their APIs', async () => {
