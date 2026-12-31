@@ -144,6 +144,10 @@ def seeded(db_engine, campus_client):
             await session.flush()
             student_a.campus_id = campus_a.id
             faculty.campus_id = campus_a.id
+            admin_access: str | None = None
+            student_a_access: str | None = None
+            student_b_access: str | None = None
+            faculty_access: str | None = None
             for user in (admin, student_a, student_b, faculty):
                 auth_session = AuthSession(
                     user_id=user.id,
@@ -166,6 +170,10 @@ def seeded(db_engine, campus_client):
                 else:
                     faculty_access = user_token
             await session.commit()
+            assert admin_access is not None
+            assert student_a_access is not None
+            assert student_b_access is not None
+            assert faculty_access is not None
             return {
                 "campus_a": campus_a,
                 "campus_b": campus_b,
@@ -343,8 +351,6 @@ def test_invalid_uuid_and_inactive_assignment_are_safe(campus_client, seeded, db
 
 
 def test_assignment_transaction_rolls_back_on_audit_foreign_key_failure(db_engine, seeded):
-    from app.modules.campuses.postgres_service import PostgresCampusService
-
     async def exercise():
         async with async_sessionmaker(db_engine, expire_on_commit=False)() as session:
             campus = await session.get(Campus, seeded["campus_b"].id)

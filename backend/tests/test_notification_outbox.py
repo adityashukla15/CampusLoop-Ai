@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from threading import Barrier, Lock, Thread
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -18,11 +19,6 @@ from app.modules.notifications.schemas import (
 
 NOW = datetime.now(timezone.utc)
 HEADERS = {"Authorization": "Bearer test-token"}
-
-
-@pytest.fixture(autouse=True)
-def enable_fcm(monkeypatch):
-    monkeypatch.setattr(settings, "FCM_ENABLED", True)
 
 
 @pytest.fixture(autouse=True)
@@ -479,6 +475,7 @@ def test_second_worker_cannot_claim_current_processing_job(
             stale_before=stale_before,
         )
 
+    assert first is not None
     assert first["attempts"] == 1
     assert exhausted is False
     assert second is None
@@ -575,18 +572,24 @@ def test_stale_worker_cannot_finish_job_after_reclaim(
             now=NOW + timedelta(hours=1),
             stale_before=NOW + timedelta(minutes=55),
         )
+        if not isinstance(first_claim, dict):
+            raise AssertionError("First claim must be available.")
+        if not isinstance(second_claim, dict):
+            raise AssertionError("Second claim must be available.")
+        first_claim_data = cast(dict[str, Any], first_claim)
+        second_claim_data = cast(dict[str, Any], second_claim)
         old_worker_finished = service._finish_outbox_job(
             job,
             service.OUTBOX_SENT,
-            claim_token=first_claim["claimToken"],
+            claim_token=first_claim_data["claimToken"],
             sentAt=NOW,
         )
 
     assert exhausted is False
-    assert second_claim["claimToken"] != first_claim["claimToken"]
+    assert second_claim_data["claimToken"] != first_claim_data["claimToken"]
     assert old_worker_finished is False
     assert job.data["status"] == service.OUTBOX_PROCESSING
-    assert job.data["claimToken"] == second_claim["claimToken"]
+    assert job.data["claimToken"] == second_claim_data["claimToken"]
 
 
 @pytest.fixture

@@ -99,8 +99,8 @@ class DevelopmentFormatter(logging.Formatter):
             record.exc_text = _safe_exception_summary(record.exc_info)
         return super().format(record)
 
-    def formatException(self, exc_info: Any) -> str:
-        return _safe_exception_summary(exc_info)
+    def formatException(self, ei: Any) -> str:
+        return _safe_exception_summary(ei)
 
 
 def configure_logging(

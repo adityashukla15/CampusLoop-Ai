@@ -1,4 +1,5 @@
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -120,13 +121,15 @@ def _manifest_write_lock(manifest_path: Path) -> Iterator[None]:
                 lock_file.seek(0)
                 msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
         else:
-            import fcntl
-
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            fcntl = importlib.import_module("fcntl")
+            flock = getattr(fcntl, "flock")
+            lock_ex = getattr(fcntl, "LOCK_EX")
+            lock_un = getattr(fcntl, "LOCK_UN")
+            flock(lock_file.fileno(), lock_ex)
             try:
                 yield
             finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                flock(lock_file.fileno(), lock_un)
 
 
 def _read_manifest(path: Path, queue_id: str) -> dict[str, Any] | None:

@@ -845,7 +845,7 @@ def test_firestore_device_tokens_are_encrypted_and_legacy_tokens_remain_delivera
     monkeypatch.setattr(
         notification_service,
         "get_firebase_app",
-        lambda: object(),
+        object,
     )
     monkeypatch.setattr(
         notification_service.messaging,

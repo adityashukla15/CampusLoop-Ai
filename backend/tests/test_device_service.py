@@ -338,9 +338,7 @@ def test_remove_device_when_owned(mock_device_firestore):
         data={"userId": "student-123"},
     )
 
-    result = remove_device("student-123", "device-123")
-
-    assert result is None
+    assert remove_device("student-123", "device-123") is None
     document_ref.delete.assert_called_once()
 
 

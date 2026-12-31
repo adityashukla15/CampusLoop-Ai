@@ -65,6 +65,7 @@ class TransactionQuery:
         self.db = db
         self.collection = collection
         self.filters = []
+        self.result_limit = None
 
     def where(self, field, operator, value):
         self.filters.append((field, operator, value))
@@ -85,8 +86,7 @@ class TransactionQuery:
                 rows = [row for row in rows if row.data.get(field) == expected]
             elif operator == "in":
                 rows = [row for row in rows if row.data.get(field) in expected]
-        if hasattr(self, "result_limit"):
-            rows = rows[:self.result_limit]
+        rows = rows[:self.result_limit]
         return [TransactionSnapshot(row) for row in rows]
 
 
@@ -191,7 +191,6 @@ def test_get_report_rejects_cross_campus():
         }
     )
     with patch("app.modules.lost_found.service.get_firestore_client", return_value=db):
-        from app.modules.lost_found.service import ReportCampusMismatchError
         with pytest.raises(ReportCampusMismatchError):
             get_report("report", "campus")
 
@@ -200,6 +199,7 @@ class ClaimListQuery:
     def __init__(self, rows):
         self.rows = rows
         self.filters = []
+        self.result_limit = None
 
     def where(self, field, operator, value):
         self.filters.append((field, operator, value))
@@ -221,7 +221,7 @@ class ClaimListQuery:
             for row in self.rows
             if all(row.to_dict().get(field) == value for field, _, value in self.filters)
         ]
-        return rows[:getattr(self, "result_limit", len(rows))]
+        return rows[:self.result_limit]
 
 
 class ClaimListCollection:

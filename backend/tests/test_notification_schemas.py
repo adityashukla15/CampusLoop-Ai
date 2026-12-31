@@ -112,6 +112,7 @@ def test_notification_preferences_update_accepts_type_settings():
         }
     )
 
+    assert preferences.enabled_types is not None
     assert preferences.enabled_types[NotificationType.QUEUE_JOINED] is False
     assert preferences.enabled_types[NotificationType.QUEUE_DELAYED] is True
 

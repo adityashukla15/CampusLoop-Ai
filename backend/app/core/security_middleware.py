@@ -17,30 +17,6 @@ class SecurityHeadersMiddleware:
             await self.app(scope, receive, send)
             return
 
-        received_bytes = 0
-
-        async def receive_with_limit() -> Message:
-            nonlocal received_bytes
-            message = await receive()
-            if message["type"] == "http.request":
-                received_bytes += len(message.get("body", b""))
-                if received_bytes > self.max_body_bytes:
-                    body = (
-                        b'{"detail":{"code":"REQUEST_TOO_LARGE",'
-                        b'"message":"Request body exceeds the 10 MB size limit."}}'
-                    )
-                    await send({
-                        "type": "http.response.start",
-                        "status": 413,
-                        "headers": [
-                            ("content-type", "application/json"),
-                            ("content-length", str(len(body))),
-                        ],
-                    })
-                    await send({"type": "http.response.body", "body": body})
-                    return {"type": "http.disconnect"}
-            return message
-
         async def send_with_security_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = [
