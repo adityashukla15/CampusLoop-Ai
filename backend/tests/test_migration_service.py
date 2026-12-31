@@ -974,7 +974,7 @@ def test_selected_firestore_imports_are_mapped_resumable_and_failure_isolated(tm
                 assert offline_report == repeated_report
                 assert offline_report["export_document_count"] > 0
                 assert offline_report["source_sha256"] == offline_snapshot.source_sha256
-                assert offline_report["target_alembic_revision"] == "20261230_0009"
+                assert offline_report["target_alembic_revision"] == "20261231_0010"
                 assert any(
                     item["collection"] == "unmapped_synthetic_collection"
                     and item["classification"].startswith("UNSUPPORTED")

@@ -39,9 +39,9 @@ def test_latest_migration_has_one_head_and_declares_reversal():
     scripts = ScriptDirectory.from_config(config)
 
     head = scripts.get_current_head()
-    assert head == "20261230_0009"
+    assert head == "20261231_0010"
     revision = scripts.get_revision(head)
-    assert revision.down_revision == "20261228_0008"
+    assert revision.down_revision == "20261230_0009"
     assert callable(revision.module.downgrade)
 
 

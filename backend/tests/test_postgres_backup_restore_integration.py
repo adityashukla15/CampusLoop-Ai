@@ -439,7 +439,7 @@ def test_postgresql_custom_backup_restores_application_data_and_relationships(
     )
     asyncio.run(_seed_application_rows(source_url))
     source_snapshot, source_revisions = asyncio.run(_snapshot(source_url))
-    assert source_revisions == ["20261230_0009"]
+    assert source_revisions == ["20261231_0010"]
     assert len(source_snapshot["users"]) == 4
     assert {row["role"] for row in source_snapshot["users"]} == {
         UserRole.STUDENT.value,
@@ -478,7 +478,7 @@ def test_postgresql_custom_backup_restores_application_data_and_relationships(
     archive = archives[0]
     manifest = verify_manifest_and_archive(archive)
     assert manifest["database"]["name"] == source_name
-    assert manifest["alembic_revision"] == "20261230_0009"
+    assert manifest["alembic_revision"] == "20261231_0010"
     assert manifest["file_size_bytes"] == archive.stat().st_size
 
     restore_env = _subprocess_env(
