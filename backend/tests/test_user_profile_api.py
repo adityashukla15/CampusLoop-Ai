@@ -5,11 +5,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.core import security
 from app.modules.auth.service import AdminSelfRoleChangeError
 
 
 client = TestClient(app)
+AUTH_TEST_APPLICATION = client
 
 TEST_USER = {
     "uid": "test-user-123",
@@ -37,20 +37,6 @@ SUSPENDED_PROFILE = {
     **ACTIVE_PROFILE,
     "status": "SUSPENDED",
 }
-
-
-@pytest.fixture
-def authenticated_client():
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        return_value=TEST_USER,
-    ):
-        yield client
 
 
 def test_sync_creates_and_returns_student_profile(authenticated_client):

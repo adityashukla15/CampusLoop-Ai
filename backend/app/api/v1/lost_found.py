@@ -119,7 +119,10 @@ def create_lost_found_report(
     try:
         return create_report(uid(campus_user), campus_id, payload.model_dump())
     except ReportCampusMismatchError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CAMPUS_MISMATCH", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
+        ) from exc
 
 
 @router.get("/reports", response_model=list[ReportResponse])
@@ -189,7 +192,10 @@ def retrieve_report(report_id: str, campus_user: dict = Depends(get_active_campu
     try:
         report = get_report(report_id, get_campus_id(campus_user))
     except ReportCampusMismatchError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CAMPUS_MISMATCH", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
+        ) from exc
     if report is None:
         raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": "Report does not exist."})
     return report
@@ -210,13 +216,25 @@ def patch_report(report_id: str, payload: ReportUpdate, campus_user: dict = Depe
             role(campus_user),
         )
     except ReportNotFoundError as exc:
-        raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": str(exc)})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "REPORT_NOT_FOUND", "message": str(exc)},
+        ) from exc
     except ReportCampusMismatchError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CAMPUS_MISMATCH", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
+        ) from exc
     except ReportOwnershipError as exc:
-        raise HTTPException(status_code=403, detail={"code": "REPORT_NOT_OWNED", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "REPORT_NOT_OWNED", "message": str(exc)},
+        ) from exc
     except ReportStateError as exc:
-        raise HTTPException(status_code=409, detail={"code": "REPORT_INVALID_STATE", "message": str(exc)})
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "REPORT_INVALID_STATE", "message": str(exc)},
+        ) from exc
 
 
 @router.delete(
@@ -230,13 +248,25 @@ def delete_report(report_id: str, campus_user: dict = Depends(get_active_campus_
         notify(report["reporter_uid"], f"lost-found-report-resolved:{report_id}", "Report resolved", "A lost and found report was resolved.", report_id)
         return report
     except ReportNotFoundError as exc:
-        raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": str(exc)})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "REPORT_NOT_FOUND", "message": str(exc)},
+        ) from exc
     except ReportCampusMismatchError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CAMPUS_MISMATCH", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
+        ) from exc
     except ReportOwnershipError as exc:
-        raise HTTPException(status_code=403, detail={"code": "REPORT_NOT_OWNED", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "REPORT_NOT_OWNED", "message": str(exc)},
+        ) from exc
     except ReportStateError as exc:
-        raise HTTPException(status_code=409, detail={"code": "REPORT_INVALID_STATE", "message": str(exc)})
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "REPORT_INVALID_STATE", "message": str(exc)},
+        ) from exc
 
 
 @router.post(
@@ -253,7 +283,10 @@ async def upload_report_image_endpoint(
     try:
         report = get_report(report_id, get_campus_id(campus_user))
     except ReportCampusMismatchError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CAMPUS_MISMATCH", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
+        ) from exc
     if report is None:
         raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": "Report does not exist."})
     if report["reporter_uid"] != uid(campus_user) and role(campus_user) not in (UserRole.STAFF.value, UserRole.ADMIN.value):
@@ -287,25 +320,46 @@ async def upload_report_image_endpoint(
             uploaded_at=uploaded["uploaded_at"],
         )
     except InvalidImageError as exc:
-        raise HTTPException(status_code=400, detail={"code": "INVALID_IMAGE", "message": str(exc)})
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "INVALID_IMAGE", "message": str(exc)},
+        ) from exc
     except ImageKitConfigurationError as exc:
-        raise HTTPException(status_code=503, detail={"code": "IMAGEKIT_NOT_CONFIGURED", "message": str(exc)})
-    except ImageKitSigningError:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "IMAGEKIT_NOT_CONFIGURED", "message": str(exc)},
+        ) from exc
+    except ImageKitSigningError as exc:
         raise HTTPException(
             status_code=502,
             detail={
                 "code": "IMAGEKIT_SIGNING_FAILED",
                 "message": "Could not generate a secure image URL.",
             },
-        )
+        ) from exc
     except ImageKitUploadError as exc:
-        raise HTTPException(status_code=502, detail={"code": "IMAGEKIT_UPLOAD_FAILED", "message": str(exc)})
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "IMAGEKIT_UPLOAD_FAILED", "message": str(exc)},
+        ) from exc
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": str(exc)})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "REPORT_NOT_FOUND", "message": str(exc)},
+        ) from exc
     except PermissionError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CAMPUS_MISMATCH", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
+        ) from exc
     except RuntimeError as exc:
-        raise HTTPException(status_code=500, detail={"code": "IMAGE_METADATA_PERSISTENCE_FAILED", "message": str(exc)})
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "IMAGE_METADATA_PERSISTENCE_FAILED",
+                "message": str(exc),
+            },
+        ) from exc
 
 
 @router.get(
@@ -316,24 +370,33 @@ def list_images(report_id: str, campus_user: dict = Depends(get_active_campus_us
     try:
         return {"items": list_report_images(report_id, get_campus_id(campus_user))}
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": str(exc)})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "REPORT_NOT_FOUND", "message": str(exc)},
+        ) from exc
     except PermissionError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CAMPUS_MISMATCH", "message": str(exc)})
-    except ImageKitFileNotFoundError:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
+        ) from exc
+    except ImageKitFileNotFoundError as exc:
         raise HTTPException(
             status_code=404,
             detail={"code": "IMAGE_NOT_FOUND", "message": "A report image is no longer available."},
-        )
+        ) from exc
     except ImageKitConfigurationError as exc:
-        raise HTTPException(status_code=503, detail={"code": "IMAGEKIT_NOT_CONFIGURED", "message": str(exc)})
-    except ImageKitSigningError:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "IMAGEKIT_NOT_CONFIGURED", "message": str(exc)},
+        ) from exc
+    except ImageKitSigningError as exc:
         raise HTTPException(
             status_code=502,
             detail={
                 "code": "IMAGEKIT_SIGNING_FAILED",
                 "message": "Could not generate secure image URLs.",
             },
-        )
+        ) from exc
 
 
 @router.delete(
@@ -344,7 +407,10 @@ def delete_image(report_id: str, image_id: str, campus_user: dict = Depends(get_
     try:
         report = get_report(report_id, get_campus_id(campus_user))
     except ReportCampusMismatchError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CAMPUS_MISMATCH", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
+        ) from exc
     if report is None:
         raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": "Report does not exist."})
     if report["reporter_uid"] != uid(campus_user) and role(campus_user) not in (UserRole.STAFF.value, UserRole.ADMIN.value):
@@ -358,11 +424,20 @@ def delete_image(report_id: str, image_id: str, campus_user: dict = Depends(get_
         )
         return {"message": "Image deleted."}
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail={"code": "IMAGE_NOT_FOUND", "message": str(exc)})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "IMAGE_NOT_FOUND", "message": str(exc)},
+        ) from exc
     except ImageKitDeleteError as exc:
-        raise HTTPException(status_code=502, detail={"code": "IMAGEKIT_DELETE_FAILED", "message": str(exc)})
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "IMAGEKIT_DELETE_FAILED", "message": str(exc)},
+        ) from exc
     except ImageKitConfigurationError as exc:
-        raise HTTPException(status_code=503, detail={"code": "IMAGEKIT_NOT_CONFIGURED", "message": str(exc)})
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "IMAGEKIT_NOT_CONFIGURED", "message": str(exc)},
+        ) from exc
 
 
 @router.get("/reports/{report_id}/matches", response_model=list[MatchResponse])
@@ -375,7 +450,10 @@ def get_matches(
     try:
         source = get_report(report_id, campus_id)
     except ReportCampusMismatchError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CAMPUS_MISMATCH", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
+        ) from exc
     if source is None:
         raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": "Report does not exist."})
     opposite = ReportType.FOUND.value if source["report_type"] == ReportType.LOST.value else ReportType.LOST.value
@@ -425,13 +503,25 @@ def create_claim(report_id: str, payload: ClaimCreate, campus_user: dict = Depen
         notify(report["reporter_uid"], f"lost-found-claim:{claim['id']}", "New ownership claim", "A claim was submitted for your report.", report_id)
         return claim
     except ReportNotFoundError as exc:
-        raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": str(exc)})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "REPORT_NOT_FOUND", "message": str(exc)},
+        ) from exc
     except (ReportCampusMismatchError, ClaimOwnershipError) as exc:
-        raise HTTPException(status_code=403, detail={"code": "CLAIM_FORBIDDEN", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CLAIM_FORBIDDEN", "message": str(exc)},
+        ) from exc
     except ReportStateError as exc:
-        raise HTTPException(status_code=409, detail={"code": "REPORT_NOT_CLAIMABLE", "message": str(exc)})
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "REPORT_NOT_CLAIMABLE", "message": str(exc)},
+        ) from exc
     except ClaimDuplicateError as exc:
-        raise HTTPException(status_code=409, detail={"code": "DUPLICATE_CLAIM", "message": str(exc)})
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "DUPLICATE_CLAIM", "message": str(exc)},
+        ) from exc
 
 
 @router.get("/reports/{report_id}/claims", response_model=list[ClaimResponse])
@@ -463,11 +553,20 @@ def get_report_claims(
             detail={"code": "INVALID_PAGINATION_CURSOR", "message": str(exc)},
         ) from exc
     except ReportNotFoundError as exc:
-        raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": str(exc)})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "REPORT_NOT_FOUND", "message": str(exc)},
+        ) from exc
     except ReportCampusMismatchError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CAMPUS_MISMATCH", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
+        ) from exc
     except ClaimPermissionError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CLAIM_ACCESS_FORBIDDEN", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CLAIM_ACCESS_FORBIDDEN", "message": str(exc)},
+        ) from exc
 
 
 @router.get("/claims/{claim_id}", response_model=ClaimResponse)
@@ -480,9 +579,15 @@ def retrieve_claim(claim_id: str, campus_user: dict = Depends(get_active_campus_
             role(campus_user),
         )
     except ReportCampusMismatchError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CAMPUS_MISMATCH", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
+        ) from exc
     except ClaimPermissionError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CLAIM_ACCESS_FORBIDDEN", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CLAIM_ACCESS_FORBIDDEN", "message": str(exc)},
+        ) from exc
     if claim is None:
         raise HTTPException(status_code=404, detail={"code": "CLAIM_NOT_FOUND", "message": "Claim does not exist."})
     return claim
@@ -518,18 +623,36 @@ def review_lost_found_claim(claim_id: str, payload: ClaimReview, campus_user: di
                 )
         return claim
     except ClaimPermissionError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CLAIM_REVIEW_FORBIDDEN", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CLAIM_REVIEW_FORBIDDEN", "message": str(exc)},
+        ) from exc
     except ClaimSelfReviewError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CLAIM_SELF_REVIEW", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CLAIM_SELF_REVIEW", "message": str(exc)},
+        ) from exc
     except ClaimNotFoundError as exc:
-        raise HTTPException(status_code=404, detail={"code": "CLAIM_NOT_FOUND", "message": str(exc)})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "CLAIM_NOT_FOUND", "message": str(exc)},
+        ) from exc
     except ReportNotFoundError as exc:
-        raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": str(exc)})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "REPORT_NOT_FOUND", "message": str(exc)},
+        ) from exc
     except (ReportCampusMismatchError, ClaimStateError) as exc:
         status_code = 403 if isinstance(exc, ReportCampusMismatchError) else 409
-        raise HTTPException(status_code=status_code, detail={"code": "CLAIM_INVALID_STATE", "message": str(exc)})
+        raise HTTPException(
+            status_code=status_code,
+            detail={"code": "CLAIM_INVALID_STATE", "message": str(exc)},
+        ) from exc
     except ReportStateError as exc:
-        raise HTTPException(status_code=409, detail={"code": "REPORT_NOT_CLAIMABLE", "message": str(exc)})
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "REPORT_NOT_CLAIMABLE", "message": str(exc)},
+        ) from exc
 
 
 @router.post(
@@ -551,14 +674,32 @@ def cancel_lost_found_claim(claim_id: str, campus_user: dict = Depends(get_activ
             notify(report["reporter_uid"], f"lost-found-claim-cancelled-owner:{claim_id}", "Claim cancelled", "A claim for your report was cancelled.", claim["report_id"])
         return claim
     except ClaimNotFoundError as exc:
-        raise HTTPException(status_code=404, detail={"code": "CLAIM_NOT_FOUND", "message": str(exc)})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "CLAIM_NOT_FOUND", "message": str(exc)},
+        ) from exc
     except ReportNotFoundError as exc:
-        raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": str(exc)})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "REPORT_NOT_FOUND", "message": str(exc)},
+        ) from exc
     except ReportCampusMismatchError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CAMPUS_MISMATCH", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
+        ) from exc
     except ClaimOwnershipError as exc:
-        raise HTTPException(status_code=403, detail={"code": "CLAIM_NOT_OWNED", "message": str(exc)})
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "CLAIM_NOT_OWNED", "message": str(exc)},
+        ) from exc
     except ClaimStateError as exc:
-        raise HTTPException(status_code=409, detail={"code": "CLAIM_INVALID_STATE", "message": str(exc)})
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "CLAIM_INVALID_STATE", "message": str(exc)},
+        ) from exc
     except ReportStateError as exc:
-        raise HTTPException(status_code=409, detail={"code": "REPORT_NOT_CANCELLABLE", "message": str(exc)})
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "REPORT_NOT_CANCELLABLE", "message": str(exc)},
+        ) from exc

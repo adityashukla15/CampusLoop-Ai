@@ -50,7 +50,7 @@ async def parse_payload(request: Request, schema):
         raise HTTPException(
             status_code=422,
             detail={"code": "VALIDATION_ERROR", "message": "Request data is invalid."},
-        )
+        ) from None
 
 
 @router.post(

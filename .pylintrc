@@ -1,0 +1,3 @@
+[TYPECHECK]
+# Alembic dynamically exposes proxy APIs; Firebase Admin re-exports Firestore symbols.
+ignored-modules=alembic.op,alembic.context,firebase_admin.firestore

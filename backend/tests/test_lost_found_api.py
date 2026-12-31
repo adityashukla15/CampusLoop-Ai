@@ -1,9 +1,9 @@
+from functools import partial
 from unittest.mock import patch
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app.core import security
+from api_test_support import user_profile_patch
 from app.main import app
 from app.modules.lost_found.image_service import (
     ImageKitFileNotFoundError,
@@ -13,22 +13,16 @@ from app.modules.lost_found.service import ReportNotFoundError, ReportStateError
 
 
 TEST_USER = {"uid": "lost-user", "email": "lost@example.com", "email_verified": True}
+AUTH_TEST_APPLICATION = app
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
 
 
-@pytest.fixture
-def authenticated_client():
-    with patch.object(security, "get_firebase_app", return_value=object()), patch.object(
-        security.auth, "verify_id_token", return_value=TEST_USER
-    ):
-        yield TestClient(app)
-
-
-def authenticate(role="STUDENT", status="ACTIVE", campus="campus-1"):
-    return patch(
-        "app.core.security.get_user_profile",
-        return_value={"uid": TEST_USER["uid"], "role": role, "status": status, "campusId": campus},
-    )
+authenticate = partial(
+    user_profile_patch,
+    TEST_USER,
+    campus_id="campus-1",
+    include_campus_id=True,
+)
 
 
 def test_lost_found_requires_authentication(authenticated_client):
@@ -154,7 +148,11 @@ def test_upload_signing_failure_returns_safe_error_without_metadata(authenticate
 def test_upload_image_rejects_cross_campus_before_upload(authenticated_client):
     from app.modules.lost_found.service import ReportCampusMismatchError
 
-    with authenticate(campus="campus-2"), patch(
+    with user_profile_patch(
+        TEST_USER,
+        campus_id="campus-2",
+        include_campus_id=True,
+    ), patch(
         "app.api.v1.lost_found.get_report",
         side_effect=ReportCampusMismatchError("different campus"),
     ), patch("app.api.v1.lost_found.upload_report_image") as upload:
@@ -232,7 +230,11 @@ def test_list_images_returns_signed_items_with_expected_schema(authenticated_cli
 
 
 def test_list_images_preserves_campus_authorization(authenticated_client):
-    with authenticate(campus="campus-2"), patch(
+    with user_profile_patch(
+        TEST_USER,
+        campus_id="campus-2",
+        include_campus_id=True,
+    ), patch(
         "app.api.v1.lost_found.list_report_images",
         side_effect=PermissionError("different campus"),
     ):

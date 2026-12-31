@@ -80,31 +80,31 @@ def get_current_user(
         raise authentication_error(
             "TOKEN_EXPIRED",
             "Authentication token has expired. Please sign in again.",
-        )
+        ) from None
 
     except auth.RevokedIdTokenError:
         raise authentication_error(
             "TOKEN_REVOKED",
             "Authentication token has been revoked. Please sign in again.",
-        )
+        ) from None
 
     except auth.UserDisabledError:
         raise authentication_error(
             "USER_DISABLED",
             "This Firebase account has been disabled.",
-        )
+        ) from None
 
     except auth.InvalidIdTokenError:
         raise authentication_error(
             "INVALID_TOKEN",
             "Authentication token is invalid.",
-        )
+        ) from None
 
     except ValueError:
         raise authentication_error(
             "INVALID_TOKEN",
             "Authentication token is invalid.",
-        )
+        ) from None
 
     except FirebaseError:
         raise HTTPException(
@@ -113,7 +113,7 @@ def get_current_user(
                 "code": "AUTH_SERVICE_UNAVAILABLE",
                 "message": "Authentication service is temporarily unavailable.",
             },
-        )
+        ) from None
 
     except RuntimeError:
         raise HTTPException(
@@ -122,7 +122,7 @@ def get_current_user(
                 "code": "AUTH_NOT_CONFIGURED",
                 "message": "Authentication service is not configured.",
             },
-        )
+        ) from None
 
 
 

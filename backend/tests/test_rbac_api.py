@@ -4,7 +4,6 @@ import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from app.core import security
 from app.core.security import require_roles
 from app.modules.auth.enums import UserRole
 
@@ -47,20 +46,7 @@ async def staff_check(
 
 rbac_test_application.include_router(rbac_test_router)
 client = TestClient(rbac_test_application)
-
-
-@pytest.fixture
-def authenticated_client():
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        return_value=TEST_USER,
-    ):
-        yield client
+AUTH_TEST_APPLICATION = client
 
 
 def make_profile(role, status="ACTIVE"):

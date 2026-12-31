@@ -1,10 +1,13 @@
-﻿from unittest.mock import patch
+﻿from functools import partial
+from unittest.mock import patch
 
 import pytest
-from fastapi.testclient import TestClient
 
+from api_test_support import (
+    QUEUE_RESPONSE,
+    user_profile_patch,
+)
 from app.main import app
-from app.core import security
 from app.modules.queues.entry_schemas import PredictionSource
 
 
@@ -13,19 +16,7 @@ TEST_USER = {
     "email": "alerts@example.com",
     "email_verified": True,
 }
-
-QUEUE_RESPONSE = {
-    "id": "queue-123",
-    "campus_id": "campus-123",
-    "name": "Library Queue",
-    "description": "Library service counter",
-    "estimated_service_minutes": 10,
-    "max_capacity": 50,
-    "is_active": True,
-    "is_paused": False,
-    "created_at": "2026-11-25T10:00:00Z",
-    "updated_at": "2026-11-25T10:00:00Z",
-}
+AUTH_TEST_APPLICATION = app
 
 ALERT_RESPONSE = {
     "queue_id": "queue-123",
@@ -47,34 +38,12 @@ ALERT_RESPONSE = {
 }
 
 
-@pytest.fixture
-def authenticated_client():
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        return_value=TEST_USER,
-    ):
-        yield TestClient(app)
-
-
-def make_profile(role, status="ACTIVE", campus_id="campus-123"):
-    return {
-        "uid": TEST_USER["uid"],
-        "role": role,
-        "status": status,
-        "campusId": campus_id,
-    }
-
-
-def authenticate_role(role, status="ACTIVE", campus_id="campus-123"):
-    return patch(
-        "app.core.security.get_user_profile",
-        return_value=make_profile(role, status, campus_id),
-    )
+authenticate_role = partial(
+    user_profile_patch,
+    TEST_USER,
+    campus_id="campus-123",
+    include_campus_id=True,
+)
 
 
 AUTH_HEADERS = {

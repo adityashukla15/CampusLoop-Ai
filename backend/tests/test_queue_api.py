@@ -1,30 +1,20 @@
-﻿from unittest.mock import patch
+﻿from functools import partial
+from unittest.mock import patch
 
 import pytest
-from fastapi.testclient import TestClient
 
+from api_test_support import (
+    QUEUE_RESPONSE,
+    user_profile_patch,
+)
 from app.main import app
-from app.core import security
-
 
 TEST_USER = {
     "uid": "queue-test-user",
     "email": "queue@example.com",
     "email_verified": True,
 }
-
-QUEUE_RESPONSE = {
-    "id": "queue-123",
-    "campus_id": "campus-123",
-    "name": "Library Queue",
-    "description": "Library service counter",
-    "estimated_service_minutes": 10,
-    "max_capacity": 50,
-    "is_active": True,
-    "is_paused": False,
-    "created_at": "2026-11-25T10:00:00Z",
-    "updated_at": "2026-11-25T10:00:00Z",
-}
+AUTH_TEST_APPLICATION = app
 
 QUEUE_PAYLOAD = {
     "name": "Library Queue",
@@ -34,34 +24,12 @@ QUEUE_PAYLOAD = {
 }
 
 
-@pytest.fixture
-def authenticated_client():
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        return_value=TEST_USER,
-    ):
-        yield TestClient(app)
-
-
-def make_profile(role, status="ACTIVE", campus_id="campus-123"):
-    return {
-        "uid": TEST_USER["uid"],
-        "role": role,
-        "status": status,
-        "campusId": campus_id,
-    }
-
-
-def authenticate_role(role, status="ACTIVE", campus_id="campus-123"):
-    return patch(
-        "app.core.security.get_user_profile",
-        return_value=make_profile(role, status, campus_id),
-    )
+authenticate_role = partial(
+    user_profile_patch,
+    TEST_USER,
+    campus_id="campus-123",
+    include_campus_id=True,
+)
 
 
 def test_admin_can_create_queue(authenticated_client):
@@ -131,7 +99,12 @@ def test_student_cannot_create_queue(authenticated_client):
 
 
 def test_staff_without_campus_cannot_create_queue(authenticated_client):
-    with authenticate_role("STAFF", campus_id=None), patch(
+    with user_profile_patch(
+        TEST_USER,
+        "STAFF",
+        campus_id=None,
+        include_campus_id=True,
+    ), patch(
         "app.api.v1.queues.create_queue",
     ) as mock_create:
         response = authenticated_client.post(
@@ -515,7 +488,12 @@ def test_admin_can_start_serving_entry_globally(authenticated_client):
 
 
 def test_staff_without_campus_cannot_start_serving(authenticated_client):
-    with authenticate_role("STAFF", campus_id=None), patch(
+    with user_profile_patch(
+        TEST_USER,
+        "STAFF",
+        campus_id=None,
+        include_campus_id=True,
+    ), patch(
         "app.api.v1.queues.start_serving",
     ) as mock_serve:
         response = authenticated_client.patch(
@@ -661,7 +639,12 @@ def test_admin_can_get_queue_status_globally(authenticated_client):
 
 
 def test_staff_without_campus_cannot_get_queue_status(authenticated_client):
-    with authenticate_role("STAFF", campus_id=None), patch(
+    with user_profile_patch(
+        TEST_USER,
+        "STAFF",
+        campus_id=None,
+        include_campus_id=True,
+    ), patch(
         "app.api.v1.queues.get_queue_status",
     ) as mock_status:
         response = authenticated_client.get(
@@ -788,7 +771,12 @@ def test_admin_can_get_queue_analytics_globally(authenticated_client):
 
 
 def test_staff_without_campus_cannot_get_queue_analytics(authenticated_client):
-    with authenticate_role("STAFF", campus_id=None), patch(
+    with user_profile_patch(
+        TEST_USER,
+        "STAFF",
+        campus_id=None,
+        include_campus_id=True,
+    ), patch(
         "app.api.v1.queues.get_queue_analytics",
     ) as mock_analytics:
         response = authenticated_client.get(
@@ -1077,7 +1065,12 @@ def test_queue_insights_from_another_campus_returns_404(authenticated_client):
 
 
 def test_staff_without_campus_cannot_get_queue_insights(authenticated_client):
-    with authenticate_role("STAFF", campus_id=None), patch(
+    with user_profile_patch(
+        TEST_USER,
+        "STAFF",
+        campus_id=None,
+        include_campus_id=True,
+    ), patch(
         "app.api.v1.queues.get_queue_insights",
     ) as mock_insights:
         response = authenticated_client.get(
@@ -1212,7 +1205,12 @@ def test_admin_getting_insights_for_missing_campus_returns_404(
 
 
 def test_staff_without_campus_cannot_get_campus_insights(authenticated_client):
-    with authenticate_role("STAFF", campus_id=None), patch(
+    with user_profile_patch(
+        TEST_USER,
+        "STAFF",
+        campus_id=None,
+        include_campus_id=True,
+    ), patch(
         "app.api.v1.queues.get_campus",
     ) as mock_get_campus, patch(
         "app.api.v1.queues.get_campus_queue_insights",

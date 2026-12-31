@@ -75,7 +75,7 @@ def validate_json_request(data: dict, model: type, aliases: tuple[str, ...] = ()
                 "code": "VALIDATION_ERROR",
                 "message": "Request data is invalid.",
             },
-        )
+        ) from None
 
 
 def clear_auth_cookies(response: Response) -> None:
@@ -95,9 +95,15 @@ async def register(request: Request, response: Response, db: AsyncSession = Depe
             registration.password,
         )
     except AuthV2Error as exc:
-        raise http_error(exc)
+        raise http_error(exc) from exc
     except IntegrityError:
-        raise HTTPException(status_code=409, detail={"code": "EMAIL_ALREADY_EXISTS", "message": "An account with this email already exists."})
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "EMAIL_ALREADY_EXISTS",
+                "message": "An account with this email already exists.",
+            },
+        ) from None
 
     set_auth_cookies(response, refresh_token)
     return {
@@ -114,7 +120,7 @@ async def login(request: Request, response: Response, db: AsyncSession = Depends
     try:
         user, session, access_token, refresh_token = await AuthV2Service(db).login(str(credentials.email).lower(), credentials.password)
     except AuthV2Error as exc:
-        raise http_error(exc)
+        raise http_error(exc) from exc
 
     set_auth_cookies(response, refresh_token)
     return {
@@ -133,7 +139,7 @@ async def refresh(request: Request, response: Response, db: AsyncSession = Depen
         user, session, access_token, refresh_token = await AuthV2Service(db).rotate_refresh(raw_refresh)
     except AuthV2Error as exc:
         clear_auth_cookies(response)
-        raise http_error(exc)
+        raise http_error(exc) from exc
 
     set_auth_cookies(response, refresh_token)
     return {
@@ -152,7 +158,7 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
     try:
         await AuthV2Service(db).logout(raw_refresh)
     except AuthV2Error as exc:
-        raise http_error(exc)
+        raise http_error(exc) from exc
     clear_auth_cookies(response)
     return {"message": "Logged out."}
 
@@ -238,7 +244,7 @@ async def confirm_password_reset(request: Request, db: AsyncSession = Depends(ge
         reset_confirm = validate_json_request(data, PasswordResetConfirmRequest, ("reset_confirm",))
         await AuthV2Service(db).confirm_password_reset(reset_confirm.token, reset_confirm.password)
     except AuthV2Error as exc:
-        raise http_error(exc)
+        raise http_error(exc) from exc
     return {"message": "Password reset completed. Existing sessions were revoked."}
 
 

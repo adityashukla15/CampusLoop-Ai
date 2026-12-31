@@ -202,7 +202,7 @@ def upload_report_image(
         raise InvalidImageError("Unsupported or invalid image content.")
     mime_type, extension = detected
 
-    firestore, db = _get_legacy_firestore()
+    _, db = _get_legacy_firestore()
     report_ref = db.collection(REPORTS_COLLECTION).document(report_id)
     snapshot = report_ref.get()
     if not snapshot.exists:
@@ -343,7 +343,7 @@ def delete_report_image(
     campus_id: str,
     actor_uid: str | None = None,
 ) -> None:
-    firestore, db = _get_legacy_firestore()
+    _, db = _get_legacy_firestore()
     report_ref = db.collection(REPORTS_COLLECTION).document(report_id)
     snapshot = report_ref.get()
     if not snapshot.exists:

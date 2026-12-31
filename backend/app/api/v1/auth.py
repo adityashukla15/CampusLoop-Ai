@@ -173,12 +173,27 @@ def update_admin_target(
     if campus_id:
         try:
             assign_user_to_campus(campus_id=campus_id, uid=uid, actor_uid=actor_uid)
-        except CampusNotFoundError:
-            raise HTTPException(status_code=404, detail={"code": "CAMPUS_NOT_FOUND", "message": "Campus does not exist."})
-        except UserNotFoundError:
-            raise HTTPException(status_code=404, detail={"code": "USER_NOT_FOUND", "message": "User does not exist."})
-        except CampusInactiveError:
-            raise HTTPException(status_code=409, detail={"code": "CAMPUS_INACTIVE", "message": "Cannot assign a user to an inactive campus."})
+        except CampusNotFoundError as exc:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "CAMPUS_NOT_FOUND",
+                    "message": "Campus does not exist.",
+                },
+            ) from exc
+        except UserNotFoundError as exc:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "USER_NOT_FOUND", "message": "User does not exist."},
+            ) from exc
+        except CampusInactiveError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "CAMPUS_INACTIVE",
+                    "message": "Cannot assign a user to an inactive campus.",
+                },
+            ) from exc
 
     try:
         profile = update_admin_user(
@@ -186,10 +201,19 @@ def update_admin_target(
             actor_uid=actor_uid,
             updates=updates,
         )
-    except AdminTargetNotFoundError:
-        raise HTTPException(status_code=404, detail={"code": "USER_NOT_FOUND", "message": "User does not exist."})
-    except AdminSelfRoleChangeError:
-        raise HTTPException(status_code=403, detail={"code": "SELF_ROLE_CHANGE", "message": "Administrators cannot change their own role."})
+    except AdminTargetNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "USER_NOT_FOUND", "message": "User does not exist."},
+        ) from exc
+    except AdminSelfRoleChangeError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "SELF_ROLE_CHANGE",
+                "message": "Administrators cannot change their own role.",
+            },
+        ) from exc
 
     return serialize_admin_user(profile)
 

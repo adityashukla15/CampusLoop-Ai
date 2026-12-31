@@ -1,10 +1,10 @@
 ﻿from datetime import datetime, timezone
+from functools import partial
 from unittest.mock import patch
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app.core import security
+from api_test_support import user_profile_patch
 from app.main import app
 from app.modules.announcements.service import AnnouncementCampusMismatchError
 
@@ -14,6 +14,7 @@ TEST_USER = {
     "email": "announcement@example.com",
     "email_verified": True,
 }
+AUTH_TEST_APPLICATION = app
 
 HEADERS = {"Authorization": "Bearer valid-test-token"}
 
@@ -37,30 +38,12 @@ ANNOUNCEMENT_RESPONSE = {
 }
 
 
-@pytest.fixture
-def authenticated_client():
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        return_value=TEST_USER,
-    ):
-        yield TestClient(app)
-
-
-def authenticate_role(role="STUDENT", status="ACTIVE", campus="campus-1"):
-    return patch(
-        "app.core.security.get_user_profile",
-        return_value={
-            "uid": TEST_USER["uid"],
-            "role": role,
-            "status": status,
-            "campusId": campus,
-        },
-    )
+authenticate_role = partial(
+    user_profile_patch,
+    TEST_USER,
+    campus_id="campus-1",
+    include_campus_id=True,
+)
 
 
 def test_announcements_require_authentication(authenticated_client):
@@ -206,7 +189,12 @@ def test_student_cannot_view_announcement_outside_target_audience(
 
 
 def test_cross_campus_announcement_hides_existence(authenticated_client):
-    with authenticate_role("STUDENT", campus="campus-2"), patch(
+    with user_profile_patch(
+        TEST_USER,
+        "STUDENT",
+        campus_id="campus-2",
+        include_campus_id=True,
+    ), patch(
         "app.api.v1.announcements.get_announcement",
         side_effect=AnnouncementCampusMismatchError(
             "Announcement belongs to another campus."
@@ -224,7 +212,12 @@ def test_cross_campus_announcement_hides_existence(authenticated_client):
 def test_cross_campus_announcement_update_hides_existence(
     authenticated_client,
 ):
-    with authenticate_role("FACULTY", campus="campus-2"), patch(
+    with user_profile_patch(
+        TEST_USER,
+        "FACULTY",
+        campus_id="campus-2",
+        include_campus_id=True,
+    ), patch(
         "app.api.v1.announcements.update_announcement",
         side_effect=AnnouncementCampusMismatchError(
             "Announcement belongs to another campus."

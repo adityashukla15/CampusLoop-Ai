@@ -1,10 +1,10 @@
+from functools import partial
 from unittest.mock import patch
 
 import pytest
-from fastapi.testclient import TestClient
 
+from api_test_support import user_profile_patch
 from app.main import app
-from app.core import security
 from app.core.device_tokens import DeviceTokenEncryptionError
 from app.modules.notifications.service import DeviceNotFoundError
 
@@ -14,6 +14,7 @@ TEST_USER = {
     "email": "device@example.com",
     "email_verified": True,
 }
+AUTH_TEST_APPLICATION = app
 
 DEVICE_RESPONSE = {
     "device_id": "hashed-device-token-123",
@@ -24,35 +25,19 @@ DEVICE_RESPONSE = {
 DEVICE_TOKEN = "test-fcm-token-do-not-expose"
 
 
-@pytest.fixture
-def authenticated_client(monkeypatch):
+@pytest.fixture(autouse=True)
+def enable_fcm_for_device_tests(monkeypatch):
+    """Enable the mocked FCM integration for this test module."""
     monkeypatch.setattr("app.core.config.settings.FCM_ENABLED", True)
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        return_value=TEST_USER,
-    ):
-        yield TestClient(app)
 
 
-def make_profile(status="ACTIVE"):
-    return {
-        "uid": TEST_USER["uid"],
-        "role": "STUDENT",
-        "status": status,
-        "campusId": "campus-123",
-    }
-
-
-def authenticate_profile(status="ACTIVE"):
-    return patch(
-        "app.core.security.get_user_profile",
-        return_value=make_profile(status),
-    )
+authenticate_profile = partial(
+    user_profile_patch,
+    TEST_USER,
+    "STUDENT",
+    campus_id="campus-123",
+    include_campus_id=True,
+)
 
 
 def auth_headers():

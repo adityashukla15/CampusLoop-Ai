@@ -20,6 +20,6 @@ jobs:
         python -m pip install -r backend/requirements-firebase.txt pylint
     - name: Analysing the code with pylint
       env:
-        PYTHONPATH: backend:backend/scripts
+        PYTHONPATH: backend:backend/scripts:backend/tests
       run: |
         pylint $(git ls-files '*.py')

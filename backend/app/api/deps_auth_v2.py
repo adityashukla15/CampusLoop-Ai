@@ -32,9 +32,17 @@ async def get_auth_v2_user(
         user_id = UUID(payload["sub"])
         session_id = UUID(payload["sid"])
     except jwt.ExpiredSignatureError:
-        raise auth_error(401, "TOKEN_EXPIRED", "Access token has expired.")
+        raise auth_error(
+            401,
+            "TOKEN_EXPIRED",
+            "Access token has expired.",
+        ) from None
     except (jwt.InvalidTokenError, KeyError, ValueError):
-        raise auth_error(401, "INVALID_TOKEN", "Access token is invalid.")
+        raise auth_error(
+            401,
+            "INVALID_TOKEN",
+            "Access token is invalid.",
+        ) from None
 
     user = await db.get(User, user_id)
     session = await db.get(AuthSession, session_id)

@@ -1,17 +1,17 @@
-﻿from unittest.mock import patch
+﻿from functools import partial
+from unittest.mock import patch
 
 import pytest
-from fastapi.testclient import TestClient
 
+from api_test_support import user_profile_patch
 from app.main import app
-from app.core import security
-
-
 TEST_USER = {
     "uid": "campus-test-user",
     "email": "campus@example.com",
     "email_verified": True,
 }
+AUTH_TEST_APPLICATION = app
+
 
 CAMPUS_PAYLOAD = {
     "name": "Techno India University",
@@ -37,33 +37,7 @@ CAMPUS_RESPONSE = {
 }
 
 
-@pytest.fixture
-def authenticated_client():
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        return_value=TEST_USER,
-    ):
-        yield TestClient(app)
-
-
-def make_profile(role, status="ACTIVE"):
-    return {
-        "uid": TEST_USER["uid"],
-        "role": role,
-        "status": status,
-    }
-
-
-def authenticate_role(role, status="ACTIVE"):
-    return patch(
-        "app.core.security.get_user_profile",
-        return_value=make_profile(role, status),
-    )
+authenticate_role = partial(user_profile_patch, TEST_USER)
 
 
 @pytest.mark.parametrize(

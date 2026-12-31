@@ -47,14 +47,14 @@ def create_new_campus(
         return create_campus(
             campus_data.model_dump()
         )
-    except CampusCodeAlreadyExistsError:
+    except CampusCodeAlreadyExistsError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "code": "CAMPUS_CODE_ALREADY_EXISTS",
                 "message": "A campus with this code already exists.",
             },
-        )
+        ) from exc
 
 
 @router.get(
@@ -136,23 +136,23 @@ def update_existing_campus(
     try:
         return update_campus(campus_id, updates)
 
-    except CampusNotFoundError:
+    except CampusNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "CAMPUS_NOT_FOUND",
                 "message": "Campus does not exist.",
             },
-        )
+        ) from exc
 
-    except CampusCodeAlreadyExistsError:
+    except CampusCodeAlreadyExistsError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "code": "CAMPUS_CODE_ALREADY_EXISTS",
                 "message": "A campus with this code already exists.",
             },
-        )
+        ) from exc
 
 
 @router.put(
@@ -172,29 +172,29 @@ def assign_campus_member(
             actor_uid=campus_user["firebase_user"]["uid"],
         )
 
-    except CampusNotFoundError:
+    except CampusNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "CAMPUS_NOT_FOUND",
                 "message": "Campus does not exist.",
             },
-        )
+        ) from exc
 
-    except UserNotFoundError:
+    except UserNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "USER_NOT_FOUND",
                 "message": "User does not exist.",
             },
-        )
+        ) from exc
 
-    except CampusInactiveError:
+    except CampusInactiveError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "code": "CAMPUS_INACTIVE",
                 "message": "Cannot assign a user to an inactive campus.",
             },
-        )
+        ) from exc

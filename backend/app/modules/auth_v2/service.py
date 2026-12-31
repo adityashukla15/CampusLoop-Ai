@@ -212,7 +212,11 @@ class AuthV2Service:
             payload = decode_password_reset_token(raw_token, self.settings)
             user_id = UUID(payload["sub"])
         except (jwt.InvalidTokenError, ValueError):
-            raise AuthV2Error(400, "INVALID_RESET_TOKEN", "Password reset token is invalid or expired.")
+            raise AuthV2Error(
+                400,
+                "INVALID_RESET_TOKEN",
+                "Password reset token is invalid or expired.",
+            ) from None
 
         token_hash = sha256_token(raw_token)
         record = await self.session.scalar(

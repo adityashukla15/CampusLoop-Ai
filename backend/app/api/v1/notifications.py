@@ -172,14 +172,14 @@ def mark_my_notification_as_read(
             user_id=user_id,
             notification_id=notification_id,
         )
-    except NotificationNotFoundError:
+    except NotificationNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "NOTIFICATION_NOT_FOUND",
                 "message": "Notification does not exist.",
             },
-        )
+        ) from exc
 
 
 @router.post(
@@ -222,7 +222,7 @@ def register_my_device(
                 "code": "DEVICE_TOKEN_ALREADY_REGISTERED",
                 "message": "This device token is already registered.",
             },
-        )
+        ) from None
 
 
 @router.get(
@@ -268,14 +268,14 @@ def delete_my_device(
             user_id=user_id,
             device_id=device_id,
         )
-    except DeviceNotFoundError:
+    except DeviceNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "DEVICE_NOT_FOUND",
                 "message": "Device does not exist.",
             },
-        )
+        ) from exc
 
     return {"message": "Device removed successfully."}
 

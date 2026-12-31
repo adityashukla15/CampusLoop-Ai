@@ -450,7 +450,7 @@ def register_device(
                     "lastSeenAt": firestore.SERVER_TIMESTAMP,
                 }
             )
-        except AlreadyExists:
+        except AlreadyExists as exc:
             # The deterministic document was created concurrently.
             conflicting = device_ref.get()
             if (
@@ -459,7 +459,7 @@ def register_device(
             ):
                 raise ValueError(
                     "This device token is already registered."
-                )
+                ) from exc
             _reactivate_device(
                 device_ref,
                 device_data.platform.value,
@@ -1197,10 +1197,10 @@ def process_notification_outbox(
                         result["skipped"] += 1
                     else:
                         result["retried" if retried else "failed"] += 1
-                except Exception as exc:
+                except Exception as state_error:
                     logger.error(
                         "Notification outbox job state could not be updated (%s).",
-                        type(exc).__name__,
+                        type(state_error).__name__,
                     )
                     result["failed"] += 1
             else:

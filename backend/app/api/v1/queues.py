@@ -149,23 +149,23 @@ def create_new_queue(
             queue_data=queue_data.model_dump(),
         )
 
-    except CampusNotFoundError:
+    except CampusNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "CAMPUS_NOT_FOUND",
                 "message": "Campus does not exist.",
             },
-        )
+        ) from exc
 
-    except CampusInactiveError:
+    except CampusInactiveError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "code": "CAMPUS_INACTIVE",
                 "message": "Cannot create a queue for an inactive campus.",
             },
-        )
+        ) from exc
 
 
 @router.get(
@@ -255,36 +255,36 @@ def join_queue_entry(
             student_uid=campus_user["firebase_user"]["uid"],
             student_campus_id=student_campus_id,
         )
-    except EntryQueueNotFoundError:
+    except EntryQueueNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "QUEUE_NOT_FOUND", "message": "Queue does not exist."},
-        )
-    except QueueInactiveError:
+        ) from exc
+    except QueueInactiveError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "QUEUE_INACTIVE", "message": "This queue is not active."},
-        )
-    except QueuePausedError:
+        ) from exc
+    except QueuePausedError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "QUEUE_PAUSED", "message": "This queue is paused."},
-        )
-    except DuplicateActiveQueueEntryError:
+        ) from exc
+    except DuplicateActiveQueueEntryError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "DUPLICATE_ACTIVE_ENTRY", "message": "You already have an active entry in this queue."},
-        )
-    except QueueCapacityReachedError:
+        ) from exc
+    except QueueCapacityReachedError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "QUEUE_CAPACITY_REACHED", "message": "This queue has reached capacity."},
-        )
-    except ValueError:
+        ) from exc
+    except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"code": "CAMPUS_MISMATCH", "message": "This queue belongs to another campus."},
-        )
+        ) from exc
 
 
 @router.get(
@@ -327,21 +327,21 @@ def cancel_my_queue_entry(
             entry_id=entry_id,
             student_uid=campus_user["firebase_user"]["uid"],
         )
-    except QueueEntryNotFoundError:
+    except QueueEntryNotFoundError as exc:
         raise HTTPException(
             status_code=404,
             detail={"code": "ENTRY_NOT_FOUND", "message": "Queue entry does not exist."},
-        )
-    except QueueEntryOwnershipError:
+        ) from exc
+    except QueueEntryOwnershipError as exc:
         raise HTTPException(
             status_code=403,
             detail={"code": "ENTRY_NOT_OWNED", "message": "You cannot cancel another student's entry."},
-        )
-    except QueueEntryStateError:
+        ) from exc
+    except QueueEntryStateError as exc:
         raise HTTPException(
             status_code=409,
             detail={"code": "INVALID_ENTRY_STATE", "message": "Only waiting entries can be cancelled."},
-        )
+        ) from exc
 
 
 @router.patch(
@@ -362,21 +362,21 @@ def serve_queue_entry(
             entry_id=entry_id,
             campus_id=campus_id,
         )
-    except (QueueEntryNotFoundError, QueueNotFoundError):
+    except (QueueEntryNotFoundError, QueueNotFoundError) as exc:
         raise HTTPException(
             status_code=404,
             detail={"code": "ENTRY_NOT_FOUND", "message": "Queue entry or its queue does not exist."},
-        )
-    except QueueEntryCampusMismatchError:
+        ) from exc
+    except QueueEntryCampusMismatchError as exc:
         raise HTTPException(
             status_code=403,
             detail={"code": "CAMPUS_MISMATCH", "message": "This entry belongs to another campus."},
-        )
-    except QueueEntryStateError:
+        ) from exc
+    except QueueEntryStateError as exc:
         raise HTTPException(
             status_code=409,
             detail={"code": "INVALID_ENTRY_STATE", "message": "Only waiting entries can be served."},
-        )
+        ) from exc
 
 
 @router.patch(
@@ -397,21 +397,21 @@ def complete_serving_entry(
             entry_id=entry_id,
             campus_id=campus_id,
         )
-    except (QueueEntryNotFoundError, QueueNotFoundError):
+    except (QueueEntryNotFoundError, QueueNotFoundError) as exc:
         raise HTTPException(
             status_code=404,
             detail={"code": "ENTRY_NOT_FOUND", "message": "Queue entry or its queue does not exist."},
-        )
-    except QueueEntryCampusMismatchError:
+        ) from exc
+    except QueueEntryCampusMismatchError as exc:
         raise HTTPException(
             status_code=403,
             detail={"code": "CAMPUS_MISMATCH", "message": "This entry belongs to another campus."},
-        )
-    except QueueEntryStateError:
+        ) from exc
+    except QueueEntryStateError as exc:
         raise HTTPException(
             status_code=409,
             detail={"code": "INVALID_ENTRY_STATE", "message": "Only serving entries can be completed."},
-        )
+        ) from exc
 @router.get(
     "/{queue_id}/analytics",
     response_model=QueueAnalyticsResponse,
@@ -435,14 +435,14 @@ def get_queue_analytics_endpoint(
             days=days,
         )
 
-    except (QueueNotFoundError, QueueCampusMismatchError):
+    except (QueueNotFoundError, QueueCampusMismatchError) as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "QUEUE_NOT_FOUND",
                 "message": "Queue does not exist.",
             },
-        )
+        ) from exc
 
 
 @router.get(
@@ -466,23 +466,23 @@ def get_queue_status_endpoint(
             campus_id=campus_id,
         )
 
-    except QueueNotFoundError:
+    except QueueNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "QUEUE_NOT_FOUND",
                 "message": "Queue does not exist.",
             },
-        )
+        ) from exc
 
-    except QueueCampusMismatchError:
+    except QueueCampusMismatchError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "QUEUE_NOT_FOUND",
                 "message": "Queue does not exist.",
             },
-        )
+        ) from exc
 
 
 
@@ -596,14 +596,14 @@ def get_queue_insights_endpoint(
             campus_id=campus_id,
             days=days,
         )
-    except (QueueNotFoundError, QueueCampusMismatchError):
+    except (QueueNotFoundError, QueueCampusMismatchError) as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "QUEUE_NOT_FOUND",
                 "message": "Queue does not exist.",
             },
-        )
+        ) from exc
 
 
 @router.get(
@@ -654,23 +654,23 @@ def update_existing_queue(
             campus_id=campus_id,
         )
 
-    except QueueNotFoundError:
+    except QueueNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "QUEUE_NOT_FOUND",
                 "message": "Queue does not exist.",
             },
-        )
+        ) from exc
 
-    except QueueCampusMismatchError:
+    except QueueCampusMismatchError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "QUEUE_NOT_FOUND",
                 "message": "Queue does not exist.",
             },
-        )
+        ) from exc
 
 
 @router.patch(
@@ -697,23 +697,23 @@ def pause_or_resume_queue(
             campus_id=campus_id,
         )
 
-    except QueueNotFoundError:
+    except QueueNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "QUEUE_NOT_FOUND",
                 "message": "Queue does not exist.",
             },
-        )
+        ) from exc
 
-    except QueueCampusMismatchError:
+    except QueueCampusMismatchError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "QUEUE_NOT_FOUND",
                 "message": "Queue does not exist.",
             },
-        )
+        ) from exc
 
 @router.post(
     "/{queue_id}/alerts/evaluate",
@@ -755,11 +755,11 @@ def evaluate_queue_alerts_endpoint(
             delay_threshold_minutes=delay_threshold_minutes,
             overload_threshold_percent=overload_threshold_percent,
         )
-    except (ValueError, PermissionError):
+    except (ValueError, PermissionError) as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
                 "code": "QUEUE_NOT_FOUND",
                 "message": "Queue does not exist.",
             },
-        )
+        ) from exc

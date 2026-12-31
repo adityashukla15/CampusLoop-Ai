@@ -1,8 +1,11 @@
+"""Integration tests for PostgreSQL-backed API endpoints."""
+
 import asyncio
 import base64
 import json
 import os
 from datetime import date, datetime, timedelta, timezone
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
@@ -23,6 +26,7 @@ from app.models.identity import AuthSession, User, UserRole, UserStatus
 from app.models.lost_found import LostFoundReport
 from app.models.notifications import UserDevice
 from app.models.queues import Queue, QueueCounter
+from app.modules.lost_found.image_service import ImageKitConfigurationError
 
 
 RUN_POSTGRES_TESTS = os.environ.get("RUN_POSTGRES_MODEL_TESTS") == "1"
@@ -619,6 +623,42 @@ def test_lost_found_claim_review_and_campus_isolation(feature_client, seeded):
         headers=auth(student_token),
     )
     assert matches.status_code == 200
+
+
+def test_image_upload_hides_provider_configuration_details(
+    feature_client,
+    seeded,
+):
+    """Keep image-provider configuration details out of API responses."""
+    report = feature_client.post(
+        "/api/v1/auth-v2/lost-found/reports",
+        headers=auth(seeded["tokens"]["STUDENT"]),
+        json={
+            "report_type": "FOUND",
+            "item_title": "Umbrella",
+            "description": "A black umbrella found near the library.",
+            "category": "OTHER",
+            "location": "Main Library",
+            "lost_found_date": str(date.today()),
+        },
+    )
+    assert report.status_code == 201
+
+    with patch(
+        "app.api.v1.postgres_features.get_imagekit_client",
+        side_effect=ImageKitConfigurationError(
+            "private provider configuration details"
+        ),
+    ):
+        response = feature_client.post(
+            f"/api/v1/auth-v2/lost-found/reports/{report.json()['id']}/images",
+            headers=auth(seeded["tokens"]["STUDENT"]),
+            files={"file": ("umbrella.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+        )
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["message"] == "Image storage is not configured."
+    assert "private provider configuration details" not in response.text
 
 
 def test_announcement_event_and_notification_routes(feature_client, seeded):

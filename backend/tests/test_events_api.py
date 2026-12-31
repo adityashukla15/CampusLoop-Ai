@@ -1,10 +1,10 @@
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from unittest.mock import patch
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app.core import security
+from api_test_support import user_profile_patch
 from app.main import app
 from app.modules.events.service import (
     DuplicateRegistrationError,
@@ -21,6 +21,7 @@ TEST_USER = {
     "email": "event-user@example.com",
     "email_verified": True,
 }
+AUTH_TEST_APPLICATION = app
 HEADERS = {"Authorization": "Bearer test-token"}
 NOW = datetime.now(timezone.utc)
 
@@ -64,30 +65,12 @@ def event_payload(**overrides):
     return result
 
 
-@pytest.fixture
-def authenticated_client():
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        return_value=TEST_USER,
-    ):
-        yield TestClient(app)
-
-
-def authenticate_role(role="STUDENT", user_status="ACTIVE", campus="campus-1"):
-    return patch(
-        "app.core.security.get_user_profile",
-        return_value={
-            "uid": TEST_USER["uid"],
-            "role": role,
-            "status": user_status,
-            "campusId": campus,
-        },
-    )
+authenticate_role = partial(
+    user_profile_patch,
+    TEST_USER,
+    campus_id="campus-1",
+    include_campus_id=True,
+)
 
 
 def test_events_require_authentication(authenticated_client):
@@ -96,7 +79,7 @@ def test_events_require_authentication(authenticated_client):
 
 
 def test_suspended_user_cannot_access_events(authenticated_client):
-    with authenticate_role(user_status="SUSPENDED"), patch(
+    with authenticate_role(status="SUSPENDED"), patch(
         "app.api.v1.events.list_events",
     ) as mock_list:
         response = authenticated_client.get(
@@ -216,7 +199,12 @@ def test_student_cannot_retrieve_event_outside_audience(authenticated_client):
 
 
 def test_cross_campus_event_retrieval_hides_existence(authenticated_client):
-    with authenticate_role("STUDENT", campus="campus-2"), patch(
+    with user_profile_patch(
+        TEST_USER,
+        "STUDENT",
+        campus_id="campus-2",
+        include_campus_id=True,
+    ), patch(
         "app.api.v1.events.get_event",
         side_effect=EventCampusMismatchError("belongs to another campus"),
     ):
@@ -252,7 +240,12 @@ def test_cross_campus_event_actions_hide_existence(
     service_function,
     kwargs,
 ):
-    with authenticate_role("FACULTY", campus="campus-2"), patch(
+    with user_profile_patch(
+        TEST_USER,
+        "FACULTY",
+        campus_id="campus-2",
+        include_campus_id=True,
+    ), patch(
         f"app.api.v1.events.{service_function}",
         side_effect=EventCampusMismatchError(
             "Event belongs to another campus."

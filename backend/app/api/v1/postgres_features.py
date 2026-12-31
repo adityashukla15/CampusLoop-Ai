@@ -89,7 +89,11 @@ async def parse_payload(request: Request, schema):
     try:
         return schema.model_validate(await request.json())
     except ValidationError:
-        raise error(422, "VALIDATION_ERROR", "Request data is invalid.")
+        raise error(
+            422,
+            "VALIDATION_ERROR",
+            "Request data is invalid.",
+        ) from None
 
 
 def ensure_campus(user: User) -> UUID:
@@ -1054,7 +1058,11 @@ async def list_report_images(
         try:
             url = build_signed_url(image.provider_file_id)
         except Exception:
-            raise error(503, "IMAGE_SERVICE_UNAVAILABLE", "Signed image URL is temporarily unavailable.")
+            raise error(
+                503,
+                "IMAGE_SERVICE_UNAVAILABLE",
+                "Signed image URL is temporarily unavailable.",
+            ) from None
         images.append({
             "image_id": str(image.id),
             "signed_url": url,
@@ -1101,10 +1109,18 @@ async def upload_report_image(
             use_unique_file_name=True,
             is_private_file=True,
         )
-    except ImageKitConfigurationError as exc:
-        raise error(503, "IMAGE_SERVICE_NOT_CONFIGURED", str(exc))
+    except ImageKitConfigurationError:
+        raise error(
+            503,
+            "IMAGE_SERVICE_NOT_CONFIGURED",
+            "Image storage is not configured.",
+        ) from None
     except Exception:
-        raise error(502, "IMAGE_UPLOAD_FAILED", "Image upload failed.")
+        raise error(
+            502,
+            "IMAGE_UPLOAD_FAILED",
+            "Image upload failed.",
+        ) from None
     file_id = response.file_id if hasattr(response, "file_id") else response.get("file_id")
     file_path = response.file_path if hasattr(response, "file_path") else response.get("file_path")
     if not file_id or not file_path:
@@ -1940,7 +1956,7 @@ async def list_notifications(
     total = await db.scalar(
         select(func.count()).select_from(Notification).where(Notification.user_id == user.id)
     )
-    unread_count = await db.scalar(
+    unread_total = await db.scalar(
         select(func.count()).select_from(Notification).where(
             Notification.user_id == user.id,
             Notification.is_read == False,
@@ -1948,7 +1964,7 @@ async def list_notifications(
     )
     return {
         "items": items,
-        "unread_count": unread_count or 0,
+        "unread_count": unread_total or 0,
         "total": total or 0,
     }
 

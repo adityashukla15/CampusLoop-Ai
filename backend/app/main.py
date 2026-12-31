@@ -28,7 +28,7 @@ configure_logging(
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_app: FastAPI):
     yield
     await dispose_database()
 
