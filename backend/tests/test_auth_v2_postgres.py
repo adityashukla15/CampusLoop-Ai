@@ -104,6 +104,20 @@ def test_registration_duplicate_login_hash_and_profile():
                 await service.login(email, "Wrong-Password-123")
             assert invalid.value.code == "INVALID_CREDENTIALS"
 
+            imported_admin = User(
+                email=f"imported-admin-{uuid4().hex}@example.test",
+                password_hash=None,
+                display_name="Imported Admin",
+                role=UserRole.ADMIN,
+                status=UserStatus.ACTIVE,
+            )
+            db.add(imported_admin)
+            await db.commit()
+            with pytest.raises(AuthV2Error) as missing_password:
+                await service.login(imported_admin.email, "Any-Password-123")
+            assert missing_password.value.status_code == 401
+            assert missing_password.value.code == "INVALID_CREDENTIALS"
+
         await engine.dispose()
 
     asyncio.run(exercise())

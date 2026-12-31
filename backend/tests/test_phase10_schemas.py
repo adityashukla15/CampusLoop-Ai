@@ -30,7 +30,47 @@ def test_announcement_create_defaults():
 
     assert data.category.value == "GENERAL"
     assert data.priority == AnnouncementPriority.NORMAL
-    assert set(data.target_roles) == set(AudienceRole)
+    assert set(data.target_roles) == {
+        AudienceRole.STUDENT,
+        AudienceRole.FACULTY,
+        AudienceRole.STAFF,
+    }
+
+
+@pytest.mark.parametrize(
+    "category",
+    [
+        "GENERAL",
+        "ACADEMIC",
+        "EXAMINATION",
+        "PLACEMENT",
+        "HOLIDAY",
+        "EMERGENCY",
+        "OTHER",
+        "EXAM",
+        "EVENT",
+        "SAFETY",
+        "MAINTENANCE",
+    ],
+)
+def test_announcement_create_accepts_current_and_legacy_categories(category):
+    data = AnnouncementCreate(
+        title="Important Notice",
+        body="Please check the campus portal.",
+        category=category,
+    )
+
+    assert data.category.value == category
+
+
+def test_announcement_create_accepts_admin_as_a_target_role():
+    data = AnnouncementCreate(
+        title="Administrator Notice",
+        body="This notice includes administrators.",
+        target_roles=[AudienceRole.ADMIN],
+    )
+
+    assert data.target_roles == [AudienceRole.ADMIN]
 
 
 def test_announcement_create_normalizes_text():

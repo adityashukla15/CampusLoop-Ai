@@ -13,6 +13,11 @@ from app.models.base import TimestampMixin, UUIDMixin
 class AnnouncementCategory(str, Enum):
     GENERAL = "GENERAL"
     ACADEMIC = "ACADEMIC"
+    EXAMINATION = "EXAMINATION"
+    PLACEMENT = "PLACEMENT"
+    HOLIDAY = "HOLIDAY"
+    EMERGENCY = "EMERGENCY"
+    OTHER = "OTHER"
     EXAM = "EXAM"
     EVENT = "EVENT"
     SAFETY = "SAFETY"

@@ -5,6 +5,7 @@ class AudienceRole(str, Enum):
     STUDENT = "STUDENT"
     FACULTY = "FACULTY"
     STAFF = "STAFF"
+    ADMIN = "ADMIN"
 
 
 class AnnouncementPriority(str, Enum):
@@ -28,3 +29,7 @@ class AnnouncementCategory(str, Enum):
     HOLIDAY = "HOLIDAY"
     EMERGENCY = "EMERGENCY"
     OTHER = "OTHER"
+    EXAM = "EXAM"
+    EVENT = "EVENT"
+    SAFETY = "SAFETY"
+    MAINTENANCE = "MAINTENANCE"

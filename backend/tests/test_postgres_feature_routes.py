@@ -11,7 +11,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.core.auth_v2 import create_access_token
+from app.core.auth_v2 import create_access_token, decode_access_token
 from app.core.config import settings
 from app.core.device_tokens import decrypt_device_token
 from app.database.session import get_db
@@ -121,7 +121,23 @@ def seeded(db_engine, feature_client):
                 role=UserRole.FACULTY,
                 status=UserStatus.ACTIVE,
             )
-            session.add_all([campus, admin, student, faculty])
+            unassigned_admin = User(
+                email=f"unassigned-admin-{uuid4().hex}@example.com",
+                password_hash="unused",
+                display_name="Unassigned Admin",
+                role=UserRole.ADMIN,
+                status=UserStatus.ACTIVE,
+                campus_id=None,
+            )
+            suspended_admin = User(
+                email=f"suspended-admin-{uuid4().hex}@example.com",
+                password_hash="unused",
+                display_name="Suspended Admin",
+                role=UserRole.ADMIN,
+                status=UserStatus.SUSPENDED,
+                campus_id=None,
+            )
+            session.add_all([campus, admin, student, faculty, unassigned_admin, suspended_admin])
             await session.flush()
             student.campus_id = campus.id
             admin.campus_id = campus.id
@@ -137,6 +153,22 @@ def seeded(db_engine, feature_client):
                 await session.flush()
                 token = create_access_token(user.id, user.role.value, auth_session.id, settings)
                 tokens[user.role.value] = token
+            for key, user in (
+                ("ADMIN_UNASSIGNED", unassigned_admin),
+                ("ADMIN_SUSPENDED", suspended_admin),
+            ):
+                auth_session = AuthSession(
+                    user_id=user.id,
+                    expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+                )
+                session.add(auth_session)
+                await session.flush()
+                tokens[key] = create_access_token(
+                    user.id,
+                    user.role.value,
+                    auth_session.id,
+                    settings,
+                )
             await session.commit()
             return {
                 "campus": campus,
@@ -744,6 +776,173 @@ def test_announcement_event_and_notification_routes(feature_client, seeded):
         headers=auth(student_token),
     )
     assert unread.status_code == 200
+
+
+def test_announcement_categories_crud_filters_and_validates_payloads(
+    feature_client,
+    seeded,
+):
+    admin_token = seeded["tokens"]["ADMIN"]
+    categories = [
+        "GENERAL",
+        "ACADEMIC",
+        "EXAMINATION",
+        "PLACEMENT",
+        "HOLIDAY",
+        "EMERGENCY",
+        "OTHER",
+        "EXAM",
+        "EVENT",
+        "SAFETY",
+        "MAINTENANCE",
+    ]
+    priorities = ["LOW", "NORMAL", "HIGH", "URGENT"]
+    expires_at = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+    announcement_ids = {}
+
+    for index, category in enumerate(categories):
+        created = feature_client.post(
+            "/api/v1/auth-v2/announcements",
+            headers=auth(admin_token),
+            json={
+                "title": f"Notice {category}",
+                "body": f"Details for the {category} announcement.",
+                "category": category,
+                "priority": priorities[index % len(priorities)],
+                "target_roles": ["ADMIN", "FACULTY"],
+                "expires_at": expires_at,
+            },
+        )
+        assert created.status_code == 201, created.text
+        assert created.json()["category"] == category
+        assert created.json()["priority"] == priorities[index % len(priorities)]
+        assert created.json()["target_roles"] == ["ADMIN", "FACULTY"]
+        assert datetime.fromisoformat(created.json()["expires_at"]).tzinfo is not None
+        announcement_ids[category] = created.json()["id"]
+
+        filtered = feature_client.get(
+            f"/api/v1/auth-v2/announcements?category={category}",
+            headers=auth(admin_token),
+        )
+        assert filtered.status_code == 200
+        assert any(item["id"] == announcement_ids[category] for item in filtered.json())
+
+    detail = feature_client.get(
+        f"/api/v1/auth-v2/announcements/{announcement_ids['EXAM']}",
+        headers=auth(admin_token),
+    )
+    assert detail.status_code == 200
+    assert detail.json()["category"] == "EXAM"
+
+    updated_expiry = (datetime.now(timezone.utc) + timedelta(days=4)).isoformat()
+    updated = feature_client.patch(
+        f"/api/v1/auth-v2/announcements/{announcement_ids['EXAM']}",
+        headers=auth(admin_token),
+        json={
+            "category": "PLACEMENT",
+            "priority": "URGENT",
+            "target_roles": ["ADMIN", "STAFF"],
+            "expires_at": updated_expiry,
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["category"] == "PLACEMENT"
+    assert updated.json()["priority"] == "URGENT"
+    assert updated.json()["target_roles"] == ["ADMIN", "STAFF"]
+    assert datetime.fromisoformat(updated.json()["expires_at"]).tzinfo is not None
+
+    placement_filter = feature_client.get(
+        "/api/v1/auth-v2/announcements?category=PLACEMENT&priority=URGENT",
+        headers=auth(admin_token),
+    )
+    assert placement_filter.status_code == 200
+    assert announcement_ids["EXAM"] in {item["id"] for item in placement_filter.json()}
+
+    cleared_expiry = feature_client.patch(
+        f"/api/v1/auth-v2/announcements/{announcement_ids['EXAM']}",
+        headers=auth(admin_token),
+        json={"expires_at": None},
+    )
+    assert cleared_expiry.status_code == 200
+    assert cleared_expiry.json()["expires_at"] is None
+
+    invalid_payloads = [
+        {"category": "UNKNOWN"},
+        {"priority": "CRITICAL"},
+        {"target_roles": []},
+        {"target_roles": ["SUPERUSER"]},
+        {"expires_at": datetime.now().isoformat()},
+        {"expires_at": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()},
+    ]
+    for invalid_field in invalid_payloads:
+        response = feature_client.post(
+            "/api/v1/auth-v2/announcements",
+            headers=auth(admin_token),
+            json={
+                "title": "Invalid Notice",
+                "body": "This payload should be rejected.",
+                **invalid_field,
+            },
+        )
+        assert response.status_code == 422
+
+    for invalid_update in (
+        {"priority": None},
+        {"target_roles": []},
+        {"category": "UNKNOWN"},
+        {"expires_at": datetime.now().isoformat()},
+    ):
+        response = feature_client.patch(
+            f"/api/v1/auth-v2/announcements/{announcement_ids['EXAM']}",
+            headers=auth(admin_token),
+            json=invalid_update,
+        )
+        assert response.status_code == 422
+
+
+def test_admin_lists_do_not_require_campus_but_suspended_accounts_are_rejected(
+    feature_client,
+    seeded,
+):
+    endpoints = (
+        "/api/v1/auth-v2/queues",
+        "/api/v1/auth-v2/events",
+        "/api/v1/auth-v2/announcements",
+        "/api/v1/auth-v2/lost-found/reports",
+    )
+    unassigned_admin = auth(seeded["tokens"]["ADMIN_UNASSIGNED"])
+    suspended_admin = auth(seeded["tokens"]["ADMIN_SUSPENDED"])
+
+    for endpoint in endpoints:
+        response = feature_client.get(endpoint, headers=unassigned_admin)
+        assert response.status_code == 200, (endpoint, response.text)
+
+        suspended_response = feature_client.get(endpoint, headers=suspended_admin)
+        assert suspended_response.status_code == 403
+        assert suspended_response.json()["detail"]["code"] == "ACCOUNT_SUSPENDED"
+
+
+def test_database_admin_role_is_used_even_if_access_token_claim_is_stale(
+    feature_client,
+    seeded,
+    db_engine,
+):
+    token = seeded["tokens"]["STUDENT"]
+    assert decode_access_token(token, settings)["role"] == "STUDENT"
+
+    async def promote_user():
+        async with async_sessionmaker(db_engine, expire_on_commit=False)() as session:
+            student = await session.get(User, seeded["student"].id)
+            student.role = UserRole.ADMIN
+            await session.commit()
+
+    asyncio.run(promote_user())
+    response = feature_client.post(
+        "/api/v1/auth-v2/queues",
+        headers=auth(token),
+        json={"name": "Promoted Admin Queue"},
+    )
+    assert response.status_code == 201
 
 
 def test_admin_queue_counter_reconciliation_is_explicit_and_audited(

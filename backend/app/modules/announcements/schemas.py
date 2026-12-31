@@ -24,7 +24,11 @@ class AnnouncementCreate(BaseModel):
     category: AnnouncementCategory = AnnouncementCategory.GENERAL
     priority: AnnouncementPriority = AnnouncementPriority.NORMAL
     target_roles: list[AudienceRole] = Field(
-        default_factory=lambda: list(AudienceRole)
+        default_factory=lambda: [
+            AudienceRole.STUDENT,
+            AudienceRole.FACULTY,
+            AudienceRole.STAFF,
+        ]
     )
     expires_at: datetime | None = None
 

@@ -24,7 +24,11 @@ class EventCreate(BaseModel):
     registration_deadline: datetime | None = None
     capacity: int | None = Field(default=None, ge=1, le=100000)
     target_roles: list[AudienceRole] = Field(
-        default_factory=lambda: list(AudienceRole)
+        default_factory=lambda: [
+            AudienceRole.STUDENT,
+            AudienceRole.FACULTY,
+            AudienceRole.STAFF,
+        ]
     )
 
     @field_validator("title", "description", "location")

@@ -365,6 +365,57 @@ describe('backend-driven feature flows', () => {
     expect(mocks.campusGet).toHaveBeenCalledWith('campus-1')
   })
 
+  it('creates announcements with current and legacy categories and UTC expiry', async () => {
+    mocks.useAuth.mockReturnValue({ profile: { uid: 'admin-1', role: 'ADMIN' } })
+    renderPage(AnnouncementsPage)
+
+    const categoryFilter = screen.getByRole('combobox', {
+      name: 'Announcement category filter',
+    })
+    expect(Array.from(categoryFilter.options).map((option) => option.value)).toEqual([
+      '',
+      'GENERAL',
+      'ACADEMIC',
+      'EXAMINATION',
+      'PLACEMENT',
+      'HOLIDAY',
+      'EMERGENCY',
+      'OTHER',
+      'EXAM',
+      'EVENT',
+      'SAFETY',
+      'MAINTENANCE',
+    ])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create', exact: true }))
+    fireEvent.change(screen.getByLabelText('Title'), {
+      target: { value: 'Placement announcement' },
+    })
+    fireEvent.change(screen.getByLabelText('Body'), {
+      target: { value: 'Placement registration opens tomorrow.' },
+    })
+    fireEvent.change(screen.getByLabelText('Category'), {
+      target: { value: 'PLACEMENT' },
+    })
+    fireEvent.change(screen.getByLabelText('Priority'), {
+      target: { value: 'URGENT' },
+    })
+    const localExpiry = '2035-07-08T09:10'
+    fireEvent.change(screen.getByLabelText(/Expires at/), {
+      target: { value: localExpiry },
+    })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Create', exact: true })[1])
+
+    await waitFor(() => expect(mocks.announcementCreate).toHaveBeenCalledWith({
+      title: 'Placement announcement',
+      body: 'Placement registration opens tomorrow.',
+      category: 'PLACEMENT',
+      priority: 'URGENT',
+      target_roles: ['STUDENT', 'FACULTY', 'STAFF'],
+      expires_at: new Date(localExpiry).toISOString(),
+    }))
+  })
+
   it('renders published announcements and marks unread notifications through their APIs', async () => {
     const { unmount } = renderPage(AnnouncementsPage)
     expect(await screen.findByText('Library hours')).toBeInTheDocument()

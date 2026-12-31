@@ -1202,6 +1202,35 @@ class AnnouncementCreate(BaseModel):
     target_roles: list[UserRole] = Field(default_factory=lambda: [UserRole.STUDENT])
     expires_at: datetime | None = None
 
+    @field_validator("title", "body")
+    @classmethod
+    def normalize_announcement_text(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("This field cannot be empty.")
+        return normalized
+
+    @field_validator("target_roles")
+    @classmethod
+    def validate_announcement_target_roles(
+        cls,
+        value: list[UserRole],
+    ) -> list[UserRole]:
+        if not value:
+            raise ValueError("At least one target role is required.")
+        return list(dict.fromkeys(value))
+
+    @field_validator("expires_at")
+    @classmethod
+    def validate_announcement_expiry(cls, value: datetime | None):
+        if value is not None:
+            if value.tzinfo is None or value.utcoffset() is None:
+                raise ValueError("Expiry datetime must include a timezone.")
+            if value <= datetime.now(timezone.utc):
+                raise ValueError("Expiry datetime must be in the future.")
+            return value.astimezone(timezone.utc)
+        return value
+
 
 class AnnouncementUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=2, max_length=180)
@@ -1210,6 +1239,52 @@ class AnnouncementUpdate(BaseModel):
     priority: AnnouncementPriority | None = None
     target_roles: list[UserRole] | None = None
     expires_at: datetime | None = None
+
+    @field_validator("title", "body")
+    @classmethod
+    def validate_announcement_text_update(cls, value: str | None):
+        if value is None:
+            raise ValueError("This field cannot be null.")
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("This field cannot be empty.")
+        return normalized
+
+    @field_validator("category", "priority", "target_roles", mode="before")
+    @classmethod
+    def reject_null_announcement_updates(cls, value):
+        if value is None:
+            raise ValueError("This field cannot be null.")
+        return value
+
+    @field_validator("target_roles")
+    @classmethod
+    def validate_announcement_target_roles_update(
+        cls,
+        value: list[UserRole] | None,
+    ):
+        if value is not None:
+            if not value:
+                raise ValueError("At least one target role is required.")
+            return list(dict.fromkeys(value))
+        return value
+
+    @field_validator("expires_at")
+    @classmethod
+    def validate_announcement_expiry_update(cls, value: datetime | None):
+        if value is not None:
+            if value.tzinfo is None or value.utcoffset() is None:
+                raise ValueError("Expiry datetime must include a timezone.")
+            if value <= datetime.now(timezone.utc):
+                raise ValueError("Expiry datetime must be in the future.")
+            return value.astimezone(timezone.utc)
+        return value
+
+    @model_validator(mode="after")
+    def validate_non_empty_announcement_update(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one field must be provided.")
+        return self
 
 
 def announcement_dict(item: Announcement) -> dict:

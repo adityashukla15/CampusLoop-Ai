@@ -148,6 +148,6 @@ def test_alembic_configuration_and_initial_revision_are_valid():
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert scripts.get_current_head() == "20261230_0009"
+    assert scripts.get_current_head() == "20261231_0010"
     revision = scripts.get_revision("20261225_0001")
     assert revision.down_revision is None
