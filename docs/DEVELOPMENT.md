@@ -129,7 +129,7 @@ Start from `frontend/.env.example`:
 
 | Variable | Purpose |
 |---|---|
-| `VITE_API_BASE_URL` | Backend origin or API prefix. The client appends `/api/v1` if needed. Local: `http://127.0.0.1:8000`; production: the HTTPS Render backend origin. |
+| `VITE_API_BASE_URL` | API base or prefix. Use `/api/v1` locally (Vite proxies to `http://127.0.0.1:8000`) and in Vercel production (Vercel proxies to Render) so auth cookies stay first-party. The client appends `/api/v1` if needed. |
 | `VITE_WEB_PUSH_PUBLIC_KEY` | Optional public VAPID key used for standard browser Web Push. It is public, not a secret. |
 `VITE_*` values are compiled into browser code and are not secret storage.
 Never put backend secrets, ImageKit private keys, SMTP passwords, or service
@@ -252,7 +252,7 @@ projects. Do not point automated tests at production Firebase.
 | Symptom | Checks |
 |---|---|
 | Push setup is unavailable | Confirm `WEB_PUSH_ENABLED`, the API public VAPID key, and frontend `VITE_WEB_PUSH_PUBLIC_KEY` are set consistently. Push permission is requested only after the user selects enable. Never put private VAPID or Admin credentials in the frontend. |
-| Browser reports a CORS error | Confirm `VITE_API_BASE_URL` points to the running API and the browser origin is listed in backend `CORS_ORIGINS`. The backend allows only its configured origins. |
+| Browser reports a CORS error | For direct API URLs, confirm the browser origin is listed in backend `CORS_ORIGINS`. For `/api/v1`, check the Vite or Vercel proxy target and keep the backend allowlist exact. |
 | API returns `401` | Sign in through Auth-v2 and ensure requests carry the current backend access token and session cookies. |
 | API returns `404` for a profile or `403` for access | Confirm the PostgreSQL account is active and the required role/campus assignment is present; do not edit roles or campus fields from a student profile update. |
 | API returns `429` | Observe `Retry-After`. Limits are process-local and per-user or per-socket-IP by policy. `RATE_LIMIT_ENABLED=false` is for controlled local tests only. |

@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { authV2ApiService } from '../services/services'
 import { getApiError } from '../services/apiClient'
-import { refreshAuthV2Session, setAuthV2AccessToken } from '../services/authV2Client'
+import {
+  getCsrfToken,
+  refreshAuthV2Session,
+  setAuthV2AccessToken,
+} from '../services/authV2Client'
 import { AuthContext } from './auth-context-value'
 
 function normalizeProfile(profile) {
@@ -30,6 +34,12 @@ export function AuthProvider({ children }) {
 
     async function restoreSession() {
       try {
+        if (!getCsrfToken()) {
+          setAuthV2AccessToken(null)
+          setAuthUser(null)
+          setProfile(null)
+          return
+        }
         await refreshAuthV2Session()
         await loadProfile()
       } catch (restoreError) {

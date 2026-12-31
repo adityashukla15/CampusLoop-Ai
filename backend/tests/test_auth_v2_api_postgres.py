@@ -50,18 +50,24 @@ def client():
 def test_register_login_profile_and_duplicate_email(client):
     email = f"api-{uuid4().hex}@example.com"
 
-    registered = client.post("/api/v1/auth-v2/register", json={
-        "name": "API Student",
-        "email": email,
-        "password": "Strong-Password-123",
-        "password_confirmation": "Strong-Password-123",
-    })
+    registered = client.post(
+        "/api/v1/auth-v2/register",
+        headers={"Origin": "http://localhost:5173"},
+        json={
+            "name": "API Student",
+            "email": email,
+            "password": "Strong-Password-123",
+            "password_confirmation": "Strong-Password-123",
+        },
+    )
 
     assert registered.status_code == 201
     assert registered.json()["profile"]["role"] == "STUDENT"
     assert registered.json()["access_token"]
     assert "campusloop_refresh" in registered.cookies
     assert "campusloop_csrf" in registered.cookies
+    assert registered.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert registered.headers["access-control-allow-credentials"] == "true"
 
     duplicate = client.post("/api/v1/auth-v2/register", json={
         "name": "Duplicate Student",
@@ -92,6 +98,13 @@ def test_register_login_profile_and_duplicate_email(client):
     assert profile.status_code == 200
     assert profile.json()["email"] == email
 
+    csrf = client.cookies.get(settings.AUTH_V2_CSRF_COOKIE_NAME)
+    refreshed = client.post(
+        "/api/v1/auth-v2/refresh",
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert refreshed.status_code == 200
+
 
 def test_profile_update_rbac_and_refresh_cookies(client):
     email = f"rbac-{uuid4().hex}@example.com"
@@ -119,12 +132,32 @@ def test_profile_update_rbac_and_refresh_cookies(client):
     assert denied.json()["detail"]["code"] == "INSUFFICIENT_PERMISSIONS"
 
     csrf = client.cookies.get("campusloop_csrf")
+    invalid_csrf = client.post(
+        "/api/v1/auth-v2/refresh",
+        headers={"X-CSRF-Token": "invalid-csrf-token"},
+    )
+    assert invalid_csrf.status_code == 403
+    assert invalid_csrf.json()["detail"]["code"] == "CSRF_TOKEN_INVALID"
+
     refreshed = client.post(
         "/api/v1/auth-v2/refresh",
         headers={"X-CSRF-Token": csrf},
     )
     assert refreshed.status_code == 200
     assert refreshed.json()["access_token"]
+
+
+def test_refresh_without_refresh_cookie_returns_unauthorized(client):
+    csrf = "valid-csrf-token"
+    client.cookies.set(settings.AUTH_V2_CSRF_COOKIE_NAME, csrf, path="/")
+
+    response = client.post(
+        "/api/v1/auth-v2/refresh",
+        headers={"X-CSRF-Token": csrf},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"]["code"] == "INVALID_REFRESH_TOKEN"
 
 
 def test_refresh_rejects_missing_csrf_and_password_reset_is_explicit(client):

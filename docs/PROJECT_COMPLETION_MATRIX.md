@@ -138,7 +138,7 @@ The importer maps the declared collections described in [FIRESTORE_POSTGRES_MIGR
 - Set `APP_ENV=production` and use distinct, high-entropy Auth-v2 access, refresh, and password-reset secrets from a secret manager.
 - Serve over HTTPS; set secure refresh cookies and a deliberate SameSite/CSRF policy. Keep production CORS origins HTTPS-only.
 - Configure and verify the production PostgreSQL URL, backups, migration rollout, and `POSTGRES_READY_CHECK_ENABLED=true`; keep liveness and database readiness distinct.
-- Set Vercel `VITE_API_BASE_URL` to the approved HTTPS API origin unless the same-origin proxy is explicitly configured and verified. Do not put server secrets in `VITE_*` build variables.
+- Set Vercel `VITE_API_BASE_URL=/api/v1` and verify the same-origin rewrite in `frontend/vercel.json` reaches the approved HTTPS API before considering cookie authentication production-verified. Do not put server secrets in `VITE_*` build variables.
 - Configure Firebase project credentials/ADC for retained compatibility paths. Configure FCM credentials and a managed 32-byte-or-longer token-encryption key; define key rotation before storing production device tokens.
 - Configure ImageKit credentials if image upload is enabled.
 - Deploy a background notification worker with the same production database and secret configuration; the Render manifest currently declares only the web service.

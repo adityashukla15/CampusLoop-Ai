@@ -16,6 +16,24 @@ describe('API configuration and public client', () => {
     expect(authV2Api.defaults.baseURL.endsWith('/api/v1/auth-v2')).toBe(true)
   })
 
+  it('sends the readable same-origin CSRF cookie as a request header', async () => {
+    let capturedConfig
+    document.cookie = 'campusloop_csrf=csrf%2Btoken; path=/'
+    const adapter = async (config) => {
+      capturedConfig = config
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config }
+    }
+
+    try {
+      await authV2Api.post('/refresh', {}, { adapter })
+
+      expect(capturedConfig.withCredentials).toBe(true)
+      expect(capturedConfig.headers.get('X-CSRF-Token')).toBe('csrf+token')
+    } finally {
+      document.cookie = 'campusloop_csrf=; Max-Age=0; path=/'
+    }
+  })
+
   it('rejects missing, loopback, insecure, or malformed production API URLs', () => {
     expect(() => resolveApiBaseUrl(undefined, true)).toThrow('VITE_API_BASE_URL is required')
     expect(() => resolveApiBaseUrl('http://127.0.0.1:8000/api/v1', true)).toThrow('absolute HTTPS URL')

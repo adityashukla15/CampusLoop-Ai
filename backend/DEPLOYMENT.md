@@ -130,10 +130,10 @@ WEB_PUSH_ENABLED=false
 FCM_ENABLED=false
 ```
 
-`SameSite=None` requires `Secure` and permits the cross-site cookie requests
-used by the current Vercel/Render hostnames. Browser privacy settings may still
-block third-party cookies; a same-site custom domain or same-origin reverse
-proxy is the durable deployment option.
+`SameSite=None` requires `Secure`. The Vercel frontend proxies `/api/v1/*`
+requests to the Render API so refresh and CSRF cookies remain first-party;
+direct browser requests between the separate Vercel and Render sites can still
+be blocked by third-party-cookie restrictions.
 
 Do not commit real deployment values to `.env`, workflow files, or source
 control. Firebase credentials are not required by the API, frontend, or
@@ -150,8 +150,9 @@ that a live deployment exists. To use optional FCM instead, explicitly change
 the worker build to install `requirements-firebase.txt` and configure its
 authorized Firebase credentials.
 
-For Vercel, set `VITE_API_BASE_URL` to the complete HTTPS API URL including
-`/api/v1`. Only when enabling browser push, set the public
+For Vercel, set `VITE_API_BASE_URL=/api/v1`; `frontend/vercel.json` proxies
+that path to the Render API. Verify the rewrite after deployment. Only when
+enabling browser push, set the public
 `VITE_WEB_PUSH_PUBLIC_KEY` and rebuild the frontend. Never set private VAPID
 keys, Admin credentials, or encryption keys in frontend build variables.
 

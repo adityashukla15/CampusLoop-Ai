@@ -6,6 +6,7 @@ import { useAuth } from '../context/useAuth'
 
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
+  getCsrfToken: vi.fn(),
   setAccessToken: vi.fn(),
   getProfile: vi.fn(),
   login: vi.fn(),
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../services/authV2Client', () => ({
+  getCsrfToken: mocks.getCsrfToken,
   refreshAuthV2Session: mocks.refresh,
   setAuthV2AccessToken: mocks.setAccessToken,
 }))
@@ -35,12 +37,13 @@ vi.mock('../services/services', () => ({
 }))
 
 function Probe() {
-  const { profile, login, logout } = useAuth()
-  return <><output data-testid="profile">{profile?.display_name || 'none'}</output><button onClick={() => login('student@example.com', 'Strong-Password-123')}>login</button><button onClick={logout}>logout</button></>
+  const { profile, loading, login, logout } = useAuth()
+  return <><output data-testid="profile">{profile?.display_name || 'none'}</output><output data-testid="loading">{String(loading)}</output><button onClick={() => login('student@example.com', 'Strong-Password-123')}>login</button><button onClick={logout}>logout</button></>
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.getCsrfToken.mockReturnValue('csrf-token')
   mocks.refresh.mockRejectedValue({ response: { status: 401 } })
   mocks.login.mockResolvedValue({ data: { access_token: 'in-memory-access-token', profile: { id: 'student-1', email: 'student@example.com', display_name: 'Student', role: 'STUDENT', status: 'ACTIVE', email_verified: false, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' } } })
   mocks.logout.mockResolvedValue({ data: { message: 'Logged out.' } })
@@ -52,6 +55,14 @@ function renderAuth() {
 }
 
 describe('auth-v2 provider', () => {
+  it('does not attempt initial refresh when no CSRF cookie exists', async () => {
+    mocks.getCsrfToken.mockReturnValue(null)
+    renderAuth()
+
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'))
+    expect(mocks.refresh).not.toHaveBeenCalled()
+  })
+
   it('restores no session without silently switching to Firebase', async () => {
     renderAuth()
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce())

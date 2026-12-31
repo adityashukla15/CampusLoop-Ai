@@ -6,6 +6,7 @@ import { useAuth } from '../context/useAuth'
 
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
+  getCsrfToken: vi.fn(),
   setAccessToken: vi.fn(),
   getProfile: vi.fn(),
   register: vi.fn(),
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../services/authV2Client', () => ({
+  getCsrfToken: mocks.getCsrfToken,
   refreshAuthV2Session: mocks.refresh,
   setAuthV2AccessToken: mocks.setAccessToken,
 }))
@@ -53,6 +55,7 @@ function renderAuth() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.getCsrfToken.mockReturnValue('csrf-token')
   mocks.refresh.mockRejectedValue({ response: { status: 401 } })
   mocks.register.mockResolvedValue({
     data: {

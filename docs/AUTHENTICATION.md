@@ -29,11 +29,11 @@ sessions, and password reset revokes active sessions and refresh tokens.
 The browser keeps access tokens in memory. Refresh and logout require a
 readable CSRF cookie and matching `X-CSRF-Token` header. Production requires
 secure cookies, HTTPS, exact HTTPS CORS origins, and separate high-entropy
-access, refresh, and password-reset secrets. The current Vercel frontend and
-Render API use different sites, so production refresh and CSRF cookies use
-`SameSite=None; Secure`. Browser third-party-cookie restrictions can still
-block this topology; a same-site custom domain or same-origin proxy is more
-reliable.
+access, refresh, and password-reset secrets. Vercel proxies `/api/v1/*` to
+Render, and production frontend builds use `/api/v1` as their API base. This
+keeps the host-only refresh and readable CSRF cookies first-party to the
+frontend origin and avoids third-party-cookie blocking. Keep the Render CORS
+allowlist exact; do not use wildcard origins with credentials.
 
 ## Password reset
 

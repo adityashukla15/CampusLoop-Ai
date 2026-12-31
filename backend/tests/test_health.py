@@ -225,6 +225,26 @@ def test_auth_cookies_use_environment_compatible_flags(
         assert ("; secure" in cookie.lower()) is secure
 
 
+def test_auth_cookies_are_host_only_and_have_intended_paths(monkeypatch):
+    monkeypatch.setattr(settings, "AUTH_V2_COOKIE_SECURE", True)
+    monkeypatch.setattr(settings, "AUTH_V2_COOKIE_SAMESITE", "none")
+    response = Response()
+
+    set_auth_cookies(response, "synthetic-refresh-token")
+
+    cookies = [cookie.lower() for cookie in response.headers.getlist("set-cookie")]
+    refresh_cookie = next(cookie for cookie in cookies if "campusloop_refresh=" in cookie)
+    csrf_cookie = next(cookie for cookie in cookies if "campusloop_csrf=" in cookie)
+    assert "; httponly" in refresh_cookie
+    assert "; path=/api/v1/auth-v2" in refresh_cookie
+    assert "; secure" in refresh_cookie and "; samesite=none" in refresh_cookie
+    assert "; httponly" not in csrf_cookie
+    assert "; path=/" in csrf_cookie
+    assert "; secure" in csrf_cookie and "; samesite=none" in csrf_cookie
+    assert "domain=" not in refresh_cookie
+    assert "domain=" not in csrf_cookie
+
+
 def test_auth_cookie_deletion_clears_refresh_and_csrf_paths():
     response = Response()
 

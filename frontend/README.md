@@ -10,11 +10,12 @@ npm ci
 npm run dev
 ```
 
-Set `VITE_API_BASE_URL` to `/api/v1` for same-origin hosting, or to the
-backend origin for separate hosting (for example,
-`http://127.0.0.1:8000`). The client appends `/api/v1` when it is not already
-present. Vite reads these values at startup/build time; restart Vite after
-changing `.env`. Push notifications are optional.
+Set `VITE_API_BASE_URL` to `/api/v1`. The Vite development proxy forwards that
+path to the local API, and `vercel.json` forwards it to Render in production,
+keeping refresh and CSRF cookies first-party to the browser. The client
+appends `/api/v1` when it is not already present. Vite reads these values at
+startup/build time; restart Vite after changing `.env`. Push notifications
+are optional.
 To enable browser push, set the public `VITE_WEB_PUSH_PUBLIC_KEY` VAPID value
 and configure the API and separate worker. The browser requests permission
 only after the user chooses to enable push. Never put a VAPID private key,
