@@ -7,9 +7,9 @@ from pathlib import Path
 
 import firebase_admin
 from firebase_admin import credentials
+from firebase_admin.exceptions import FirebaseError
 from google.auth.credentials import AnonymousCredentials
 from google.auth.exceptions import GoogleAuthError
-from firebase_admin.exceptions import FirebaseError
 
 from app.core.config import settings
 

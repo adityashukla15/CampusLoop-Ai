@@ -20,25 +20,21 @@ QUEUE_AUDIT_COLLECTION = "queue_audit_logs"
 class QueueCounterReconciliationError(Exception):
     """Represent QueueCounterReconciliationError data and behavior."""
 
-    pass
 
 
 class QueueCounterReconciliationNotFoundError(QueueCounterReconciliationError):
     """Represent QueueCounterReconciliationNotFoundError data and behavior."""
 
-    pass
 
 
 class QueueCounterReconciliationPermissionError(QueueCounterReconciliationError):
     """Represent QueueCounterReconciliationPermissionError data and behavior."""
 
-    pass
 
 
 class QueueCounterReconciliationConflictError(QueueCounterReconciliationError):
     """Represent QueueCounterReconciliationConflictError data and behavior."""
 
-    pass
 
 
 def _non_negative_int(value: Any) -> int | None:

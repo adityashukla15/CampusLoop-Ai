@@ -1,3 +1,5 @@
+"""Create and prune verified PostgreSQL backup archives."""
+
 from __future__ import annotations
 
 import argparse
@@ -57,6 +59,7 @@ def _database_slug(name: str) -> str:
 
 
 def create_backup(destination_value: str) -> tuple[Path, Path, dict[str, Any]]:
+    """Create a verified custom-format dump and its metadata sidecar."""
     destination = ensure_destination_directory(destination_value)
     connection = connection_from_environment(variable="BACKUP_DATABASE_URL")
     if connection is None:
@@ -73,7 +76,10 @@ def create_backup(destination_value: str) -> tuple[Path, Path, dict[str, Any]]:
 
     created_at = datetime.now(timezone.utc)
     timestamp = created_at.strftime("%Y%m%dT%H%M%S%fZ")
-    filename = f"campusloop-{_database_slug(metadata['database_name'])}-{timestamp}-{uuid.uuid4().hex[:12]}.dump"
+    filename = (
+        f"campusloop-{_database_slug(metadata['database_name'])}-"
+        f"{timestamp}-{uuid.uuid4().hex[:12]}.dump"
+    )
     if not BACKUP_FILENAME_RE.fullmatch(filename):
         raise BackupError("Could not generate a valid backup filename.")
     archive_path = destination / filename
@@ -153,7 +159,9 @@ def create_backup(destination_value: str) -> tuple[Path, Path, dict[str, Any]]:
         backup_completed = True
         return archive_path, sidecar_path, manifest
     except OSError as exc:
-        raise BackupError(f"Backup filesystem operation failed: {exc.strerror or 'I/O error'}.") from exc
+        raise BackupError(
+            f"Backup filesystem operation failed: {exc.strerror or 'I/O error'}."
+        ) from exc
     finally:
         for temporary in (temp_archive, temp_manifest):
             if temporary is not None:
@@ -191,6 +199,7 @@ def plan_retention(
     keep_count: int | None = None,
     now: datetime | None = None,
 ) -> tuple[list[tuple[Path, Path]], list[tuple[Path, Path]]]:
+    """Select verified backup pairs to retain or delete under retention rules."""
     if max_age_days is None and keep_count is None:
         raise BackupError("Retention requires --max-age-days, --keep-count, or both.")
     if max_age_days is not None and max_age_days < 1:
@@ -252,6 +261,7 @@ def apply_retention(
     deletions: list[tuple[Path, Path]],
     retained: list[tuple[Path, Path]],
 ) -> None:
+    """Revalidate and remove only backup pairs with a verified survivor."""
     raw_directory = Path(directory_value).expanduser()
     if raw_directory.is_symlink() or not raw_directory.is_dir():
         raise BackupError("Retention directory must be an existing, non-symlink directory.")
@@ -306,6 +316,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Parse backup and retention arguments and report operational failures."""
     args = _build_parser().parse_args(argv)
     try:
         if args.command == "create":

@@ -189,7 +189,7 @@ def test_production_rejects_firebase_emulator_configuration(
         production_settings(**emulator_configuration)
 
 
-def test_adc_configuration(monkeypatch):
+def test_adc_configuration():
     """Verify adc configuration."""
     get_firebase_app.cache_clear()
     settings_values = production_settings(

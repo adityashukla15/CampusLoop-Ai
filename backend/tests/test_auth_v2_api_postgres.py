@@ -27,8 +27,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.fixture
-def client():
+@pytest.fixture(name="client")
+def _client_fixture():
     """Perform the client operation."""
     names = (
         "AUTH_V2_ENABLED",

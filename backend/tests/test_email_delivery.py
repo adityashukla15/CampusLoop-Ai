@@ -1,9 +1,9 @@
 """Provide test email delivery functionality and tests."""
 
+from smtplib import SMTPException
 from unittest.mock import patch
 
 import pytest
-from smtplib import SMTPException
 
 from app.core.config import Settings
 from app.core.email import EmailDeliveryError, _send_password_reset_email

@@ -3,13 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
-import pytest
-
-from app.modules.queues.training import (
-    FEATURE_COLUMNS,
-    prepare_training_dataset,
-    train_wait_time_model,
-)
+from app.modules.queues.training import prepare_training_dataset, train_wait_time_model
 
 
 BASE_TIME = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -177,7 +171,7 @@ def test_training_uses_chronological_split(
 @patch("app.modules.queues.training.get_firestore_client")
 def test_training_rejects_model_that_fails_evaluation(
     mock_firestore,
-    mock_model_class,
+    _mock_model_class,
     mock_evaluation,
 ):
     """Verify training rejects model that fails evaluation."""

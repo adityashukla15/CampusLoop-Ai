@@ -185,9 +185,9 @@ def test_no_alert_when_thresholds_are_not_reached(monkeypatch):
         overload_threshold_percent=80,
     )
 
-    assert result.triggered_alerts == []
+    assert not result.triggered_alerts
     assert result.notifications_processed == 0
-    assert notifications == []
+    assert not notifications
 
 
 def test_no_overload_alert_when_capacity_is_unlimited(monkeypatch):
@@ -210,7 +210,7 @@ def test_no_overload_alert_when_capacity_is_unlimited(monkeypatch):
 
     assert result.capacity_utilization_percent is None
     assert "QUEUE_OVERLOADED" not in result.triggered_alerts
-    assert notifications == []
+    assert not notifications
 
 
 def test_historical_insights_are_included(monkeypatch):

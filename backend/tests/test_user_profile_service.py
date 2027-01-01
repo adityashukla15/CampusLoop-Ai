@@ -12,8 +12,8 @@ from app.modules.auth.service import (
 )
 
 
-@pytest.fixture
-def mock_firestore():
+@pytest.fixture(name="mock_firestore")
+def _mock_firestore_fixture():
     """Perform the mock firestore operation."""
     db = MagicMock()
     collection = db.collection.return_value

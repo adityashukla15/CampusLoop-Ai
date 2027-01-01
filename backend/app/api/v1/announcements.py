@@ -1,12 +1,17 @@
 """Provide announcements application functionality."""
 
 from datetime import datetime, timezone
+from typing import NoReturn
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.firestore_pagination import InvalidPaginationCursorError
 from app.core.rate_limit import WRITE_POLICY, rate_limit_dependency
-from app.core.security import get_active_campus_user, require_roles
+from app.core.security import (
+    campus_not_assigned_error,
+    get_active_campus_user,
+    require_campus_manager,
+)
 from app.modules.auth.enums import UserRole
 from app.modules.announcements.enums import AudienceRole, AnnouncementStatus
 from app.modules.announcements.schemas import (
@@ -38,23 +43,15 @@ write_rate_limit = rate_limit_dependency(
     get_active_campus_user,
 )
 
-MANAGER_DEPENDENCY = require_roles(
-    UserRole.ADMIN,
-    UserRole.FACULTY,
-    UserRole.STAFF,
-)
+manager_dependency = require_campus_manager()
 
 
 def get_campus_id(campus_user: dict) -> str:
     """Return campus id."""
     campus_id = campus_user["profile"].get("campusId")
     if not campus_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "CAMPUS_NOT_ASSIGNED",
-                "message": "Campus is not assigned to this profile.",
-            },
+        raise campus_not_assigned_error(
+            "Campus is not assigned to this profile."
         )
     return campus_id
 
@@ -69,7 +66,7 @@ def get_role(campus_user: dict) -> str:
     return campus_user["profile"].get("role")
 
 
-def map_announcement_error(exc: Exception):
+def map_announcement_error(exc: Exception) -> NoReturn:
     """Perform the map announcement error operation."""
     if isinstance(exc, AnnouncementNotFoundError):
         raise HTTPException(
@@ -99,13 +96,7 @@ def map_announcement_error(exc: Exception):
         )
 
     if isinstance(exc, AnnouncementCampusRequiredError):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "CAMPUS_NOT_ASSIGNED",
-                "message": str(exc),
-            },
-        )
+        raise campus_not_assigned_error(str(exc))
 
     if isinstance(exc, AnnouncementStateError):
         raise HTTPException(
@@ -127,7 +118,7 @@ def map_announcement_error(exc: Exception):
 )
 def create_new_announcement(
     payload: AnnouncementCreate,
-    campus_user: dict = Depends(MANAGER_DEPENDENCY),
+    campus_user: dict = Depends(manager_dependency),
 ):
     """Create new announcement."""
     try:
@@ -260,7 +251,7 @@ def retrieve_announcement(
 def update_existing_announcement(
     announcement_id: str,
     payload: AnnouncementUpdate,
-    campus_user: dict = Depends(MANAGER_DEPENDENCY),
+    campus_user: dict = Depends(manager_dependency),
 ):
     """Update existing announcement."""
     try:
@@ -286,7 +277,7 @@ def update_existing_announcement(
 )
 def publish_existing_announcement(
     announcement_id: str,
-    campus_user: dict = Depends(MANAGER_DEPENDENCY),
+    campus_user: dict = Depends(manager_dependency),
 ):
     """Perform the publish existing announcement operation."""
     try:
@@ -311,7 +302,7 @@ def publish_existing_announcement(
 )
 def archive_existing_announcement(
     announcement_id: str,
-    campus_user: dict = Depends(MANAGER_DEPENDENCY),
+    campus_user: dict = Depends(manager_dependency),
 ):
     """Perform the archive existing announcement operation."""
     try:

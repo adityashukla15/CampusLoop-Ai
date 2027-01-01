@@ -3,15 +3,17 @@
 from functools import partial
 from unittest.mock import patch
 
-import pytest
-
 from api_test_support import user_profile_patch
 from app.main import app
 from app.modules.lost_found.image_service import (
     ImageKitFileNotFoundError,
     ImageKitSigningError,
 )
-from app.modules.lost_found.service import ReportNotFoundError, ReportStateError
+from app.modules.lost_found.service import (
+    ReportCampusMismatchError,
+    ReportNotFoundError,
+    ReportStateError,
+)
 
 
 TEST_USER = {"uid": "lost-user", "email": "lost@example.com", "email_verified": True}
@@ -175,8 +177,6 @@ def test_upload_signing_failure_returns_safe_error_without_metadata(
 
 def test_upload_image_rejects_cross_campus_before_upload(authenticated_client):
     """Verify upload image rejects cross campus before upload."""
-    from app.modules.lost_found.service import ReportCampusMismatchError
-
     with (
         user_profile_patch(
             TEST_USER,

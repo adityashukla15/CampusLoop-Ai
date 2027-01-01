@@ -7,7 +7,10 @@ import pytest
 
 from app.modules.campuses.service import (
     CampusCodeAlreadyExistsError,
+    CampusInactiveError,
     CampusNotFoundError,
+    UserNotFoundError,
+    assign_user_to_campus,
     create_campus,
     get_campus,
     list_campuses,
@@ -48,8 +51,8 @@ def make_campus_document():
     }
 
 
-@pytest.fixture
-def mock_firestore():
+@pytest.fixture(name="mock_firestore")
+def _mock_firestore_fixture():
     """Perform the mock firestore operation."""
     db = MagicMock()
 
@@ -298,8 +301,8 @@ def test_update_changes_campus_code(mock_firestore):
     transaction.update.assert_called_once()
 
 
-@pytest.fixture
-def mock_assignment_firestore():
+@pytest.fixture(name="mock_assignment_firestore")
+def _mock_assignment_firestore_fixture():
     """Perform the mock assignment firestore operation."""
     db = MagicMock()
 
@@ -338,8 +341,6 @@ def mock_assignment_firestore():
 
 def test_assign_user_to_campus_successfully(mock_assignment_firestore):
     """Verify assign user to campus successfully."""
-    from app.modules.campuses.service import assign_user_to_campus
-
     db, campus_ref, user_ref = mock_assignment_firestore
 
     campus_snapshot = MagicMock()
@@ -377,7 +378,7 @@ def test_assign_user_to_campus_successfully(mock_assignment_firestore):
     assert update_args.args[1]["campusId"] == "campus-123"
     assert "updatedAt" in update_args.args[1]
 
-    audit_sets = [call for call in transaction.set.call_args_list]
+    audit_sets = list(transaction.set.call_args_list)
     assert audit_sets
     audit_payload = audit_sets[0].args[1]
     assert audit_payload["action"] == "CAMPUS_ASSIGNED"
@@ -389,11 +390,6 @@ def test_assign_user_to_campus_successfully(mock_assignment_firestore):
 
 def test_assign_user_to_missing_campus(mock_assignment_firestore):
     """Verify assign user to missing campus."""
-    from app.modules.campuses.service import (
-        CampusNotFoundError,
-        assign_user_to_campus,
-    )
-
     _, campus_ref, user_ref = mock_assignment_firestore
 
     campus_snapshot = MagicMock()
@@ -408,11 +404,6 @@ def test_assign_user_to_missing_campus(mock_assignment_firestore):
 
 def test_assign_user_to_inactive_campus(mock_assignment_firestore):
     """Verify assign user to inactive campus."""
-    from app.modules.campuses.service import (
-        CampusInactiveError,
-        assign_user_to_campus,
-    )
-
     _, campus_ref, user_ref = mock_assignment_firestore
 
     campus_snapshot = MagicMock()
@@ -432,11 +423,6 @@ def test_assign_user_to_inactive_campus(mock_assignment_firestore):
 
 def test_assign_missing_user(mock_assignment_firestore):
     """Verify assign missing user."""
-    from app.modules.campuses.service import (
-        UserNotFoundError,
-        assign_user_to_campus,
-    )
-
     db, campus_ref, user_ref = mock_assignment_firestore
 
     campus_snapshot = MagicMock()

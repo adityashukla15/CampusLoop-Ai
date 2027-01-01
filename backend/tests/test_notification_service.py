@@ -3,8 +3,8 @@
 from unittest.mock import MagicMock, call, patch
 
 import pytest
-from google.api_core.exceptions import AlreadyExists
 
+from app.core.config import settings
 from app.modules.notifications.schemas import (
     NotificationCreate,
     NotificationType,
@@ -16,7 +16,6 @@ from app.modules.notifications.service import (
     create_notification,
     create_notification_with_status,
     create_notification_safely,
-    send_push_notification,
     count_notifications,
     get_unread_notification_count,
     list_notifications,
@@ -78,8 +77,6 @@ def make_notification_input():
 @pytest.fixture(autouse=True)
 def use_transactional_callbacks_directly(monkeypatch):
     """Perform the use transactional callbacks directly operation."""
-    from app.core.config import settings
-
     monkeypatch.setattr(settings, "FCM_ENABLED", True)
     with patch(
         "app.modules.notifications.service.firestore.transactional",
@@ -88,8 +85,8 @@ def use_transactional_callbacks_directly(monkeypatch):
         yield
 
 
-@pytest.fixture
-def mock_notification_firestore():
+@pytest.fixture(name="mock_notification_firestore")
+def _mock_notification_firestore_fixture():
     """Perform the mock notification firestore operation."""
     db = MagicMock()
     collection = MagicMock()

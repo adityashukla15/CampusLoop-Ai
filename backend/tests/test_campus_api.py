@@ -7,6 +7,12 @@ import pytest
 
 from api_test_support import user_profile_patch
 from app.main import app
+from app.modules.campuses.service import (
+    CampusCodeAlreadyExistsError,
+    CampusInactiveError,
+    CampusNotFoundError,
+    UserNotFoundError,
+)
 
 TEST_USER = {
     "uid": "campus-test-user",
@@ -143,8 +149,6 @@ def test_student_cannot_create_campus(authenticated_client):
 
 def test_duplicate_campus_code_returns_409(authenticated_client):
     """Verify duplicate campus code returns 409."""
-    from app.modules.campuses.service import CampusCodeAlreadyExistsError
-
     with (
         authenticate_role("ADMIN"),
         patch(
@@ -375,8 +379,6 @@ def test_student_cannot_assign_user_to_campus(authenticated_client):
 
 def test_assign_user_to_missing_campus_returns_404(authenticated_client):
     """Verify assign user to missing campus returns 404."""
-    from app.modules.campuses.service import CampusNotFoundError
-
     with (
         authenticate_role("ADMIN"),
         patch(
@@ -395,8 +397,6 @@ def test_assign_user_to_missing_campus_returns_404(authenticated_client):
 
 def test_assign_missing_user_returns_404(authenticated_client):
     """Verify assign missing user returns 404."""
-    from app.modules.campuses.service import UserNotFoundError
-
     with (
         authenticate_role("ADMIN"),
         patch(
@@ -415,8 +415,6 @@ def test_assign_missing_user_returns_404(authenticated_client):
 
 def test_assign_user_to_inactive_campus_returns_409(authenticated_client):
     """Verify assign user to inactive campus returns 409."""
-    from app.modules.campuses.service import CampusInactiveError
-
     with (
         authenticate_role("ADMIN"),
         patch(

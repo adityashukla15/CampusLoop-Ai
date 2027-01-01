@@ -42,7 +42,7 @@ write_rate_limit = rate_limit_dependency(
 )
 def create_new_campus(
     campus_data: CampusCreate,
-    campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
+    _campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
 ):
     """Create new campus."""
     try:
@@ -127,7 +127,7 @@ def get_campus_by_id(
 def update_existing_campus(
     campus_id: str,
     campus_data: CampusUpdate,
-    campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
+    _campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
 ):
     """Update existing campus."""
     updates = campus_data.model_dump(exclude_unset=True)

@@ -10,6 +10,12 @@ from api_test_support import (
     user_profile_patch,
 )
 from app.main import app
+from app.core.firestore_pagination import InvalidPaginationCursorError
+from app.modules.queues.entry_service import (
+    QueueEntryNotFoundError,
+    QueueEntryStateError,
+)
+from app.modules.queues.service import QueueCampusMismatchError, QueueNotFoundError
 
 TEST_USER = {
     "uid": "queue-test-user",
@@ -408,8 +414,6 @@ def test_queue_list_accepts_cursor_and_keeps_list_response_compatibility(
 
 def test_queue_list_rejects_cursor_outside_current_query(authenticated_client):
     """Verify queue list rejects cursor outside current query."""
-    from app.core.firestore_pagination import InvalidPaginationCursorError
-
     with (
         authenticate_role("STUDENT"),
         patch(
@@ -680,8 +684,6 @@ def test_admin_can_complete_entry_globally(authenticated_client):
 
 def test_serving_missing_entry_returns_404(authenticated_client):
     """Verify serving missing entry returns 404."""
-    from app.modules.queues.entry_service import QueueEntryNotFoundError
-
     with (
         authenticate_role("STAFF"),
         patch(
@@ -700,8 +702,6 @@ def test_serving_missing_entry_returns_404(authenticated_client):
 
 def test_serving_invalid_entry_state_returns_409(authenticated_client):
     """Verify serving invalid entry state returns 409."""
-    from app.modules.queues.entry_service import QueueEntryStateError
-
     with (
         authenticate_role("STAFF"),
         patch(
@@ -800,8 +800,6 @@ def test_staff_without_campus_cannot_get_queue_status(authenticated_client):
 
 def test_queue_status_from_another_campus_returns_404(authenticated_client):
     """Verify queue status from another campus returns 404."""
-    from app.modules.queues.service import QueueCampusMismatchError
-
     with (
         authenticate_role("STUDENT"),
         patch(
@@ -824,8 +822,6 @@ def test_queue_status_from_another_campus_returns_404(authenticated_client):
 
 def test_missing_queue_status_returns_404(authenticated_client):
     """Verify missing queue status returns 404."""
-    from app.modules.queues.service import QueueNotFoundError
-
     with (
         authenticate_role("STUDENT"),
         patch(
@@ -954,8 +950,6 @@ def test_staff_without_campus_cannot_get_queue_analytics(authenticated_client):
 
 def test_queue_analytics_from_another_campus_returns_404(authenticated_client):
     """Verify queue analytics from another campus returns 404."""
-    from app.modules.queues.service import QueueCampusMismatchError
-
     with (
         authenticate_role("STUDENT"),
         patch(
@@ -979,8 +973,6 @@ def test_queue_analytics_from_another_campus_returns_404(authenticated_client):
 
 def test_missing_queue_analytics_returns_404(authenticated_client):
     """Verify missing queue analytics returns 404."""
-    from app.modules.queues.service import QueueNotFoundError
-
     with (
         authenticate_role("STUDENT"),
         patch(
@@ -1256,8 +1248,6 @@ def test_admin_can_get_queue_insights_globally(authenticated_client):
 
 def test_queue_insights_from_another_campus_returns_404(authenticated_client):
     """Verify queue insights from another campus returns 404."""
-    from app.modules.queues.service import QueueCampusMismatchError
-
     with (
         authenticate_role("STUDENT"),
         patch(

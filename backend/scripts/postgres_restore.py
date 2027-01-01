@@ -1,8 +1,11 @@
+"""Validate and restore PostgreSQL archives to approved empty targets."""
+
 from __future__ import annotations
 
 import argparse
 import os
 import sys
+from pathlib import Path
 
 if __package__:
     from .postgres_backup_common import (
@@ -113,15 +116,23 @@ def _validate_target(
         database_override=target_database,
     )
     if connection is None:
-        raise BackupError("RESTORE_DATABASE_URL must identify the target PostgreSQL server.")
+        raise BackupError(
+            "RESTORE_DATABASE_URL must identify the target PostgreSQL server."
+        )
     if target_class == "disposable" and not is_loopback_host(connection.host):
         raise BackupError("Disposable restore targets must use a loopback PostgreSQL host.")
     target_identity = connection_identity(connection)
-    for variable in ("DATABASE_URL", "BACKUP_DATABASE_URL", "DEVELOPMENT_DATABASE_URL", "TEST_DATABASE_URL"):
+    for variable in (
+        "DATABASE_URL",
+        "BACKUP_DATABASE_URL",
+        "DEVELOPMENT_DATABASE_URL",
+        "TEST_DATABASE_URL",
+    ):
         configured_identity = _configured_identity(variable)
         if configured_identity and target_identity == configured_identity:
             raise BackupError(
-                f"Restore target matches the database configured by {variable}; refusing to overwrite it."
+                f"Restore target matches the database configured by {variable}; "
+                "refusing to overwrite it."
             )
 
 
@@ -132,6 +143,7 @@ def restore_backup(
     confirmation: str,
     target_class: str,
 ) -> dict[str, object]:
+    """Restore a verified archive only to an approved empty recovery database."""
     if confirmation != target_database:
         raise BackupError(
             "--confirm-target must exactly match --target-database."
@@ -143,8 +155,6 @@ def restore_backup(
     )
     if connection is None:
         raise BackupError("A restore target connection is required.")
-
-    from pathlib import Path
 
     archive_path = Path(archive_value).expanduser().absolute()
     if not archive_path.exists():
@@ -162,7 +172,8 @@ def restore_backup(
     target_major = server_major_version(target_metadata["postgresql_version"])
     if target_major < source_major:
         raise BackupError(
-            "The restore target PostgreSQL major version must be the same as or newer than the backup."
+            "The restore target PostgreSQL major version must be the same as "
+            "or newer than the backup."
         )
 
     empty = psql_json(connection, EMPTY_DATABASE_QUERY)
@@ -208,6 +219,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Parse restore arguments and report refused or failed restores."""
     args = _build_parser().parse_args(argv)
     try:
         restore_backup(

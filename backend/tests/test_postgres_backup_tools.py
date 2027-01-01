@@ -122,7 +122,9 @@ def test_backup_creates_verified_manifest_without_exposing_credentials(
 ):
     """Verify backup creates verified manifest without exposing credentials."""
     password = secrets.token_urlsafe(32)
-    conn, commands, password_environment_values = _mock_create_dependencies(monkeypatch, tmp_path, password)
+    _, commands, password_environment_values = _mock_create_dependencies(
+        monkeypatch, tmp_path, password
+    )
 
     archive, sidecar, manifest = postgres_backup.create_backup(str(tmp_path))
 
@@ -137,7 +139,10 @@ def test_backup_creates_verified_manifest_without_exposing_credentials(
     assert "PGPASSFILE" not in commands[0][1]["env"]
     assert password_environment_values[0] == password
     _mock_archive_listing(monkeypatch)
-    assert postgres_backup_common.verify_manifest_and_archive(archive)["backup_filename"] == archive.name
+    assert (
+        postgres_backup_common.verify_manifest_and_archive(archive)["backup_filename"]
+        == archive.name
+    )
 
 
 def test_backup_does_not_overwrite_existing_archive(monkeypatch, tmp_path):
@@ -474,7 +479,10 @@ def test_restore_refuses_nonempty_target_without_running_restore(
     monkeypatch.setattr(
         postgres_restore,
         "get_database_metadata",
-        lambda _connection: {"postgresql_version": "18.6", "database_name": "campusloop_backup_restore"},
+        lambda _connection: {
+            "postgresql_version": "18.6",
+            "database_name": "campusloop_backup_restore",
+        },
     )
     monkeypatch.setattr(
         postgres_restore,

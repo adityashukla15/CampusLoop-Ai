@@ -3,13 +3,12 @@
 import asyncio
 import os
 from datetime import datetime, timedelta, timezone
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import jwt
 import pytest
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.deps_auth_v2 import get_auth_v2_user
@@ -21,7 +20,7 @@ from app.core.auth_v2 import (
     verify_password,
 )
 from app.core.config import Settings
-from app.models.identity import AuthSession, RefreshToken, User, UserRole, UserStatus
+from app.models.identity import AuthSession, User, UserRole, UserStatus
 from app.models.password_reset import PasswordResetToken
 from app.core.config import settings as global_settings
 from app.modules.auth_v2.service import AuthV2Error, AuthV2Service
@@ -105,7 +104,7 @@ def test_registration_duplicate_login_hash_and_profile():
                 await service.register("Duplicate", email, "Strong-Password-456")
             assert duplicate.value.code == "EMAIL_ALREADY_EXISTS"
 
-            logged_in, login_session, login_access, login_refresh = await service.login(
+            logged_in, login_session, _, _ = await service.login(
                 email, "Strong-Password-123"
             )
             assert logged_in.id == user.id
@@ -178,7 +177,7 @@ def test_refresh_rotation_reuse_logout_and_session_revocation():
             with pytest.raises(AuthV2Error):
                 await service.rotate_refresh(next_refresh)
 
-            user2, session2, _, logout_refresh = await service.register(
+            _, session2, _, logout_refresh = await service.register(
                 "Logout User",
                 f"logout-{uuid4().hex}@example.test",
                 "Strong-Password-123",
@@ -188,7 +187,7 @@ def test_refresh_rotation_reuse_logout_and_session_revocation():
             assert revoked_session is not None
             assert revoked_session.revoked_at is not None
 
-            all_user, _, _, all_refresh = await service.register(
+            all_user, _, _, _ = await service.register(
                 "All User", f"all-{uuid4().hex}@example.test", "Strong-Password-123"
             )
             revoked_count = await service.logout_all(all_user.id)
@@ -232,7 +231,7 @@ def test_expired_access_token_and_password_reset_are_single_use():
         async with factory() as db:
             service = AuthV2Service(db, settings)
             email = f"reset-{uuid4().hex}@example.test"
-            user, session, _, refresh_token = await service.register(
+            user, session, _, _ = await service.register(
                 "Reset User", email, "Old-Password-123"
             )
 

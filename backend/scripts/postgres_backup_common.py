@@ -1,3 +1,5 @@
+"""Shared, credential-safe PostgreSQL backup and restore utilities."""
+
 from __future__ import annotations
 
 import hashlib
@@ -14,7 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 
 BACKUP_FILENAME_RE = re.compile(
@@ -27,11 +30,13 @@ MANIFEST_SUFFIX = ".manifest.json"
 
 
 class BackupError(RuntimeError):
-    pass
+    """Report a safe, actionable PostgreSQL backup or restore failure."""
 
 
 @dataclass(frozen=True)
 class PgConnection:
+    """Keep PostgreSQL connection data separate from child-process arguments."""
+
     uri: str
     password: str | None
     database: str
@@ -41,6 +46,7 @@ class PgConnection:
     query_parameters: dict[str, str] | None = None
 
     def child_environment(self) -> dict[str, str]:
+        """Build a subprocess environment without inherited connection URLs."""
         child_env = os.environ.copy()
         for name in (
             "DATABASE_URL",
@@ -66,9 +72,11 @@ class PgConnection:
 
     @contextmanager
     def connection_environment(self):
+        """Yield the sanitized environment used for PostgreSQL client tools."""
         yield self.child_environment()
 
     def cli_arguments(self) -> list[str]:
+        """Return non-secret connection options for a PostgreSQL CLI command."""
         arguments: list[str] = []
         if self.host:
             arguments.extend(["--host", self.host])
@@ -80,6 +88,7 @@ class PgConnection:
         return arguments
 
     def with_database(self, database: str) -> PgConnection:
+        """Copy this connection while selecting another database."""
         return PgConnection(
             uri=self.uri,
             password=self.password,
@@ -97,6 +106,7 @@ def connection_from_environment(
     required: bool = True,
     database_override: str | None = None,
 ) -> PgConnection | None:
+    """Read one PostgreSQL URL or libpq environment and validate its options."""
     raw_url = os.environ.get(variable, "").strip()
     if not raw_url and variable == "BACKUP_DATABASE_URL":
         raw_url = os.environ.get("DATABASE_URL", "").strip()
@@ -104,51 +114,68 @@ def connection_from_environment(
         raise BackupError("RESTORE_DATABASE_URL must identify the recovery connection.")
 
     if raw_url:
-        try:
-            parsed = make_url(raw_url)
-        except Exception as exc:
-            raise BackupError(f"{variable} is not a valid PostgreSQL connection URL.") from exc
-        if parsed.drivername not in {"postgresql", "postgresql+asyncpg"}:
-            raise BackupError(f"{variable} must use PostgreSQL.")
-        database = database_override or parsed.database
-        if not database:
-            raise BackupError(f"{variable} must include a database name.")
-        query_parameters: dict[str, str] = {}
-        supported_query_parameters = {
-            "application_name",
-            "connect_timeout",
-            "options",
-            "sslcert",
-            "sslcompression",
-            "sslcrl",
-            "sslcrldir",
-            "sslkey",
-            "sslmode",
-            "sslpassword",
-            "sslrootcert",
-            "target_session_attrs",
-        }
-        for name, value in parsed.query.items():
-            if name not in supported_query_parameters or not isinstance(value, str):
-                raise BackupError(
-                    f"{variable} contains an unsupported PostgreSQL connection option."
-                )
-            query_parameters[name] = value
-        safe_url = parsed.set(
-            drivername="postgresql",
-            database=database,
-            password=None,
-        ).render_as_string(hide_password=True)
-        return PgConnection(
-            uri=safe_url,
-            password=parsed.password,
-            database=database,
-            host=parsed.host,
-            port=parsed.port,
-            user=parsed.username,
-            query_parameters=query_parameters,
-        )
+        return _connection_from_url(raw_url, variable, database_override)
+    return _connection_from_libpq_environment(variable, database_override, required)
 
+
+def _connection_from_url(
+    raw_url: str,
+    variable: str,
+    database_override: str | None,
+) -> PgConnection:
+    """Validate a PostgreSQL URL and retain only supported connection options."""
+    try:
+        parsed = make_url(raw_url)
+    except ArgumentError as exc:
+        raise BackupError(f"{variable} is not a valid PostgreSQL connection URL.") from exc
+    if parsed.drivername not in {"postgresql", "postgresql+asyncpg"}:
+        raise BackupError(f"{variable} must use PostgreSQL.")
+    database = database_override or parsed.database
+    if not database:
+        raise BackupError(f"{variable} must include a database name.")
+    query_parameters: dict[str, str] = {}
+    supported_query_parameters = {
+        "application_name",
+        "connect_timeout",
+        "options",
+        "sslcert",
+        "sslcompression",
+        "sslcrl",
+        "sslcrldir",
+        "sslkey",
+        "sslmode",
+        "sslpassword",
+        "sslrootcert",
+        "target_session_attrs",
+    }
+    for name, value in parsed.query.items():
+        if name not in supported_query_parameters or not isinstance(value, str):
+            raise BackupError(
+                f"{variable} contains an unsupported PostgreSQL connection option."
+            )
+        query_parameters[name] = value
+    safe_url = parsed.set(
+        drivername="postgresql",
+        database=database,
+        password=None,
+    ).render_as_string(hide_password=True)
+    return PgConnection(
+        uri=safe_url,
+        password=parsed.password,
+        database=database,
+        host=parsed.host,
+        port=parsed.port,
+        user=parsed.username,
+        query_parameters=query_parameters,
+    )
+
+
+def _connection_from_libpq_environment(
+    variable: str,
+    database_override: str | None,
+    required: bool,
+) -> PgConnection | None:
+    """Build a connection from standard PG* variables when no URL is set."""
     database = database_override or os.environ.get("PGDATABASE")
     if not database:
         if required:
@@ -181,10 +208,12 @@ def connection_from_environment(
 
 
 def _quote_libpq_value(value: str) -> str:
+    """Escape a value for inclusion in a libpq connection string."""
     return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
 def find_pg_tool(name: str) -> str:
+    """Resolve a PostgreSQL client executable from configuration or PATH."""
     executable = name + (".exe" if os.name == "nt" and not name.lower().endswith(".exe") else "")
     configured_dir = os.environ.get("PG_TOOLS_DIR")
     if configured_dir:
@@ -206,6 +235,7 @@ def run_tool(
     label: str,
     secrets: tuple[str, ...] = (),
 ) -> subprocess.CompletedProcess[str]:
+    """Run a PostgreSQL utility and redact configured secrets from failures."""
     try:
         result = subprocess.run(
             command,
@@ -231,6 +261,7 @@ def run_tool(
 
 
 def tool_major_version(name: str, *, env: dict[str, str]) -> int:
+    """Return a PostgreSQL client utility's major version."""
     tool = find_pg_tool(name)
     version_env = env.copy()
     _remove_connection_credentials(version_env)
@@ -246,6 +277,7 @@ def tool_major_version(name: str, *, env: dict[str, str]) -> int:
 
 
 def _remove_connection_credentials(environment: dict[str, str]) -> None:
+    """Remove database URLs and password variables from a child environment."""
     for name in (
         "DATABASE_URL",
         "BACKUP_DATABASE_URL",
@@ -259,6 +291,7 @@ def _remove_connection_credentials(environment: dict[str, str]) -> None:
 
 
 def psql_json(connection: PgConnection, query: str) -> Any:
+    """Run a psql command and parse its single JSON result."""
     tool = find_pg_tool("psql")
     with connection.connection_environment() as env:
         try:
@@ -296,6 +329,7 @@ def psql_json(connection: PgConnection, query: str) -> Any:
 
 
 def get_database_metadata(connection: PgConnection) -> dict[str, Any]:
+    """Collect and validate database identity and migration revision metadata."""
     query = """
         SELECT json_build_object(
             'database_name', current_database(),
@@ -327,6 +361,7 @@ def get_database_metadata(connection: PgConnection) -> dict[str, Any]:
 
 
 def server_major_version(version: str) -> int:
+    """Extract the major version from PostgreSQL's server version string."""
     match = re.match(r"\s*(\d+)", version)
     if not match:
         raise BackupError("Could not determine the PostgreSQL server major version.")
@@ -334,6 +369,7 @@ def server_major_version(version: str) -> int:
 
 
 def sha256_file(path: Path) -> str:
+    """Calculate a file's SHA-256 digest without loading it all into memory."""
     digest = hashlib.sha256()
     with path.open("rb") as source:
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
@@ -342,10 +378,12 @@ def sha256_file(path: Path) -> str:
 
 
 def manifest_path(archive_path: Path) -> Path:
+    """Return the sidecar manifest path associated with a backup archive."""
     return archive_path.with_name(archive_path.name + MANIFEST_SUFFIX)
 
 
 def write_private_file(path: Path, content: bytes) -> None:
+    """Create a new mode-0600 file and durably write its contents."""
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     descriptor = os.open(path, flags, 0o600)
     try:
@@ -362,15 +400,21 @@ def write_private_file(path: Path, content: bytes) -> None:
 
 
 def publish_without_overwrite(source: Path, destination: Path) -> None:
+    """Publish a file by hard link without replacing an existing destination."""
     try:
         os.link(source, destination)
     except FileExistsError as exc:
-        raise BackupError(f"Refusing to overwrite existing file: {destination.name}") from exc
+        raise BackupError(
+            f"Refusing to overwrite existing file: {destination.name}"
+        ) from exc
     except OSError as exc:
-        raise BackupError(f"Could not publish backup file {destination.name}: {exc.strerror}.") from exc
+        raise BackupError(
+            f"Could not publish backup file {destination.name}: {exc.strerror}."
+        ) from exc
 
 
 def parse_utc_timestamp(value: Any) -> datetime:
+    """Parse an aware ISO timestamp and normalize it to UTC."""
     if not isinstance(value, str):
         raise BackupError("Backup manifest creation timestamp is invalid.")
     try:
@@ -382,11 +426,8 @@ def parse_utc_timestamp(value: Any) -> datetime:
     return timestamp.astimezone(timezone.utc)
 
 
-def verify_manifest_and_archive(
-    archive_path: Path,
-    *,
-    run_archive_list: bool = True,
-) -> dict[str, Any]:
+def _read_backup_manifest(archive_path: Path) -> dict[str, Any]:
+    """Read a regular, timestamped backup archive's JSON sidecar."""
     try:
         archive_mode = archive_path.lstat().st_mode
     except OSError as exc:
@@ -408,7 +449,11 @@ def verify_manifest_and_archive(
         raise BackupError("Backup manifest is unreadable or malformed.") from exc
     if not isinstance(manifest, dict):
         raise BackupError("Backup manifest must be a JSON object.")
+    return manifest
 
+
+def _validate_manifest_fields(archive_path: Path, manifest: dict[str, Any]) -> None:
+    """Validate manifest version, archive identity, format, and server version."""
     required = {
         "manifest_version",
         "backup_filename",
@@ -431,46 +476,72 @@ def verify_manifest_and_archive(
         raise BackupError("Backup manifest format is not supported.")
     if not isinstance(manifest["postgresql_version"], str):
         raise BackupError("Backup manifest PostgreSQL version is invalid.")
-    database = manifest["database"]
-    if (
-        not isinstance(database, dict)
-        or not isinstance(database.get("name"), str)
-        or not DATABASE_NAME_RE.fullmatch(database["name"])
-        or not isinstance(database.get("schemas"), list)
-        or any(not isinstance(schema, str) for schema in database["schemas"])
-    ):
+
+
+def _validate_manifest_database(database: Any) -> None:
+    """Check that manifest database identity contains a valid name and schemas."""
+    if not isinstance(database, dict):
         raise BackupError("Backup manifest database identification is invalid.")
+    name = database.get("name")
+    schemas = database.get("schemas")
+    if not isinstance(name, str) or not DATABASE_NAME_RE.fullmatch(name):
+        raise BackupError("Backup manifest database identification is invalid.")
+    if not isinstance(schemas, list) or any(not isinstance(schema, str) for schema in schemas):
+        raise BackupError("Backup manifest database identification is invalid.")
+
+
+def _verify_archive_integrity(archive_path: Path, manifest: dict[str, Any]) -> None:
+    """Compare archive size and checksum against the validated manifest."""
+    file_size = manifest["file_size_bytes"]
     if (
-        isinstance(manifest["file_size_bytes"], bool)
-        or not isinstance(manifest["file_size_bytes"], int)
-        or manifest["file_size_bytes"] <= 0
-        or archive_path.stat().st_size != manifest["file_size_bytes"]
+        isinstance(file_size, bool)
+        or not isinstance(file_size, int)
+        or file_size <= 0
+        or archive_path.stat().st_size != file_size
     ):
         raise BackupError("Backup archive size does not match its manifest.")
-    if not isinstance(manifest["sha256"], str) or not SHA256_RE.fullmatch(manifest["sha256"]):
+    checksum = manifest["sha256"]
+    if not isinstance(checksum, str) or not SHA256_RE.fullmatch(checksum):
         raise BackupError("Backup manifest SHA-256 checksum is invalid.")
-    if sha256_file(archive_path) != manifest["sha256"]:
+    if sha256_file(archive_path) != checksum:
         raise BackupError("Backup archive SHA-256 checksum does not match its manifest.")
+
+
+def _verify_archive_listing(archive_path: Path) -> None:
+    """Ensure pg_restore recognizes the archive's custom-format structure."""
+    tool = find_pg_tool("pg_restore")
+    connection_env = os.environ.copy()
+    _remove_connection_credentials(connection_env)
+    result = run_tool(
+        [tool, "--list", str(archive_path)],
+        env=connection_env,
+        label="pg_restore archive verification",
+    )
+    if not result.stdout.strip():
+        raise BackupError("pg_restore returned an empty archive listing.")
+
+
+def verify_manifest_and_archive(
+    archive_path: Path,
+    *,
+    run_archive_list: bool = True,
+) -> dict[str, Any]:
+    """Validate the backup sidecar, archive checksum, and optional pg_restore listing."""
+    manifest = _read_backup_manifest(archive_path)
+    _validate_manifest_fields(archive_path, manifest)
+    _validate_manifest_database(manifest["database"])
+    _verify_archive_integrity(archive_path, manifest)
     if manifest["alembic_revision"] is not None and not isinstance(
         manifest["alembic_revision"], str
     ):
         raise BackupError("Backup manifest Alembic revision is invalid.")
-
     if run_archive_list:
-        tool = find_pg_tool("pg_restore")
-        connection_env = os.environ.copy()
-        _remove_connection_credentials(connection_env)
-        result = run_tool(
-            [tool, "--list", str(archive_path)],
-            env=connection_env,
-            label="pg_restore archive verification",
-        )
-        if not result.stdout.strip():
-            raise BackupError("pg_restore returned an empty archive listing.")
+        _verify_archive_listing(archive_path)
     return manifest
 
 
 def connection_identity(connection: PgConnection) -> tuple[str, int | None, str]:
+    """Return a normalized host, port, and database identity tuple."""
     host = (connection.host or "").lower()
     if host == "localhost":
         host = "127.0.0.1"
@@ -478,6 +549,7 @@ def connection_identity(connection: PgConnection) -> tuple[str, int | None, str]
 
 
 def is_loopback_host(host: str | None) -> bool:
+    """Report whether a hostname identifies the local machine."""
     if host is None or host.lower() == "localhost":
         return True
     try:
@@ -487,6 +559,7 @@ def is_loopback_host(host: str | None) -> bool:
 
 
 def ensure_destination_directory(value: str) -> Path:
+    """Create and validate a private backup destination outside PGDATA."""
     raw = Path(value).expanduser()
     if raw.exists() and raw.is_symlink():
         raise BackupError("Backup destination must not be a symlink.")

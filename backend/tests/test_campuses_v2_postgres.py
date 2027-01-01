@@ -62,8 +62,8 @@ def _campus(code: str, name: str) -> Campus:
     )
 
 
-@pytest.fixture(scope="module")
-def db_engine():
+@pytest.fixture(scope="module", name="db_engine")
+def _db_engine_fixture():
     """Perform the db engine operation."""
     original = (
         settings.AUTH_V2_ACCESS_TOKEN_SECRET,
@@ -87,8 +87,8 @@ def db_engine():
     ) = original
 
 
-@pytest.fixture(scope="module")
-def campus_client(db_engine):
+@pytest.fixture(scope="module", name="campus_client")
+def _campus_client_fixture(db_engine):
     """Perform the campus client operation."""
     factory = async_sessionmaker(db_engine, expire_on_commit=False)
 
@@ -108,8 +108,8 @@ def campus_client(db_engine):
     app.dependency_overrides.pop(get_db, None)
 
 
-@pytest.fixture
-def seeded(db_engine, campus_client):
+@pytest.fixture(name="seeded")
+def _seeded_fixture(db_engine, campus_client):
     """Perform the seeded operation."""
     del campus_client
 

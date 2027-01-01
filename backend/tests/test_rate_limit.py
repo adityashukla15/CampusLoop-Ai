@@ -74,7 +74,7 @@ def test_exceeding_limit_returns_429_and_retry_after(monkeypatch):
     assert "x-ratelimit-reset" in response.headers
 
 
-def test_sliding_window_expires_without_waiting(monkeypatch):
+def test_sliding_window_expires_without_waiting():
     """Verify sliding window expires without waiting."""
     now = [100.0]
     limiter = InMemoryRateLimiter(clock=lambda: now[0])
@@ -196,7 +196,7 @@ def test_expired_entries_are_cleaned_and_key_storage_is_bounded():
     now[0] = 10.0
     limiter.cleanup()
 
-    assert limiter._entries == {}
+    assert not limiter._entries
     assert limiter.check(policy, "user-c").allowed
 
 
@@ -220,7 +220,7 @@ def test_disabled_rate_limiting_preserves_endpoint_behavior(monkeypatch):
 
     assert client.get("/limited").status_code == 200
     assert client.get("/limited").status_code == 200
-    assert limiter._entries == {}
+    assert not limiter._entries
 
 
 def test_actual_write_routes_are_limited_but_health_is_not():

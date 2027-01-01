@@ -27,31 +27,26 @@ class AnnouncementError(Exception):
 class AnnouncementNotFoundError(AnnouncementError):
     """Represent AnnouncementNotFoundError data and behavior."""
 
-    pass
 
 
 class AnnouncementCampusMismatchError(AnnouncementError):
     """Represent AnnouncementCampusMismatchError data and behavior."""
 
-    pass
 
 
 class AnnouncementPermissionError(AnnouncementError):
     """Represent AnnouncementPermissionError data and behavior."""
 
-    pass
 
 
 class AnnouncementStateError(AnnouncementError):
     """Represent AnnouncementStateError data and behavior."""
 
-    pass
 
 
 class AnnouncementCampusRequiredError(AnnouncementError):
     """Represent AnnouncementCampusRequiredError data and behavior."""
 
-    pass
 
 
 def _enum_value(value: Any) -> Any:

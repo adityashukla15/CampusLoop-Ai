@@ -15,25 +15,21 @@ CAMPUSES_COLLECTION = "campuses"
 class QueueNotFoundError(Exception):
     """Represent QueueNotFoundError data and behavior."""
 
-    pass
 
 
 class QueueCampusMismatchError(Exception):
     """Represent QueueCampusMismatchError data and behavior."""
 
-    pass
 
 
 class CampusNotFoundError(Exception):
     """Represent CampusNotFoundError data and behavior."""
 
-    pass
 
 
 class CampusInactiveError(Exception):
     """Represent CampusInactiveError data and behavior."""
 
-    pass
 
 
 def serialize_queue(queue_id: str, data: dict[str, Any]) -> dict[str, Any]:

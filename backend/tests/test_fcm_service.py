@@ -25,8 +25,8 @@ def enable_fcm(monkeypatch):
     monkeypatch.setattr(settings, "FCM_ENABLED", True)
 
 
-@pytest.fixture
-def mock_fcm_firestore():
+@pytest.fixture(name="mock_fcm_firestore")
+def _mock_fcm_firestore_fixture():
     """Perform the mock fcm firestore operation."""
     db = MagicMock()
     collection = MagicMock()

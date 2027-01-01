@@ -1,3 +1,5 @@
+"""Configure Alembic migration execution for the PostgreSQL application."""
+
 import asyncio
 from logging.config import fileConfig
 
@@ -6,7 +8,6 @@ from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import get_settings
-from app.database.base import Base
 import app.models  # noqa: F401 - register SQLAlchemy metadata
 
 config = context.config
@@ -20,10 +21,11 @@ if not database_url:
     raise RuntimeError("A PostgreSQL database URL is not configured.")
 
 config.set_main_option("sqlalchemy.url", database_url)
-target_metadata = Base.metadata
+target_metadata = app.models.User.metadata
 
 
 def run_migrations_offline() -> None:
+    """Render revision SQL using the configured URL without opening a connection."""
     context.configure(
         url=database_url,
         target_metadata=target_metadata,
@@ -37,6 +39,7 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection) -> None:
+    """Apply revisions through an existing SQLAlchemy connection."""
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
@@ -48,6 +51,7 @@ def do_run_migrations(connection) -> None:
 
 
 async def run_migrations_online() -> None:
+    """Create an async engine and apply revisions using its connection."""
     configuration = config.get_section(config.config_ini_section, {})
     configuration["sqlalchemy.url"] = database_url
 

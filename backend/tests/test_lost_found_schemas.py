@@ -5,7 +5,11 @@ from datetime import date, timedelta
 import pytest
 from pydantic import ValidationError
 
-from app.modules.lost_found.schemas import ReportCreate, ReportUpdate, ClaimReview
+from app.modules.lost_found.schemas import (
+    PublicImageMetadata,
+    ReportCreate,
+    ReportUpdate,
+)
 
 
 def valid_report():
@@ -72,8 +76,6 @@ def test_report_update_rejects_status_workflow_field():
 
 def test_public_image_metadata_excludes_internal_fields():
     """Verify public image metadata excludes internal fields."""
-    from app.modules.lost_found.schemas import PublicImageMetadata
-
     with pytest.raises(ValidationError):
         PublicImageMetadata(
             image_id="image",

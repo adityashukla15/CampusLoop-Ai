@@ -9,30 +9,22 @@ from fastapi.testclient import TestClient
 from app.core import security
 from app.core.config import settings
 from app.main import app
+from app.modules.events.service import EventCampusMismatchError
+from api_test_support import authenticated_test_client
 
 
-@pytest.fixture
-def authenticated_client(monkeypatch):
+@pytest.fixture(name="authenticated_client")
+def _authenticated_client_fixture(monkeypatch):
     """Perform the authenticated client operation."""
     monkeypatch.setattr(settings, "FCM_ENABLED", True)
-    claims = {
-        "uid": "maintenance-user",
-        "email": "maintenance@example.com",
-        "email_verified": True,
-    }
-    with (
-        patch.object(
-            security,
-            "get_firebase_app",
-            return_value=object(),
-        ),
-        patch.object(
-            security.auth,
-            "verify_id_token",
-            return_value=claims,
-        ),
-    ):
-        yield TestClient(app, raise_server_exceptions=False)
+    with authenticated_test_client(
+        security,
+        app,
+        "maintenance-user",
+        "maintenance@example.com",
+        raise_server_exceptions=False,
+    ) as client:
+        yield client
 
 
 MAINTENANCE_PATHS = (
@@ -194,8 +186,6 @@ def test_event_reconciliation_api_maps_cross_campus_access_to_not_found(
     authenticated_client,
 ):
     """Verify event reconciliation api maps cross campus access to not found."""
-    from app.modules.events.service import EventCampusMismatchError
-
     with (
         patch(
             "app.core.security.get_user_profile",

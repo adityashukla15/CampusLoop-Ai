@@ -24,7 +24,6 @@ password_hasher = PasswordHasher(
 class AuthV2ConfigurationError(RuntimeError):
     """Represent AuthV2ConfigurationError data and behavior."""
 
-    pass
 
 
 def _secret(settings: Settings, name: str) -> str:

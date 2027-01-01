@@ -186,7 +186,10 @@ def test_jsonl_export_rejects_malformed_rows_and_duplicate_json_keys(tmp_path):
     nonfinite_path.write_text(
         json.dumps(manifest)
         + "\n"
-        + '{"record_type":"document","collection":"users","document_id":"one","fields":{"bad":1e999}}\n',
+        + (
+            '{"record_type":"document","collection":"users",'
+            '"document_id":"one","fields":{"bad":1e999}}\n'
+        ),
         encoding="utf-8",
     )
     with pytest.raises(offline_export.OfflineExportError) as nonfinite_error:
@@ -328,7 +331,7 @@ def test_validation_report_is_ready_only_with_complete_mapped_inventory(tmp_path
 
     assert report["status"] == "VALID"
     assert report["ready_for_reconciliation"] is True
-    assert report["unsupported_collections"] == []
+    assert not report["unsupported_collections"]
 
 
 def test_validation_report_requires_zero_counts_for_missing_known_collections(tmp_path):
@@ -461,4 +464,4 @@ def test_offline_cli_branch_never_requests_a_firestore_client(monkeypatch, tmp_p
     )
     assert validation["mode"] == "offline-export-validation"
     assert validation["validation"]["origin_and_sanitization_verified"] is False
-    assert factory_calls == []
+    assert not factory_calls

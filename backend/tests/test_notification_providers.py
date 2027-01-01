@@ -166,7 +166,7 @@ def test_missing_web_push_configuration_is_explicit():
         WEB_PUSH_PRIVATE_KEY=None,
     )
 
-    assert configured_notification_providers(config) == {}
+    assert not configured_notification_providers(config)
     status = notification_provider_status(config)
     assert status["enabled"] is False
     assert status["providers"]["web_push"]["status"] == "configuration_required"

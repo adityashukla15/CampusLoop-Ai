@@ -1,7 +1,8 @@
 """Provide test queue entry service functionality and tests."""
 
 from datetime import datetime, timezone
-from unittest.mock import MagicMock, patch
+from functools import partial
+from unittest.mock import patch
 
 import pytest
 
@@ -13,51 +14,31 @@ from app.modules.queues.entry_service import (
     join_queue,
 )
 from app.modules.queues.service import QueueNotFoundError
+from firestore_test_support import (
+    make_firestore_collections,
+    make_queue_entry_data,
+    make_snapshot as _make_snapshot,
+    mock_queue_entry_service,
+)
 
 
 NOW = datetime.now(timezone.utc)
+make_snapshot = partial(_make_snapshot, document_id="entry-123")
 
 
-def make_snapshot(
-    exists=True,
-    data=None,
-    document_id="entry-123",
-):
-    """Perform the make snapshot operation."""
-    snapshot = MagicMock()
-    snapshot.exists = exists
-    snapshot.id = document_id
-    snapshot.to_dict.return_value = data or {}
-    return snapshot
-
-
-@pytest.fixture
-def mock_entry_firestore():
+@pytest.fixture(name="mock_entry_firestore")
+def _mock_entry_firestore_fixture():
     """Perform the mock entry firestore operation."""
-    db = MagicMock()
-
-    collections = {
-        "queues": MagicMock(),
-        "queue_counters": MagicMock(),
-        "queue_active_entries": MagicMock(),
-        "queue_entries": MagicMock(),
-    }
-
-    references = {
-        "queues": MagicMock(),
-        "queue_counters": MagicMock(),
-        "queue_active_entries": MagicMock(),
-        "queue_entries": MagicMock(),
-    }
-
-    for name, collection in collections.items():
-        collection.document.return_value = references[name]
+    db, collections, references = make_firestore_collections(
+        "queues",
+        "queue_counters",
+        "queue_active_entries",
+        "queue_entries",
+    )
 
     references["queue_entries"].id = "entry-123"
 
-    db.collection.side_effect = lambda name: collections[name]
-
-    references["queues"].get.return_value = make_snapshot(
+    references["queues"].get.return_value = _make_snapshot(
         data={
             "campusId": "campus-123",
             "isActive": True,
@@ -82,20 +63,7 @@ def mock_entry_firestore():
         }
     )
 
-    with (
-        patch(
-            "app.modules.queues.entry_service.get_firestore_client",
-            return_value=db,
-        ),
-        patch(
-            "app.modules.queues.entry_service.firestore.transactional",
-            new=lambda function: function,
-        ),
-        patch(
-            "app.modules.queues.entry_service.firestore.SERVER_TIMESTAMP",
-            NOW,
-        ),
-    ):
+    with mock_queue_entry_service(db, NOW):
         yield db, collections, references
 
 
@@ -142,7 +110,8 @@ def test_join_queue_rejects_missing_queue(mock_entry_firestore):
         )
 
 
-def test_join_queue_rejects_different_campus(mock_entry_firestore):
+@pytest.mark.usefixtures("mock_entry_firestore")
+def test_join_queue_rejects_different_campus():
     """Verify join queue rejects different campus."""
     with pytest.raises(ValueError, match="another campus"):
         join_queue(
@@ -326,15 +295,12 @@ def test_join_queue_creates_joined_notification(mock_entry_firestore):
     _, _, references = mock_entry_firestore
 
     references["queue_entries"].get.return_value = make_snapshot(
-        data={
-            "queueId": "queue-123",
-            "campusId": "campus-123",
-            "studentUid": "student-123",
-            "tokenNumber": 1,
-            "status": "WAITING",
-            "estimatedWaitMinutes": 0,
-            "joinedAt": NOW,
-        }
+        data=make_queue_entry_data(
+            tokenNumber=1,
+            status="WAITING",
+            estimatedWaitMinutes=0,
+            joinedAt=NOW,
+        )
     )
 
     with patch(

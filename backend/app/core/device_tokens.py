@@ -1,5 +1,6 @@
 """Provide device tokens application functionality."""
 
+import base64
 import hashlib
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -10,7 +11,6 @@ from app.core.config import Settings, get_settings
 class DeviceTokenEncryptionError(RuntimeError):
     """Represent DeviceTokenEncryptionError data and behavior."""
 
-    pass
 
 
 def _fernet(settings: Settings) -> Fernet:
@@ -29,8 +29,6 @@ def _fernet(settings: Settings) -> Fernet:
         )
     try:
         derived = hashlib.sha256(key.encode("utf-8")).digest()
-        import base64
-
         return Fernet(base64.urlsafe_b64encode(derived))
     except Exception as exc:
         raise DeviceTokenEncryptionError(

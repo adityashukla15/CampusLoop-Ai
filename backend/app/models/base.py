@@ -3,11 +3,8 @@
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, MetaData
+from sqlalchemy import DateTime
 from sqlalchemy.orm import Mapped, mapped_column
-
-from app.database.base import Base
-
 
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_label)s",

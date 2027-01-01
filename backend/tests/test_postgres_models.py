@@ -12,8 +12,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app import models
 from app.database.base import Base
-import app.models  # noqa: F401
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -76,6 +76,7 @@ def test_phase2_metadata_contains_expected_tables():
         "audit_logs",
     }
     assert expected.issubset(set(Base.metadata.tables))
+    assert models.User.__table__.metadata is Base.metadata
 
 
 def test_disposable_postgres_schema_and_unique_queue_entry_constraint():

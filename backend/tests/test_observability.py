@@ -1,9 +1,10 @@
 """Provide test observability functionality and tests."""
 
+import asyncio
+import io
 import json
 import logging
 import re
-import asyncio
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
@@ -15,6 +16,7 @@ from app.core.observability import (
     process_metrics,
     request_id_context,
 )
+from app.core.security_middleware import RequestSizeLimitMiddleware
 from app.main import app
 
 
@@ -41,8 +43,6 @@ def test_requests_receive_generated_correlation_ids_and_record_aggregate_metrics
 
 def test_request_correlation_id_is_in_structured_logs(monkeypatch):
     """Verify request correlation id is in structured logs."""
-    import io
-
     stream = io.StringIO()
     monkeypatch.setattr("app.core.logging_config.sys.stderr", stream)
     configure_logging(app_env="production", log_level="INFO")
@@ -149,12 +149,10 @@ def test_worker_heartbeat_and_batch_metrics_are_bounded():
 
 def test_chunked_request_body_is_rejected_at_stream_limit():
     """Verify chunked request body is rejected at stream limit."""
-    from app.core.security_middleware import RequestSizeLimitMiddleware
-
     async def exercise():
         """Perform the exercise operation."""
 
-        async def app(scope, receive, send):
+        async def inner_app(_scope, receive, send):
             """Perform the app operation."""
             while True:
                 message = await receive()
@@ -171,7 +169,7 @@ def test_chunked_request_body_is_rejected_at_stream_limit():
             )
             await send({"type": "http.response.body", "body": b"unexpected"})
 
-        middleware = RequestSizeLimitMiddleware(app, max_body_bytes=16)
+        middleware = RequestSizeLimitMiddleware(inner_app, max_body_bytes=16)
         chunks = iter(
             [
                 {"type": "http.request", "body": b"x" * 10, "more_body": True},

@@ -16,13 +16,11 @@ AUDIT_COLLECTION = "audit_logs"
 class AdminTargetNotFoundError(Exception):
     """Represent AdminTargetNotFoundError data and behavior."""
 
-    pass
 
 
 class AdminSelfRoleChangeError(Exception):
     """Represent AdminSelfRoleChangeError data and behavior."""
 
-    pass
 
 
 def sync_user_profile(firebase_user: dict[str, Any]) -> dict[str, Any]:

@@ -50,8 +50,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.fixture
-def emulator_firestore(monkeypatch):
+@pytest.fixture(name="emulator_firestore")
+def _emulator_firestore_fixture(monkeypatch):
     """Perform the emulator firestore operation."""
     monkeypatch.setattr(app_settings, "FCM_ENABLED", True)
     host = os.environ.get("FIRESTORE_EMULATOR_HOST", "").strip()

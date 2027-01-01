@@ -1,3 +1,5 @@
+"""Safely inventory or reconcile Firestore data with a test PostgreSQL target."""
+
 import argparse
 import asyncio
 import json
@@ -34,9 +36,11 @@ def validate_execution_target(
     use_firebase_emulators: bool = False,
     firestore_emulator_host: str | None = None,
 ) -> None:
+    """Require explicit confirmation and loopback test targets before import."""
     if confirmation != "1":
         raise RuntimeError(
-            "Set FIRESTORE_POSTGRES_MIGRATION_CONFIRMED=1 only for an approved disposable migration."
+            "Set FIRESTORE_POSTGRES_MIGRATION_CONFIRMED=1 only for an "
+            "approved disposable migration."
         )
     if app_env != "testing":
         raise RuntimeError("Migration execution is restricted to APP_ENV=testing.")
@@ -63,6 +67,7 @@ def validate_firestore_source(
     use_firebase_emulators: bool,
     firestore_emulator_host: str | None,
 ) -> None:
+    """Require the Firestore emulator on a local testing environment."""
     if app_env != "testing":
         raise RuntimeError("Firestore migration commands are restricted to APP_ENV=testing.")
     if not use_firebase_emulators or not firestore_emulator_host:
@@ -74,10 +79,14 @@ def validate_firestore_source(
     except ValueError as exc:
         raise RuntimeError("The Firestore emulator address is invalid.") from exc
     if parsed.hostname not in {"localhost", "127.0.0.1", "::1"} or port is None:
-        raise RuntimeError("Firestore migration commands require a loopback Firestore emulator host and port.")
+        raise RuntimeError(
+            "Firestore migration commands require a loopback Firestore "
+            "emulator host and port."
+        )
 
 
 def validate_reconciliation_target(app_env: str, database_url: str | None) -> None:
+    """Restrict reconciliation to a loopback PostgreSQL test database."""
     if app_env != "testing":
         raise RuntimeError("Reconciliation is restricted to APP_ENV=testing.")
     if not database_url:
@@ -104,6 +113,7 @@ async def run(
     reconcile_export: str | None = None,
     validate_export: str | None = None,
 ) -> dict:
+    """Run the requested dry-run, reconciliation, or import workflow."""
     if validate_export is not None:
         export = load_jsonl_export(validate_export)
         return {
@@ -179,6 +189,7 @@ async def run(
 
 
 def main() -> int:
+    """Parse migration options and print the selected workflow's result."""
     parser = argparse.ArgumentParser(
         description="Safely inventory or execute the currently supported Firestore import.",
     )
@@ -191,17 +202,26 @@ def main() -> int:
     operation.add_argument(
         "--reconcile",
         action="store_true",
-        help="Read-only source/target reconciliation; requires APP_ENV=testing and loopback test PostgreSQL.",
+        help=(
+            "Read-only source/target reconciliation; requires APP_ENV=testing "
+            "and loopback test PostgreSQL."
+        ),
     )
     operation.add_argument(
         "--reconcile-export",
         metavar="JSONL_PATH",
-        help="Read-only reconciliation of a versioned offline JSONL export; requires APP_ENV=testing and loopback test PostgreSQL.",
+        help=(
+            "Read-only reconciliation of a versioned offline JSONL export; "
+            "requires APP_ENV=testing and loopback test PostgreSQL."
+        ),
     )
     operation.add_argument(
         "--validate-export",
         metavar="JSONL_PATH",
-        help="Validate and inventory a versioned offline JSONL export without connecting to Firebase or PostgreSQL.",
+        help=(
+            "Validate and inventory a versioned offline JSONL export without "
+            "connecting to Firebase or PostgreSQL."
+        ),
     )
     args = parser.parse_args()
 

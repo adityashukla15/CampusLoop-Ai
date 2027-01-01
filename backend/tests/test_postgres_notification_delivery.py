@@ -52,8 +52,8 @@ def enable_fcm(monkeypatch):
     monkeypatch.setattr(settings, "DEVICE_SUBSCRIPTION_ENCRYPTION_KEY", None)
 
 
-@pytest.fixture
-def db_engine():
+@pytest.fixture(name="db_engine")
+def _db_engine_fixture():
     """Perform the db engine operation."""
     engine = create_async_engine(DATABASE_URL, poolclass=NullPool, pool_pre_ping=True)
     yield engine

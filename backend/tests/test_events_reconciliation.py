@@ -1,14 +1,14 @@
 """Provide test events reconciliation functionality and tests."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.core import security
 from app.main import app
 from app.modules.events import service
+from api_test_support import authenticated_test_client
 
 
 NOW = datetime.now(timezone.utc)
@@ -174,7 +174,7 @@ def test_reconciliation_is_idempotent():
         "campusId": "campus-1",
         "registeredCount": 2,
     }
-    db, event_ref, registrations_ref, _ = reconciliation_firestore(
+    db, _, _, _ = reconciliation_firestore(
         event_data=event_data,
         registrations=[
             snapshot({"campusId": "campus-1"}),
@@ -261,27 +261,16 @@ def test_reconciliation_rejects_another_campus():
     db.transaction.return_value.update.assert_not_called()
 
 
-@pytest.fixture
-def authenticated_client():
+@pytest.fixture(name="authenticated_client")
+def _authenticated_client_fixture():
     """Perform the authenticated client operation."""
-    claims = {
-        "uid": "event-user",
-        "email": "event-user@example.com",
-        "email_verified": True,
-    }
-    with (
-        patch.object(
-            security,
-            "get_firebase_app",
-            return_value=object(),
-        ),
-        patch.object(
-            security.auth,
-            "verify_id_token",
-            return_value=claims,
-        ),
-    ):
-        yield TestClient(app)
+    with authenticated_test_client(
+        security,
+        app,
+        "event-user",
+        "event-user@example.com",
+    ) as client:
+        yield client
 
 
 def test_reconciliation_api_rejects_unauthorized_role(authenticated_client):

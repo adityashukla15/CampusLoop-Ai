@@ -9,13 +9,11 @@ from app.core.config import settings
 class FCMDisabledError(RuntimeError):
     """Represent FCMDisabledError data and behavior."""
 
-    pass
 
 
 class FCMProviderUnavailable(RuntimeError):
     """Represent FCMProviderUnavailable data and behavior."""
 
-    pass
 
 
 FCMProvider = Callable[[str, str, str, dict[str, Any]], dict[str, str]]

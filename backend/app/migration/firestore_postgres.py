@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Any, Awaitable, Callable
@@ -292,6 +292,11 @@ def _parse_datetime(value: Any, field_name: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
+def parse_migration_datetime(value: Any, field_name: str) -> datetime:
+    """Parse a source timestamp for migration reconciliation."""
+    return _parse_datetime(value, field_name)
+
+
 def _optional_datetime(
     data: dict[str, Any],
     field_name: str,
@@ -412,6 +417,11 @@ def _uuid(value: str | None) -> UUID | None:
         return UUID(str(value))
     except (TypeError, ValueError):
         return None
+
+
+def parse_migration_uuid(value: str | None) -> UUID | None:
+    """Parse a persisted target identifier, returning None when it is invalid."""
+    return _uuid(value)
 
 
 def _failure_code(exc: Exception) -> str:
@@ -601,6 +611,15 @@ async def _target_for_entry(
     return await session.get(model, target_id)
 
 
+async def get_migration_target(
+    session: AsyncSession,
+    entry: FirestoreMigrationDocument | None,
+    model: type,
+) -> Any | None:
+    """Resolve the PostgreSQL target referenced by a migration ledger entry."""
+    return await _target_for_entry(session, entry, model)
+
+
 async def _record_migration(
     session: AsyncSession,
     record: SourceRecord,
@@ -715,7 +734,6 @@ async def _persist_record(
 
 async def _mapped_targets(
     session: AsyncSession,
-    db: Any,
     entity: str,
     model: type,
 ) -> dict[str, Any]:
@@ -882,12 +900,11 @@ async def reconcile_users(session: AsyncSession, db: Any) -> MigrationCounts:
 
 async def _parent_targets(
     session: AsyncSession,
-    db: Any,
     entity: str,
     model: type,
 ) -> dict[str, Any]:
     """Perform the parent targets operation."""
-    return await _mapped_targets(session, db, entity, model)
+    return await _mapped_targets(session, entity, model)
 
 
 def _mapped_source_reference(
@@ -910,8 +927,8 @@ async def _migrate_queues(
     counts: MigrationCounts,
 ) -> tuple[dict[str, Queue], dict[str, Campus], dict[str, User]]:
     """Perform the migrate queues operation."""
-    campuses = await _parent_targets(session, db, "campuses", Campus)
-    users = await _parent_targets(session, db, "users", User)
+    campuses = await _parent_targets(session, "campuses", Campus)
+    users = await _parent_targets(session, "users", User)
 
     async def map_queue(
         record: SourceRecord,
@@ -970,7 +987,7 @@ async def _migrate_queues(
             counts,
             "queues",
         )
-    queues = await _parent_targets(session, db, "queues", Queue)
+    queues = await _parent_targets(session, "queues", Queue)
     return queues, campuses, users
 
 
@@ -1533,8 +1550,8 @@ async def _migrate_reports_and_content(
         await _persist_record(
             session, record, "events", Event, map_event, counts, "events"
         )
-    reports = await _parent_targets(session, db, "lost_found_reports", LostFoundReport)
-    events = await _parent_targets(session, db, "events", Event)
+    reports = await _parent_targets(session, "lost_found_reports", LostFoundReport)
+    events = await _parent_targets(session, "events", Event)
     return reports, events
 
 
@@ -1546,7 +1563,7 @@ async def _migrate_lost_found_children(
     counts: MigrationCounts,
 ) -> None:
     """Perform the migrate lost found children operation."""
-    campuses = await _parent_targets(session, db, "campuses", Campus)
+    campuses = await _parent_targets(session, "campuses", Campus)
 
     async def map_claim(
         record: SourceRecord,
@@ -2072,8 +2089,8 @@ async def _migrate_notifications(
             "user_devices",
         )
 
-    notifications = await _parent_targets(session, db, "notifications", Notification)
-    devices = await _parent_targets(session, db, "user_devices", UserDevice)
+    notifications = await _parent_targets(session, "notifications", Notification)
+    devices = await _parent_targets(session, "user_devices", UserDevice)
 
     async def map_outbox(
         record: SourceRecord,
@@ -2179,7 +2196,7 @@ async def _migrate_notifications(
         )
 
     outboxes = await _parent_targets(
-        session, db, "notification_outbox", NotificationOutbox
+        session, "notification_outbox", NotificationOutbox
     )
     device_ids = {
         record.document_id: devices.get(record.document_id)
@@ -2313,6 +2330,14 @@ def _audit_entity_reference(
     raise MigrationRecordError("UNSUPPORTED_AUDIT_COLLECTION")
 
 
+def resolve_audit_entity_reference(
+    entity: str,
+    data: dict[str, Any],
+) -> tuple[str, str, str]:
+    """Resolve the source relationship encoded by an audit-log document."""
+    return _audit_entity_reference(entity, data)
+
+
 async def _migrate_audit_logs(
     session: AsyncSession,
     db: Any,
@@ -2320,19 +2345,19 @@ async def _migrate_audit_logs(
 ) -> None:
     """Perform the migrate audit logs operation."""
     mappings = {
-        "campuses": await _parent_targets(session, db, "campuses", Campus),
-        "users": await _parent_targets(session, db, "users", User),
-        "queues": await _parent_targets(session, db, "queues", Queue),
+        "campuses": await _parent_targets(session, "campuses", Campus),
+        "users": await _parent_targets(session, "users", User),
+        "queues": await _parent_targets(session, "queues", Queue),
         "lost_found_reports": await _parent_targets(
-            session, db, "lost_found_reports", LostFoundReport
+            session, "lost_found_reports", LostFoundReport
         ),
         "lost_found_claims": await _parent_targets(
-            session, db, "lost_found_claims", LostFoundClaim
+            session, "lost_found_claims", LostFoundClaim
         ),
         "announcements": await _parent_targets(
-            session, db, "announcements", Announcement
+            session, "announcements", Announcement
         ),
-        "events": await _parent_targets(session, db, "events", Event),
+        "events": await _parent_targets(session, "events", Event),
     }
 
     async def map_audit_log(
@@ -2443,7 +2468,7 @@ async def reconcile_domain_documents(
     """Perform the reconcile domain documents operation."""
     counts = MigrationCounts()
     queues, campuses, users = await _migrate_queues(session, db, counts)
-    campuses = await _parent_targets(session, db, "campuses", Campus)
+    campuses = await _parent_targets(session, "campuses", Campus)
     await _migrate_queue_entries(session, db, queues, campuses, users, counts)
     await _migrate_queue_counters(session, db, queues, counts)
 
@@ -2462,6 +2487,11 @@ async def reconcile_domain_documents(
 def _redacted_id(value: str) -> str:
     """Perform the redacted id operation."""
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
+
+
+def redact_migration_identifier(value: str) -> str:
+    """Hash a source identifier for safe audit and reconciliation output."""
+    return _redacted_id(value)
 
 
 def _duplicate_source_keys(entity: str, record: SourceRecord) -> list[tuple[str, str]]:
@@ -3312,13 +3342,6 @@ async def reconcile_firestore(session: AsyncSession, db: Any) -> dict[str, Any]:
             else:
                 matched += 1
 
-        mapped_any_target_ids = {
-            entry.target_id
-            for entry in all_ledgers
-            if entry.target_table == model.__tablename__
-            and entry.status in {"MIGRATED", "DERIVED"}
-            and entry.target_id
-        }
         derived_target_ids = {
             entry.target_id
             for entry in all_ledgers

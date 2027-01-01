@@ -195,3 +195,16 @@ def require_roles(*allowed_roles: UserRole):
         return campus_user
 
     return role_checker
+
+
+def require_campus_manager():
+    """Create the role guard shared by campus-level managers."""
+    return require_roles(UserRole.ADMIN, UserRole.FACULTY, UserRole.STAFF)
+
+
+def campus_not_assigned_error(message: str) -> HTTPException:
+    """Build the consistent forbidden response for users without a campus."""
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={"code": "CAMPUS_NOT_ASSIGNED", "message": message},
+    )

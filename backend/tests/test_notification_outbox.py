@@ -6,17 +6,18 @@ from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.core import security
 from app.core.config import Settings, settings
 from app.main import app
+from app.modules.events.service import _send_event_notification
 from app.modules.notifications import service
 from app.modules.notifications.schemas import (
     NotificationCreate,
     NotificationType,
 )
+from api_test_support import authenticated_test_client
 
 
 NOW = datetime.now(timezone.utc)
@@ -52,6 +53,8 @@ class DocumentReference:
 
     def get(self, transaction=None):
         """Return the requested value."""
+        if transaction is not None:
+            return transaction.get(self)
         return Snapshot(self.id, self, self.data)
 
     def update(self, values):
@@ -82,7 +85,7 @@ class Query:
             self.result_limit,
         )
 
-    def order_by(self, field, direction=None):
+    def order_by(self, _field, _direction=None):
         """Perform the order by operation."""
         return self
 
@@ -128,6 +131,10 @@ class Collection:
 class Transaction:
     """Represent Transaction data and behavior."""
 
+    def get(self, reference):
+        """Read a document through the transaction."""
+        return Snapshot(reference.id, reference, reference.data)
+
     def update(self, reference, values):
         """Update the requested value."""
         reference.update(values)
@@ -152,8 +159,8 @@ class Database:
         return Transaction()
 
 
-@pytest.fixture
-def worker_db():
+@pytest.fixture(name="worker_db")
+def _worker_db_fixture():
     """Perform the worker db operation."""
     return Database()
 
@@ -182,10 +189,10 @@ def make_notification_input():
 
 def test_outbox_limits_are_validated():
     """Verify outbox limits are validated."""
-    settings = Settings(_env_file=None)
-    assert settings.NOTIFICATION_OUTBOX_MAX_ATTEMPTS == 5
-    assert settings.NOTIFICATION_OUTBOX_BATCH_SIZE == 50
-    assert settings.NOTIFICATION_OUTBOX_POLL_INTERVAL_SECONDS == 5
+    test_settings = Settings(_env_file=None)
+    assert test_settings.NOTIFICATION_OUTBOX_MAX_ATTEMPTS == 5
+    assert test_settings.NOTIFICATION_OUTBOX_BATCH_SIZE == 50
+    assert test_settings.NOTIFICATION_OUTBOX_POLL_INTERVAL_SECONDS == 5
 
     with pytest.raises(ValidationError):
         Settings(
@@ -230,17 +237,12 @@ def make_pending_job(db, *, attempts=0, status="PENDING", claimed_at=None):
     return job
 
 
-def test_notification_and_outbox_are_created_atomically_and_minimally(
-    worker_db,
-    direct_transaction_callbacks,
-):
+@pytest.mark.usefixtures("direct_transaction_callbacks")
+def test_notification_and_outbox_are_created_atomically_and_minimally(worker_db):
     """Verify notification and outbox are created atomically and minimally."""
     notification_id = service._notification_document_id(
         "student-1",
         "event-1:updated",
-    )
-    notification_ref = worker_db.collection(service.NOTIFICATIONS_COLLECTION).document(
-        notification_id
     )
     outbox_ref = worker_db.collection(service.OUTBOX_COLLECTION).document(
         notification_id
@@ -267,12 +269,9 @@ def test_notification_and_outbox_are_created_atomically_and_minimally(
     }.intersection(outbox_ref.data)
 
 
-def test_event_notification_trigger_persists_outbox_job(
-    worker_db,
-    direct_transaction_callbacks,
-):
+@pytest.mark.usefixtures("direct_transaction_callbacks")
+def test_event_notification_trigger_persists_outbox_job(worker_db):
     """Verify event notification trigger persists outbox job."""
-    from app.modules.events.service import _send_event_notification
 
     with patch(
         "app.modules.notifications.service.get_firestore_client",
@@ -298,10 +297,8 @@ def test_event_notification_trigger_persists_outbox_job(
     assert outbox_job.data["status"] == service.OUTBOX_PENDING
 
 
-def test_duplicate_idempotency_key_does_not_create_another_job(
-    worker_db,
-    direct_transaction_callbacks,
-):
+@pytest.mark.usefixtures("direct_transaction_callbacks")
+def test_duplicate_idempotency_key_does_not_create_another_job(worker_db):
     """Verify duplicate idempotency key does not create another job."""
     notification_id = service._notification_document_id(
         "student-1",
@@ -334,7 +331,8 @@ def test_duplicate_idempotency_key_does_not_create_another_job(
     assert outbox_ref.data == {"status": service.OUTBOX_PENDING}
 
 
-def test_worker_marks_successful_delivery_sent(worker_db, direct_transaction_callbacks):
+@pytest.mark.usefixtures("direct_transaction_callbacks")
+def test_worker_marks_successful_delivery_sent(worker_db):
     """Verify worker marks successful delivery sent."""
     job = make_pending_job(worker_db)
     with (
@@ -360,10 +358,8 @@ def test_worker_marks_successful_delivery_sent(worker_db, direct_transaction_cal
     assert send.call_args.kwargs["notification_id"] == job.id
 
 
-def test_temporary_failure_schedules_exponential_retry(
-    worker_db,
-    direct_transaction_callbacks,
-):
+@pytest.mark.usefixtures("direct_transaction_callbacks")
+def test_temporary_failure_schedules_exponential_retry(worker_db):
     """Verify temporary failure schedules exponential retry."""
     job = make_pending_job(worker_db)
     with (
@@ -394,7 +390,8 @@ def test_temporary_failure_schedules_exponential_retry(
     assert job.data["nextAttemptAt"] > NOW
 
 
-def test_permanent_failure_is_terminal(worker_db, direct_transaction_callbacks):
+@pytest.mark.usefixtures("direct_transaction_callbacks")
+def test_permanent_failure_is_terminal(worker_db):
     """Verify permanent failure is terminal."""
     job = make_pending_job(worker_db)
     with (
@@ -423,10 +420,8 @@ def test_permanent_failure_is_terminal(worker_db, direct_transaction_callbacks):
     assert job.data["status"] == service.OUTBOX_FAILED
 
 
-def test_worker_preserves_disabled_push_preferences(
-    worker_db,
-    direct_transaction_callbacks,
-):
+@pytest.mark.usefixtures("direct_transaction_callbacks")
+def test_worker_preserves_disabled_push_preferences(worker_db):
     """Verify worker preserves disabled push preferences."""
     job = make_pending_job(worker_db)
     with (
@@ -450,9 +445,8 @@ def test_worker_preserves_disabled_push_preferences(
     send.assert_not_called()
 
 
-def test_max_attempts_prevents_another_delivery(
-    worker_db, direct_transaction_callbacks
-):
+@pytest.mark.usefixtures("direct_transaction_callbacks")
+def test_max_attempts_prevents_another_delivery(worker_db):
     """Verify max attempts prevents another delivery."""
     job = make_pending_job(
         worker_db,
@@ -486,10 +480,8 @@ def test_max_attempts_prevents_another_delivery(
     send.assert_called_once()
 
 
-def test_second_worker_cannot_claim_current_processing_job(
-    worker_db,
-    direct_transaction_callbacks,
-):
+@pytest.mark.usefixtures("direct_transaction_callbacks")
+def test_second_worker_cannot_claim_current_processing_job(worker_db):
     """Verify second worker cannot claim current processing job."""
     job = make_pending_job(worker_db)
     stale_before = NOW - timedelta(
@@ -568,7 +560,8 @@ def test_concurrent_workers_atomically_claim_job_once(worker_db):
     assert job.data["attempts"] == 1
 
 
-def test_stale_processing_job_is_recovered(worker_db, direct_transaction_callbacks):
+@pytest.mark.usefixtures("direct_transaction_callbacks")
+def test_stale_processing_job_is_recovered(worker_db):
     """Verify stale processing job is recovered."""
     job = make_pending_job(
         worker_db,
@@ -597,10 +590,8 @@ def test_stale_processing_job_is_recovered(worker_db, direct_transaction_callbac
     assert job.data["attempts"] == 2
 
 
-def test_stale_worker_cannot_finish_job_after_reclaim(
-    worker_db,
-    direct_transaction_callbacks,
-):
+@pytest.mark.usefixtures("direct_transaction_callbacks")
+def test_stale_worker_cannot_finish_job_after_reclaim(worker_db):
     """Verify stale worker cannot finish job after reclaim."""
     job = make_pending_job(worker_db)
     with patch(
@@ -637,27 +628,16 @@ def test_stale_worker_cannot_finish_job_after_reclaim(
     assert job.data["claimToken"] == second_claim_data["claimToken"]
 
 
-@pytest.fixture
-def authenticated_client():
+@pytest.fixture(name="authenticated_client")
+def _authenticated_client_fixture():
     """Perform the authenticated client operation."""
-    claims = {
-        "uid": "admin-1",
-        "email": "admin@example.com",
-        "email_verified": True,
-    }
-    with (
-        patch.object(
-            security,
-            "get_firebase_app",
-            return_value=object(),
-        ),
-        patch.object(
-            security.auth,
-            "verify_id_token",
-            return_value=claims,
-        ),
-    ):
-        yield TestClient(app)
+    with authenticated_test_client(
+        security,
+        app,
+        "admin-1",
+        "admin@example.com",
+    ) as client:
+        yield client
 
 
 def test_outbox_worker_requires_admin(authenticated_client):

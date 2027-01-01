@@ -27,61 +27,51 @@ TERMINAL_REPORT_STATUSES = (
 class ReportNotFoundError(Exception):
     """Represent ReportNotFoundError data and behavior."""
 
-    pass
 
 
 class ReportCampusMismatchError(Exception):
     """Represent ReportCampusMismatchError data and behavior."""
 
-    pass
 
 
 class ReportOwnershipError(Exception):
     """Represent ReportOwnershipError data and behavior."""
 
-    pass
 
 
 class ClaimNotFoundError(Exception):
     """Represent ClaimNotFoundError data and behavior."""
 
-    pass
 
 
 class ClaimOwnershipError(Exception):
     """Represent ClaimOwnershipError data and behavior."""
 
-    pass
 
 
 class ClaimDuplicateError(Exception):
     """Represent ClaimDuplicateError data and behavior."""
 
-    pass
 
 
 class ClaimStateError(Exception):
     """Represent ClaimStateError data and behavior."""
 
-    pass
 
 
 class ClaimPermissionError(Exception):
     """Represent ClaimPermissionError data and behavior."""
 
-    pass
 
 
 class ClaimSelfReviewError(Exception):
     """Represent ClaimSelfReviewError data and behavior."""
 
-    pass
 
 
 class ReportStateError(Exception):
     """Represent ReportStateError data and behavior."""
 
-    pass
 
 
 def serialize_report(report_id: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -460,7 +450,8 @@ def close_report(
         active_claims = list(claims_query.stream(transaction=transaction))
         if len(active_claims) > MAX_ACTIVE_CLAIMS_CLOSED_PER_TRANSACTION:
             raise ReportStateError(
-                "This report has too many active claims to close atomically; contact staff for assistance."
+                "This report has too many active claims to close atomically; "
+                "contact staff for assistance."
             )
 
         # All transaction reads and queries are complete before this point.
@@ -648,7 +639,8 @@ def list_claims(
         snapshots = list(claims_query.limit(limit).stream())
         if not snapshots:
             raise ClaimPermissionError(
-                "Only the report owner, a claimant on this report, staff, or administrators may view claims."
+                "Only the report owner, a claimant on this report, staff, or "
+                "administrators may view claims."
             )
     else:
         claims_query = apply_document_id_cursor(
@@ -769,7 +761,8 @@ def review_claim(
             and len(competing_claims) > MAX_COMPETING_CLAIMS_APPROVED_PER_TRANSACTION
         ):
             raise ClaimStateError(
-                "This report has too many competing claims to approve atomically; contact staff for assistance."
+                "This report has too many competing claims to approve atomically; "
+                "contact staff for assistance."
             )
 
         # All transaction reads and queries are complete before this point.

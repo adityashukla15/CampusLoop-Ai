@@ -1,6 +1,6 @@
 """Provide test lost found matching functionality and tests."""
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -25,7 +25,7 @@ def report(
         "description": "Black backpack with a laptop compartment",
         "category": category,
         "location": location,
-        "lost_found_date": date.today(),
+        "lost_found_date": date.today() - timedelta(days=days),
         "status": "OPEN",
     }
 

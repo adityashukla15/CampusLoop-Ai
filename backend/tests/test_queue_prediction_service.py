@@ -1,5 +1,6 @@
 """Provide test queue prediction service functionality and tests."""
 
+from functools import partial
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -10,55 +11,26 @@ from app.modules.queues.service import (
     QueueCampusMismatchError,
     QueueNotFoundError,
 )
+from firestore_test_support import make_snapshot as _make_snapshot
+from firestore_test_support import mock_queue_firestore
+
+make_snapshot = partial(_make_snapshot, document_id="queue-123")
 
 
-def make_snapshot(exists=True, data=None, document_id="queue-123"):
-    """Perform the make snapshot operation."""
-    snapshot = MagicMock()
-    snapshot.exists = exists
-    snapshot.id = document_id
-    snapshot.to_dict.return_value = data or {}
-    return snapshot
-
-
-@pytest.fixture
-def mock_prediction_firestore():
+@pytest.fixture(name="mock_prediction_firestore")
+def _mock_prediction_firestore_fixture():
     """Perform the mock prediction firestore operation."""
-    db = MagicMock()
-
-    queue_collection = MagicMock()
-    entries_collection = MagicMock()
-    queue_ref = MagicMock()
-
-    queue_collection.document.return_value = queue_ref
-
-    def get_collection(name):
-        """Return collection."""
-        if name == "queues":
-            return queue_collection
-        if name == "queue_entries":
-            return entries_collection
-        raise ValueError(f"Unexpected collection: {name}")
-
-    db.collection.side_effect = get_collection
-
-    queue_ref.get.return_value = make_snapshot(
-        data={
+    with mock_queue_firestore(
+        "app.modules.queues.prediction_service.get_firestore_client",
+        {
             "campusId": "campus-123",
             "estimatedServiceMinutes": 5,
             "isActive": True,
             "isPaused": False,
-        }
-    )
-
-    entries_collection.where.return_value = entries_collection
-    entries_collection.stream.return_value = []
-
-    with patch(
-        "app.modules.queues.prediction_service.get_firestore_client",
-        return_value=db,
-    ):
-        yield db, queue_ref, entries_collection
+        },
+        [],
+    ) as firestore:
+        yield firestore
 
 
 def test_get_queue_status_with_waiting_and_serving_entries(
@@ -99,9 +71,8 @@ def test_get_queue_status_with_waiting_and_serving_entries(
     }
 
 
-def test_get_queue_status_with_empty_queue(
-    mock_prediction_firestore,
-):
+@pytest.mark.usefixtures("mock_prediction_firestore")
+def test_get_queue_status_with_empty_queue():
     """Verify get queue status with empty queue."""
     result = get_queue_status("queue-123", "campus-123")
 
@@ -122,17 +93,15 @@ def test_get_queue_status_rejects_missing_queue(
         get_queue_status("missing-queue", "campus-123")
 
 
-def test_get_queue_status_rejects_different_campus(
-    mock_prediction_firestore,
-):
+@pytest.mark.usefixtures("mock_prediction_firestore")
+def test_get_queue_status_rejects_different_campus():
     """Verify get queue status rejects different campus."""
     with pytest.raises(QueueCampusMismatchError):
         get_queue_status("queue-123", "another-campus")
 
 
-def test_get_queue_status_allows_admin_without_campus_filter(
-    mock_prediction_firestore,
-):
+@pytest.mark.usefixtures("mock_prediction_firestore")
+def test_get_queue_status_allows_admin_without_campus_filter():
     """Verify get queue status allows admin without campus filter."""
     result = get_queue_status("queue-123", campus_id=None)
 
@@ -159,10 +128,8 @@ def test_get_queue_status_uses_default_service_time(
 
 
 @patch("app.modules.queues.prediction_service._predict_with_approved_model")
-def test_get_queue_status_uses_ml_prediction(
-    mock_ml_prediction,
-    mock_prediction_firestore,
-):
+@pytest.mark.usefixtures("mock_prediction_firestore")
+def test_get_queue_status_uses_ml_prediction(mock_ml_prediction):
     """Verify get queue status uses ml prediction."""
     mock_ml_prediction.return_value = 3
 
@@ -178,10 +145,8 @@ def test_get_queue_status_uses_ml_prediction(
 
 
 @patch("app.modules.queues.prediction_service._predict_with_approved_model")
-def test_get_queue_status_falls_back_when_ml_unavailable(
-    mock_ml_prediction,
-    mock_prediction_firestore,
-):
+@pytest.mark.usefixtures("mock_prediction_firestore")
+def test_get_queue_status_falls_back_when_ml_unavailable(mock_ml_prediction):
     """Verify get queue status falls back when ml unavailable."""
     mock_ml_prediction.return_value = None
 

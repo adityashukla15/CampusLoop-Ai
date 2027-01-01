@@ -17,7 +17,6 @@ from urllib.parse import urlsplit, urlunsplit
 from sqlalchemy import select, text
 
 from app.migration import firestore_postgres as importer
-from app.models.audit import AuditLog
 from app.models.migration import FirestoreMigrationDocument
 
 
@@ -221,7 +220,9 @@ def _redacted_collection_path(path: str) -> str:
     """Perform the redacted collection path operation."""
     segments = path.split("/")
     return "/".join(
-        segment if index % 2 == 0 else f"<{importer._redacted_id(segment)}>"
+        segment
+        if index % 2 == 0
+        else f"<{importer.redact_migration_identifier(segment)}>"
         for index, segment in enumerate(segments)
     )
 
@@ -394,7 +395,7 @@ def load_jsonl_export(path: str | Path) -> OfflineExport:
             raise OfflineExportError("NESTED_COLLECTION_PARENT_MISSING", line_number)
 
     aliases_by_entity = importer.COLLECTION_ALIASES
-    for entity, aliases in aliases_by_entity.items():
+    for aliases in aliases_by_entity.values():
         ids_by_alias: dict[str, set[str]] = {
             alias: {document.id for document in export_ref.documents.get(alias, [])}
             for alias in aliases
@@ -465,7 +466,9 @@ def _collection_inventory(
                         {
                             "source_identity": {
                                 "collection": redacted_collection,
-                                "document_id_hash": importer._redacted_id(document.id),
+                                "document_id_hash": importer.redact_migration_identifier(
+                                    document.id
+                                ),
                             },
                             "field_path": "$",
                             "category": "UNSUPPORTED_COLLECTION",
@@ -1385,7 +1388,10 @@ def _normalized_pair(
             transforms.append("IMAGE_URL_QUERY_AND_FRAGMENT_REMOVED")
     if isinstance(target_value, datetime):
         try:
-            parsed_source = importer._parse_datetime(source_value, source_path)
+            parsed_source = importer.parse_migration_datetime(
+                source_value,
+                source_path,
+            )
         except importer.MigrationRecordError:
             return source_value, target_plain, transforms
         if parsed_source != target_value.astimezone(timezone.utc):
@@ -1416,7 +1422,7 @@ def _source_identity(record: importer.SourceRecord) -> dict[str, str]:
     """Perform the source identity operation."""
     return {
         "collection": record.source_collection,
-        "document_id_hash": importer._redacted_id(record.document_id),
+        "document_id_hash": importer.redact_migration_identifier(record.document_id),
     }
 
 
@@ -1454,10 +1460,14 @@ def _reference_mismatch(
         "target_path": target_path,
         "category": category,
         "source_value_hash": (
-            importer._redacted_id(str(source_id)) if source_id is not None else None
+            importer.redact_migration_identifier(str(source_id))
+            if source_id is not None
+            else None
         ),
         "target_value_hash": (
-            importer._redacted_id(str(target_id)) if target_id is not None else None
+            importer.redact_migration_identifier(str(target_id))
+            if target_id is not None
+            else None
         ),
     }
 
@@ -1678,7 +1688,7 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                     }
                 )
                 continue
-            target = await importer._target_for_entry(session, entry, model)
+            target = await importer.get_migration_target(session, entry, model)
             if target is None:
                 missing_target_records.append(
                     {
@@ -2204,7 +2214,7 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
             if entity in importer.AUDIT_LOG_ENTITIES:
                 try:
                     relation_entity, source_entity_id, _entity_type = (
-                        importer._audit_entity_reference(entity, record.data)
+                        importer.resolve_audit_entity_reference(entity, record.data)
                     )
                 except importer.MigrationRecordError:
                     relation_entity = None
@@ -2258,7 +2268,9 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                     notification_entry is not None
                     and notification_entry.status == "MIGRATED"
                 ):
-                    notification_id = importer._uuid(notification_entry.target_id)
+                    notification_id = importer.parse_migration_uuid(
+                        notification_entry.target_id
+                    )
                     if notification_id is not None:
                         outbox_model = importer.ENTITY_MODELS["notification_outbox"]
                         outbox = await session.scalar(
@@ -2361,7 +2373,9 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
         missing_source_records.append(
             {
                 "collection": entry.source_collection,
-                "document_id_hash": importer._redacted_id(entry.source_document_id),
+                "document_id_hash": importer.redact_migration_identifier(
+                    entry.source_document_id
+                ),
                 "target_table": entry.target_table,
                 "category": "MISSING_SOURCE_RECORD",
             }
@@ -2382,7 +2396,9 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                 {
                     "source_identity": {
                         "collection": _redacted_collection_path(collection),
-                        "document_id_hash": importer._redacted_id(document.id),
+                        "document_id_hash": importer.redact_migration_identifier(
+                            document.id
+                        ),
                     },
                     "field_path": "$",
                     "target_path": None,
@@ -2408,7 +2424,9 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
     for entry in ledgers:
         identity = {
             "collection": entry.source_collection,
-            "document_id_hash": importer._redacted_id(entry.source_document_id),
+            "document_id_hash": importer.redact_migration_identifier(
+                entry.source_document_id
+            ),
         }
         for transformation in entry.transformations or []:
             key = (

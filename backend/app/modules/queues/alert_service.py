@@ -2,8 +2,6 @@
 
 import logging
 from datetime import datetime, timezone
-from typing import Any
-
 from app.database.firestore import get_firestore_client
 from app.modules.notifications.schemas import (
     NotificationCreate,

@@ -8,7 +8,6 @@ import pytest
 from app.modules.announcements.enums import (
     AnnouncementCategory,
     AnnouncementPriority,
-    AnnouncementStatus,
     AudienceRole,
 )
 from app.modules.announcements import service
@@ -96,7 +95,7 @@ def transactional_identity(function):
 
 def test_create_announcement_sets_server_owned_fields_and_audit():
     """Verify create announcement sets server owned fields and audit."""
-    db, announcement_ref, audit_ref, _, _ = setup_firestore()
+    db, announcement_ref, _, _, _ = setup_firestore()
 
     announcement_ref.id = "new-announcement"
     announcement_ref.get.return_value = make_snapshot(
@@ -173,7 +172,7 @@ def test_create_announcement_rejects_profile_without_campus():
 
 def test_update_announcement_allows_creator_and_writes_audit():
     """Verify update announcement allows creator and writes audit."""
-    db, announcement_ref, audit_ref, _, _ = setup_firestore()
+    db, announcement_ref, _, _, _ = setup_firestore()
 
     announcement_ref.get.side_effect = [
         make_snapshot(announcement_data()),

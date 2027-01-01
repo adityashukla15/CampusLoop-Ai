@@ -5,7 +5,6 @@ from uuid import UUID, uuid4
 
 import jwt
 from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth_v2 import (

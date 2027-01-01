@@ -11,7 +11,7 @@ class FakeModel:
     def __init__(self, predictions):
         self.predictions = predictions
 
-    def predict(self, features):
+    def predict(self, _features):
         """Predict the requested value."""
         return self.predictions
 

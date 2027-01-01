@@ -7,6 +7,7 @@ import pytest
 
 from api_test_support import user_profile_patch
 from app.main import app
+from app.modules.notifications.service import NotificationNotFoundError
 
 
 TEST_USER = {
@@ -186,8 +187,6 @@ def test_mark_notification_returns_404_when_not_owned(
     authenticated_client,
 ):
     """Verify mark notification returns 404 when not owned."""
-    from app.modules.notifications.service import NotificationNotFoundError
-
     with (
         authenticate_profile(),
         patch(

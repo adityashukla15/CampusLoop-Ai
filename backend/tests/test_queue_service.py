@@ -52,8 +52,8 @@ def make_snapshot(exists=True, data=None, document_id="queue-123"):
     return snapshot
 
 
-@pytest.fixture
-def mock_firestore():
+@pytest.fixture(name="mock_firestore")
+def _mock_firestore_fixture():
     """Perform the mock firestore operation."""
     db = MagicMock()
 

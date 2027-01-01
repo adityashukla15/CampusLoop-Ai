@@ -35,61 +35,51 @@ class EventError(Exception):
 class EventNotFoundError(EventError):
     """Represent EventNotFoundError data and behavior."""
 
-    pass
 
 
 class EventCampusMismatchError(EventError):
     """Represent EventCampusMismatchError data and behavior."""
 
-    pass
 
 
 class EventPermissionError(EventError):
     """Represent EventPermissionError data and behavior."""
 
-    pass
 
 
 class EventStateError(EventError):
     """Represent EventStateError data and behavior."""
 
-    pass
 
 
 class EventCampusRequiredError(EventError):
     """Represent EventCampusRequiredError data and behavior."""
 
-    pass
 
 
 class DuplicateRegistrationError(EventError):
     """Represent DuplicateRegistrationError data and behavior."""
 
-    pass
 
 
 class EventCapacityReachedError(EventError):
     """Represent EventCapacityReachedError data and behavior."""
 
-    pass
 
 
 class RegistrationClosedError(EventError):
     """Represent RegistrationClosedError data and behavior."""
 
-    pass
 
 
 class InvalidEventStateError(EventStateError):
     """Represent InvalidEventStateError data and behavior."""
 
-    pass
 
 
 class RegistrationNotFoundError(EventError):
     """Represent RegistrationNotFoundError data and behavior."""
 
-    pass
 
 
 def _enum_value(value: Any) -> Any:
@@ -219,6 +209,7 @@ def _send_event_notification(
             )
         )
     except Exception as exc:
+        # Notification failures must not roll back registration or cancellation.
         logger.exception(
             "Event notification delivery failed (%s).",
             type(exc).__name__,

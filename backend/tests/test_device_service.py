@@ -1,6 +1,7 @@
 """Provide test device service functionality and tests."""
 
 import hashlib
+from functools import partial
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -21,22 +22,11 @@ from app.modules.notifications.service import (
     remove_device,
     serialize_device,
 )
+from firestore_test_support import make_snapshot as _make_snapshot
 
 
 NOW = "2026-11-29T12:00:00+00:00"
-
-
-def make_snapshot(
-    exists=True,
-    data=None,
-    document_id="device-123",
-):
-    """Perform the make snapshot operation."""
-    snapshot = MagicMock()
-    snapshot.exists = exists
-    snapshot.id = document_id
-    snapshot.to_dict.return_value = data or {}
-    return snapshot
+make_snapshot = partial(_make_snapshot, document_id="device-123")
 
 
 def make_device_input(
@@ -50,8 +40,8 @@ def make_device_input(
     )
 
 
-@pytest.fixture
-def mock_device_firestore(monkeypatch):
+@pytest.fixture(name="mock_device_firestore")
+def _mock_device_firestore_fixture(monkeypatch):
     """Perform the mock device firestore operation."""
     monkeypatch.setattr(settings, "FCM_ENABLED", True)
     monkeypatch.setattr(
@@ -305,7 +295,7 @@ def test_list_user_devices(mock_device_firestore):
     query.limit.return_value = query
 
     query.stream.return_value = [
-        make_snapshot(
+        _make_snapshot(
             data={
                 "userId": "student-123",
                 "token": "secret-token",
@@ -314,7 +304,7 @@ def test_list_user_devices(mock_device_firestore):
             },
             document_id="device-1",
         ),
-        make_snapshot(
+        _make_snapshot(
             data={
                 "userId": "student-123",
                 "token": "another-secret-token",

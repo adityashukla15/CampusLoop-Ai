@@ -240,7 +240,7 @@ class ClaimListQuery:
         self.filters.append((field, operator, value))
         return self
 
-    def order_by(self, field, direction=None):
+    def order_by(self, _field, _direction=None):
         """Perform the order by operation."""
         return self
 
@@ -249,7 +249,7 @@ class ClaimListQuery:
         self.result_limit = count
         return self
 
-    def start_after(self, cursor):
+    def start_after(self, _cursor):
         """Perform the start after operation."""
         return self
 
@@ -1146,7 +1146,7 @@ def test_cancel_claim_does_not_change_terminal_report(terminal_status):
 
 def test_cancel_claim_reopens_report_only_without_other_actionable_claims():
     """Verify cancel claim reopens report only without other actionable claims."""
-    db, _, report, _ = make_claim_db(
+    db, _, _, _ = make_claim_db(
         {
             "campusId": "campus",
             "claimantUid": "claimant",

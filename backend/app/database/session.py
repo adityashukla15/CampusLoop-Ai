@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator
 from functools import lru_cache
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -74,8 +75,6 @@ async def check_database_connection(settings: Settings | None = None) -> None:
     database_url = get_configured_database_url(settings)
     if not database_url:
         raise RuntimeError("A PostgreSQL database URL is not configured.")
-
-    from sqlalchemy import text
 
     engine = get_async_engine(database_url)
     async with engine.connect() as connection:

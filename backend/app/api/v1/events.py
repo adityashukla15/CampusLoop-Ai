@@ -1,5 +1,7 @@
 """Provide events application functionality."""
 
+from typing import NoReturn
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.rate_limit import (
@@ -7,7 +9,12 @@ from app.core.rate_limit import (
     WRITE_POLICY,
     rate_limit_dependency,
 )
-from app.core.security import get_active_campus_user, require_roles
+from app.core.security import (
+    campus_not_assigned_error,
+    get_active_campus_user,
+    require_campus_manager,
+    require_roles,
+)
 from app.modules.auth.enums import UserRole
 from app.modules.events.enums import EventStatus
 from app.modules.events.schemas import (
@@ -54,14 +61,10 @@ registration_rate_limit = rate_limit_dependency(
     QUEUE_WRITE_POLICY,
     get_active_campus_user,
 )
-MANAGER_DEPENDENCY = require_roles(
-    UserRole.ADMIN,
-    UserRole.FACULTY,
-    UserRole.STAFF,
-)
+manager_dependency = require_campus_manager()
 
 
-def _not_found(message: str = "Event does not exist.") -> None:
+def _not_found(message: str = "Event does not exist.") -> NoReturn:
     """Perform the not found operation."""
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
@@ -69,7 +72,11 @@ def _not_found(message: str = "Event does not exist.") -> None:
     )
 
 
-def _map_event_error(exc: Exception, *, hide_campus_mismatch: bool = True):
+def _map_event_error(
+    exc: Exception,
+    *,
+    hide_campus_mismatch: bool = True,
+) -> NoReturn:
     """Perform the map event error operation."""
     if isinstance(exc, EventNotFoundError):
         _not_found(str(exc))
@@ -95,13 +102,7 @@ def _map_event_error(exc: Exception, *, hide_campus_mismatch: bool = True):
         )
 
     if isinstance(exc, EventCampusRequiredError):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "CAMPUS_NOT_ASSIGNED",
-                "message": str(exc),
-            },
-        )
+        raise campus_not_assigned_error(str(exc))
 
     if isinstance(
         exc,
@@ -138,7 +139,7 @@ def _map_event_error(exc: Exception, *, hide_campus_mismatch: bool = True):
 )
 def create_new_event(
     payload: EventCreate,
-    campus_user: dict = Depends(MANAGER_DEPENDENCY),
+    campus_user: dict = Depends(manager_dependency),
 ):
     """Create new event."""
     try:
@@ -212,7 +213,7 @@ def retrieve_event(
 def update_existing_event(
     event_id: str,
     payload: EventUpdate,
-    campus_user: dict = Depends(MANAGER_DEPENDENCY),
+    campus_user: dict = Depends(manager_dependency),
 ):
     """Update existing event."""
     try:
@@ -238,7 +239,7 @@ def update_existing_event(
 )
 def publish_existing_event(
     event_id: str,
-    campus_user: dict = Depends(MANAGER_DEPENDENCY),
+    campus_user: dict = Depends(manager_dependency),
 ):
     """Perform the publish existing event operation."""
     try:
@@ -260,7 +261,7 @@ def publish_existing_event(
 )
 def cancel_existing_event(
     event_id: str,
-    campus_user: dict = Depends(MANAGER_DEPENDENCY),
+    campus_user: dict = Depends(manager_dependency),
 ):
     """Perform the cancel existing event operation."""
     try:
@@ -282,7 +283,7 @@ def cancel_existing_event(
 )
 def complete_existing_event(
     event_id: str,
-    campus_user: dict = Depends(MANAGER_DEPENDENCY),
+    campus_user: dict = Depends(manager_dependency),
 ):
     """Perform the complete existing event operation."""
     try:
@@ -399,7 +400,7 @@ def get_event_attendees(
     event_id: str,
     limit: int = Query(default=50, ge=1, le=100),
     start_after: str | None = Query(default=None, min_length=1, max_length=128),
-    campus_user: dict = Depends(MANAGER_DEPENDENCY),
+    campus_user: dict = Depends(manager_dependency),
 ):
     """Return event attendees."""
     try:

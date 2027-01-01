@@ -60,25 +60,21 @@ def _notify_queue_entry_event(
 class QueueInactiveError(Exception):
     """Represent QueueInactiveError data and behavior."""
 
-    pass
 
 
 class QueuePausedError(Exception):
     """Represent QueuePausedError data and behavior."""
 
-    pass
 
 
 class QueueCapacityReachedError(Exception):
     """Represent QueueCapacityReachedError data and behavior."""
 
-    pass
 
 
 class DuplicateActiveQueueEntryError(Exception):
     """Represent DuplicateActiveQueueEntryError data and behavior."""
 
-    pass
 
 
 def _active_entry_document_id(
@@ -280,25 +276,21 @@ def join_queue(
 class QueueEntryNotFoundError(Exception):
     """Represent QueueEntryNotFoundError data and behavior."""
 
-    pass
 
 
 class QueueEntryStateError(Exception):
     """Represent QueueEntryStateError data and behavior."""
 
-    pass
 
 
 class QueueEntryOwnershipError(Exception):
     """Represent QueueEntryOwnershipError data and behavior."""
 
-    pass
 
 
 class QueueEntryCampusMismatchError(Exception):
     """Represent QueueEntryCampusMismatchError data and behavior."""
 
-    pass
 
 
 def _notify_next_waiting_student(queue_id: str) -> None:

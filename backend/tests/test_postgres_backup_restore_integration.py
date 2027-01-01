@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select, text
+from sqlalchemy.exc import ArgumentError
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -45,7 +46,10 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 RUN_INTEGRATION = os.environ.get("RUN_POSTGRES_BACKUP_RESTORE_TESTS") == "1"
 pytestmark = pytest.mark.skipif(
     not RUN_INTEGRATION,
-    reason="Set RUN_POSTGRES_BACKUP_RESTORE_TESTS=1 for disposable PostgreSQL backup/restore coverage.",
+    reason=(
+        "Set RUN_POSTGRES_BACKUP_RESTORE_TESTS=1 for disposable PostgreSQL "
+        "backup/restore coverage."
+    ),
 )
 
 SNAPSHOT_MODELS = (
@@ -126,7 +130,7 @@ def _run_without_secret_output(
                 detail = detail.replace(value, "[redacted connection]")
                 try:
                     password = make_url(value).password
-                except Exception:
+                except ArgumentError:
                     password = None
                 if password:
                     detail = detail.replace(password, "[redacted]")

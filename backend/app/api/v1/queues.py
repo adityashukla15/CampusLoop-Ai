@@ -538,7 +538,7 @@ def get_queue_status_endpoint(
 )
 def train_queue_model(
     queue_id: str,
-    campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
+    _campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
 ):
     """Perform the train queue model operation."""
     queue = get_queue(queue_id)

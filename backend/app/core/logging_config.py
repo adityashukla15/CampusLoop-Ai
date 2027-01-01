@@ -14,12 +14,18 @@ from app.core.observability import request_id_context
 
 _HANDLER_MARKER = "_campusloop_structured_handler"
 _SENSITIVE_KEY = re.compile(
-    r"(password|passwd|secret|token|api[_-]?key|private[_-]?key|authorization|user[_-]?id|uid|email|device[_-]?id|event[_-]?id|report[_-]?id|image[_-]?id|campus[_-]?id)",
+    r"(password|passwd|secret|token|api[_-]?key|private[_-]?key|authorization|"
+    r"user[_-]?id|uid|email|device[_-]?id|event[_-]?id|report[_-]?id|"
+    r"image[_-]?id|campus[_-]?id)",
     re.IGNORECASE,
 )
 _BEARER = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._-]+")
 _SENSITIVE_ASSIGNMENT = re.compile(
-    r"""(?i)(["']?(?:password|passwd|secret|access[_-]?token|id[_-]?token|fcm[_-]?token|token|api[_-]?key|private[_-]?key|authorization|x-api-key|user[_-]?id|uid|email|device[_-]?id|event[_-]?id|report[_-]?id|image[_-]?id|campus[_-]?id)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&]+)"""
+    r"""(?i)(["']?(?:password|passwd|secret|access[_-]?token|id[_-]?token|"""
+    r"""fcm[_-]?token|token|api[_-]?key|private[_-]?key|authorization|"""
+    r"""x-api-key|user[_-]?id|uid|email|device[_-]?id|event[_-]?id|"""
+    r"""report[_-]?id|image[_-]?id|campus[_-]?id)["']?\s*[:=]\s*)"""
+    r"""(?:"[^"]*"|'[^']*'|[^\s,;&]+)"""
 )
 _PRIVATE_KEY = re.compile(
     r"-----BEGIN (?:RSA |EC |DSA )?PRIVATE KEY-----.*?"

@@ -205,11 +205,13 @@ def find_matches(
                     on_match(match, candidate)
                 yield match
 
-    sort_key = lambda item: (
-        -item["confidence_score"],
-        -item["similarity_score"],
-        item["candidate_report_id"],
-    )
+    def sort_key(item):
+        return (
+            -item["confidence_score"],
+            -item["similarity_score"],
+            item["candidate_report_id"],
+        )
+
     if max_results is not None:
         return heapq.nsmallest(max_results, matching_results(), key=sort_key)
 

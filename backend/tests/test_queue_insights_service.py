@@ -77,7 +77,7 @@ def test_recommendations_are_empty_without_entries():
     """Verify recommendations are empty without entries."""
     analytics = make_analytics(total_entries=0)
 
-    assert _build_recommendations(analytics) == []
+    assert not _build_recommendations(analytics)
 
 
 def test_recommendations_include_high_wait_service_and_completion():
@@ -191,7 +191,7 @@ def test_campus_insights_handles_no_queues():
     assert result["busiest_queue_id"] is None
     assert result["peak_hour_utc"] is None
     assert result["average_wait_seconds"] is None
-    assert result["recommendations"] == []
+    assert not result["recommendations"]
 
 
 @pytest.mark.parametrize("days", [0, 91, -1, True, 7.5, "7"])

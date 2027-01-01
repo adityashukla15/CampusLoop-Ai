@@ -21,11 +21,10 @@ from app.database.session import get_db
 from app.main import app
 from app.models.audit import AuditLog
 from app.models.campus import Campus
-from app.models.content import Announcement, Event, EventRegistration
+from app.models.content import Event, EventRegistration
 from app.models.identity import AuthSession, User, UserRole, UserStatus
-from app.models.lost_found import LostFoundReport
 from app.models.notifications import UserDevice
-from app.models.queues import Queue, QueueCounter
+from app.models.queues import QueueCounter
 from app.modules.lost_found.image_service import ImageKitConfigurationError
 
 
@@ -40,8 +39,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.fixture(scope="module")
-def db_engine():
+@pytest.fixture(scope="module", name="db_engine")
+def _db_engine_fixture():
     """Perform the db engine operation."""
     original = (
         settings.AUTH_V2_ACCESS_TOKEN_SECRET,
@@ -61,8 +60,8 @@ def db_engine():
     ) = original
 
 
-@pytest.fixture(scope="module")
-def feature_client(db_engine):
+@pytest.fixture(scope="module", name="feature_client")
+def _feature_client_fixture(db_engine):
     """Perform the feature client operation."""
     factory = async_sessionmaker(db_engine, expire_on_commit=False)
 
@@ -82,8 +81,8 @@ def feature_client(db_engine):
     app.dependency_overrides.pop(get_db, None)
 
 
-@pytest.fixture
-def seeded(db_engine, feature_client):
+@pytest.fixture(name="seeded")
+def _seeded_fixture(db_engine, feature_client):
     """Perform the seeded operation."""
     del feature_client
 
@@ -1219,7 +1218,7 @@ def test_admin_outbox_route_uses_postgres_worker_and_rejects_students(
         params={"batch_size": 5},
     )
     assert forbidden.status_code == 403
-    assert calls == []
+    assert not calls
 
     processed = feature_client.post(
         "/api/v1/auth-v2/notifications/admin/outbox/process",

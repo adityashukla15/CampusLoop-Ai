@@ -575,7 +575,10 @@ def test_selected_firestore_imports_are_mapped_resumable_and_failure_isolated(tm
                                 "image_id": image_document_id,
                                 "file_id": image_file_id,
                                 "file_name": "blue-notebook.jpg",
-                                "url": "https://images.example.test/blue.png?signature=not-retained#synthetic-fragment",
+                                "url": (
+                                    "https://images.example.test/blue.png?"
+                                    "signature=not-retained#synthetic-fragment"
+                                ),
                                 "file_size": 1024,
                                 "mime_type": "image/jpeg",
                                 "uploaded_by": creator_uid,
@@ -1285,7 +1288,9 @@ def test_selected_firestore_imports_are_mapped_resumable_and_failure_isolated(tm
                         item
                         for item in relationship_report["relationship_mismatches"]
                         if item["source_identity"]["document_id_hash"]
-                        == migration_service._redacted_id(source_identity_id)
+                        == migration_service.redact_migration_identifier(
+                            source_identity_id
+                        )
                         and item["field_path"] == field_path
                     ]
                     assert relationship_matches, (
@@ -1311,7 +1316,9 @@ def test_selected_firestore_imports_are_mapped_resumable_and_failure_isolated(tm
                     item
                     for item in nested_field_report["field_mismatches"]
                     if item["source_identity"]["document_id_hash"]
-                    == migration_service._redacted_id(campus_document_id)
+                    == migration_service.redact_migration_identifier(
+                        campus_document_id
+                    )
                     and item["field_path"] == "address.city"
                 )
                 assert nested_mismatch["category"] == "VALUE_MISMATCH"
@@ -1353,7 +1360,7 @@ def test_selected_firestore_imports_are_mapped_resumable_and_failure_isolated(tm
                     item
                     for item in broken_reference_report["unresolved_references"]
                     if item["source_identity"]["document_id_hash"]
-                    == migration_service._redacted_id(new_user_uid)
+                    == migration_service.redact_migration_identifier(new_user_uid)
                 ]
                 assert len(broken_references) == 1
                 assert broken_references[0]["field_path"] == "campusId"
@@ -1370,7 +1377,7 @@ def test_selected_firestore_imports_are_mapped_resumable_and_failure_isolated(tm
                 assert any(
                     item["field_path"] == "email"
                     and item["source_identity"]["document_id_hash"]
-                    == migration_service._redacted_id(new_user_uid)
+                    == migration_service.redact_migration_identifier(new_user_uid)
                     for item in missing_required_report["missing_required_fields"]
                 )
                 offline_user.fields["email"] = original_email
@@ -1386,7 +1393,7 @@ def test_selected_firestore_imports_are_mapped_resumable_and_failure_isolated(tm
                     item
                     for item in field_mismatch_report["field_mismatches"]
                     if item["source_identity"]["document_id_hash"]
-                    == migration_service._redacted_id(creator_uid)
+                    == migration_service.redact_migration_identifier(creator_uid)
                     and item["field_path"] == "displayName"
                 )
                 assert display_name_mismatch["category"] == "VALUE_MISMATCH"
@@ -1396,7 +1403,7 @@ def test_selected_firestore_imports_are_mapped_resumable_and_failure_isolated(tm
                     item
                     for item in field_mismatch_report["discrepancies"]
                     if item.get("source_identity", {}).get("document_id_hash")
-                    == migration_service._redacted_id(creator_uid)
+                    == migration_service.redact_migration_identifier(creator_uid)
                     and item["field_path"] == "displayName"
                 )
                 assert report_discrepancy["expected_value"] == "[redacted]"
@@ -1420,7 +1427,9 @@ def test_selected_firestore_imports_are_mapped_resumable_and_failure_isolated(tm
                     item
                     for item in timestamp_mismatch_report["timestamp_mismatches"]
                     if item["source_identity"]["document_id_hash"]
-                    == migration_service._redacted_id(event_document_id)
+                    == migration_service.redact_migration_identifier(
+                        event_document_id
+                    )
                     and item["field_path"] == "startsAt"
                 )
                 assert timestamp_mismatch["category"] == "TIMESTAMP_MISMATCH"

@@ -4,8 +4,6 @@ from datetime import datetime, timezone
 from functools import partial
 from unittest.mock import patch
 
-import pytest
-
 from api_test_support import user_profile_patch
 from app.main import app
 from app.modules.announcements.service import AnnouncementCampusMismatchError

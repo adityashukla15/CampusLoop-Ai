@@ -17,7 +17,6 @@ from fastapi import (
     Request,
     UploadFile,
     File,
-    status,
 )
 from pydantic import (
     AliasChoices,
@@ -285,7 +284,7 @@ async def list_queues(
         campus_id = ensure_campus(user)
         statement = statement.where(Queue.campus_id == campus_id)
     if active_only:
-        statement = statement.where(Queue.is_active == True)
+        statement = statement.where(Queue.is_active.is_(True))
     statement = statement.order_by(Queue.created_at.desc()).limit(limit)
     result = await db.execute(statement)
     return [queue_dict(item) for item in result.scalars().all()]
@@ -1295,7 +1294,7 @@ async def upload_report_image(
             "IMAGE_SERVICE_NOT_CONFIGURED",
             "Image storage is not configured.",
         ) from None
-    except (ImageKitConfigurationError, ImageKitUploadError):
+    except ImageKitUploadError:
         raise error(
             502,
             "IMAGE_UPLOAD_FAILED",
@@ -1323,11 +1322,12 @@ async def upload_report_image(
     db.add(image)
     try:
         await db.commit()
-    except Exception as exc:
+    except SQLAlchemyError as exc:
         await db.rollback()
         try:
             client.files.delete(file_id)
         except Exception:
+            # Keep provider cleanup failures from masking the database exception.
             logger.error(
                 "ImageKit cleanup after metadata failure needs attention "
                 "(report_id=%s).",
@@ -1380,7 +1380,7 @@ async def delete_report_image(
             "IMAGE_SERVICE_NOT_CONFIGURED",
             "Image storage is not configured.",
         ) from exc
-    except (ImageKitConfigurationError, ImageKitDeleteError) as exc:
+    except ImageKitDeleteError as exc:
         await db.rollback()
         raise error(
             502,
@@ -2267,7 +2267,7 @@ async def list_notifications(
     user_notifications = select(Notification).where(Notification.user_id == user.id)
     statement = user_notifications
     if unread_only:
-        statement = statement.where(Notification.is_read == False)
+        statement = statement.where(Notification.is_read.is_(False))
     statement = statement.order_by(Notification.created_at.desc()).limit(limit)
     result = await db.execute(statement)
     items = [notification_dict(item) for item in result.scalars().all()]
@@ -2281,7 +2281,7 @@ async def list_notifications(
         .select_from(Notification)
         .where(
             Notification.user_id == user.id,
-            Notification.is_read == False,
+            Notification.is_read.is_(False),
         )
     )
     return {
@@ -2308,7 +2308,7 @@ async def unread_count(
     result = await db.execute(
         select(Notification).where(
             Notification.user_id == user.id,
-            Notification.is_read == False,
+            Notification.is_read.is_(False),
         )
     )
     return {"unread_count": len(result.scalars().all())}
@@ -2343,7 +2343,7 @@ async def mark_all_notifications_read(
     result = await db.execute(
         select(Notification).where(
             Notification.user_id == user.id,
-            Notification.is_read == False,
+            Notification.is_read.is_(False),
         )
     )
     now = datetime.now(timezone.utc)
@@ -2622,7 +2622,7 @@ async def process_notification_outbox_batch(
         )
     try:
         return await process_postgres_notification_outbox(batch_size)
-    except Exception as exc:  # pylint: disable=broad-exception-caught
+    except Exception as exc:
         # Provider worker failures are isolated here to return a stable API error.
         logger.error(
             "PostgreSQL notification outbox batch failed error_type=%s",

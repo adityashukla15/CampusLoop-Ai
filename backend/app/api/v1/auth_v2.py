@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -107,7 +107,7 @@ async def register(
     registration = validate_json_request(data, RegistrationRequest, ("registration",))
     service = AuthV2Service(db)
     try:
-        user, session, access_token, refresh_token = await service.register(
+        user, _, access_token, refresh_token = await service.register(
             registration.name,
             str(registration.email).lower(),
             registration.password,
@@ -143,7 +143,7 @@ async def login(
     data = await request.json()
     credentials = validate_json_request(data, LoginRequest, ("credentials",))
     try:
-        user, session, access_token, refresh_token = await AuthV2Service(db).login(
+        user, _, access_token, refresh_token = await AuthV2Service(db).login(
             str(credentials.email).lower(), credentials.password
         )
     except AuthV2Error as exc:
@@ -176,7 +176,7 @@ async def refresh(
             },
         )
     try:
-        user, session, access_token, refresh_token = await AuthV2Service(
+        user, _, access_token, refresh_token = await AuthV2Service(
             db
         ).rotate_refresh(raw_refresh)
     except AuthV2Error as exc:

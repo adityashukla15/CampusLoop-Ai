@@ -1,6 +1,9 @@
 """Shared fixtures and response data for API tests."""
 
+from contextlib import contextmanager
 from unittest.mock import patch
+
+from fastapi.testclient import TestClient
 
 QUEUE_RESPONSE = {
     "id": "queue-123",
@@ -14,6 +17,36 @@ QUEUE_RESPONSE = {
     "created_at": "2026-11-25T10:00:00Z",
     "updated_at": "2026-11-25T10:00:00Z",
 }
+
+
+@contextmanager
+def authenticated_test_client(
+    security_module,
+    app,
+    uid: str,
+    email: str,
+    *,
+    raise_server_exceptions: bool = True,
+):
+    """Provide an authenticated client with deterministic Firebase claims."""
+    claims = {
+        "uid": uid,
+        "email": email,
+        "email_verified": True,
+    }
+    with (
+        patch.object(
+            security_module,
+            "get_firebase_app",
+            return_value=object(),
+        ),
+        patch.object(
+            security_module.auth,
+            "verify_id_token",
+            return_value=claims,
+        ),
+    ):
+        yield TestClient(app, raise_server_exceptions=raise_server_exceptions)
 
 
 def user_profile_patch(

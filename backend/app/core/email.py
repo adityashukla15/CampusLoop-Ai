@@ -12,7 +12,6 @@ from app.core.config import Settings, settings
 class EmailDeliveryError(RuntimeError):
     """Represent EmailDeliveryError data and behavior."""
 
-    pass
 
 
 def _send_password_reset_email(

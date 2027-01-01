@@ -17,25 +17,21 @@ AUDIT_COLLECTION = "campus_assignment_audit"
 class CampusNotFoundError(Exception):
     """Represent CampusNotFoundError data and behavior."""
 
-    pass
 
 
 class CampusCodeAlreadyExistsError(Exception):
     """Represent CampusCodeAlreadyExistsError data and behavior."""
 
-    pass
 
 
 class UserNotFoundError(Exception):
     """Represent UserNotFoundError data and behavior."""
 
-    pass
 
 
 class CampusInactiveError(Exception):
     """Represent CampusInactiveError data and behavior."""
 
-    pass
 
 
 def serialize_campus(campus_id: str, data: dict[str, Any]) -> dict[str, Any]:

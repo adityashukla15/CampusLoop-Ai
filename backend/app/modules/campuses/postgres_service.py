@@ -15,37 +15,31 @@ from app.repositories.campuses import CampusRepository
 class CampusNotFoundError(Exception):
     """Represent CampusNotFoundError data and behavior."""
 
-    pass
 
 
 class CampusCodeAlreadyExistsError(Exception):
     """Represent CampusCodeAlreadyExistsError data and behavior."""
 
-    pass
 
 
 class UserNotFoundError(Exception):
     """Represent UserNotFoundError data and behavior."""
 
-    pass
 
 
 class CampusInactiveError(Exception):
     """Represent CampusInactiveError data and behavior."""
 
-    pass
 
 
 class CampusScopeError(Exception):
     """Represent CampusScopeError data and behavior."""
 
-    pass
 
 
 class SelfCampusAssignmentError(Exception):
     """Represent SelfCampusAssignmentError data and behavior."""
 
-    pass
 
 
 def serialize_campus(campus: Campus) -> dict:

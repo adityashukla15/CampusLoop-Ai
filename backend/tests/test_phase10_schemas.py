@@ -7,14 +7,13 @@ from pydantic import ValidationError
 
 from app.modules.announcements.enums import (
     AnnouncementPriority,
-    AnnouncementStatus,
     AudienceRole,
 )
 from app.modules.announcements.schemas import (
     AnnouncementCreate,
     AnnouncementUpdate,
 )
-from app.modules.events.enums import EventCategory, EventStatus
+from app.modules.events.enums import EventCategory
 from app.modules.events.schemas import EventCreate, EventUpdate
 
 

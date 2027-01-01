@@ -95,8 +95,8 @@ def transactional_identity(function):
     return function
 
 
-@pytest.fixture(autouse=True)
-def patch_firestore():
+@pytest.fixture(autouse=True, name="patch_firestore")
+def _patch_firestore_fixture():
     """Perform the patch firestore operation."""
     with (
         patch(
@@ -1270,8 +1270,6 @@ def test_registration_notifications_are_not_sent_on_transaction_failure(
     db, event_ref, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(),
     )
-    transaction = db.transaction.return_value
-
     def fail_transactional_read(transaction=None):
         """Perform the fail transactional read operation."""
         if transaction is not None:

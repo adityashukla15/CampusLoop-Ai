@@ -37,7 +37,9 @@ class NotificationProvider(Protocol):
         title: str,
         body: str,
         data: Mapping[str, Any],
-    ) -> Mapping[str, str | None]: ...
+    ) -> Mapping[str, str | None]:
+        """Send a notification and return provider delivery identifiers."""
+        ...
 
 
 def web_push_registration_enabled(config: Settings = settings) -> bool:

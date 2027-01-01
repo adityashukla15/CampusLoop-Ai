@@ -44,37 +44,31 @@ def _get_legacy_firestore():
 class ImageKitConfigurationError(RuntimeError):
     """Represent ImageKitConfigurationError data and behavior."""
 
-    pass
 
 
 class InvalidImageError(ValueError):
     """Represent InvalidImageError data and behavior."""
 
-    pass
 
 
 class ImageKitUploadError(RuntimeError):
     """Represent ImageKitUploadError data and behavior."""
 
-    pass
 
 
 class ImageKitSigningError(RuntimeError):
     """Represent ImageKitSigningError data and behavior."""
 
-    pass
 
 
 class ImageKitFileNotFoundError(ImageKitSigningError):
     """Represent ImageKitFileNotFoundError data and behavior."""
 
-    pass
 
 
 class ImageKitDeleteError(RuntimeError):
     """Represent ImageKitDeleteError data and behavior."""
 
-    pass
 
 
 def _detect_image(content: bytes) -> tuple[str, str] | None:
