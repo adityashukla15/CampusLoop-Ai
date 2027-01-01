@@ -1,3 +1,5 @@
+"""Provide test observability functionality and tests."""
+
 import json
 import logging
 import re
@@ -20,6 +22,7 @@ client = TestClient(app, raise_server_exceptions=False)
 
 
 def test_requests_receive_generated_correlation_ids_and_record_aggregate_metrics():
+    """Verify requests receive generated correlation ids and record aggregate metrics."""
     response = client.get(
         "/api/v1/health",
         headers={"X-Request-ID": "caller-controlled-value"},
@@ -37,6 +40,7 @@ def test_requests_receive_generated_correlation_ids_and_record_aggregate_metrics
 
 
 def test_request_correlation_id_is_in_structured_logs(monkeypatch):
+    """Verify request correlation id is in structured logs."""
     import io
 
     stream = io.StringIO()
@@ -53,6 +57,7 @@ def test_request_correlation_id_is_in_structured_logs(monkeypatch):
 
 
 def test_readiness_records_postgres_dependency_state(monkeypatch):
+    """Verify readiness records postgres dependency state."""
     monkeypatch.setattr(settings, "POSTGRES_READY_CHECK_ENABLED", True)
     with patch(
         "app.api.v1.health.check_database_connection",
@@ -66,11 +71,12 @@ def test_readiness_records_postgres_dependency_state(monkeypatch):
 
 
 def test_readiness_records_failure_without_exposing_database_details(monkeypatch):
+    """Verify readiness records failure without exposing database details."""
     monkeypatch.setattr(settings, "POSTGRES_READY_CHECK_ENABLED", True)
     with patch(
         "app.api.v1.health.check_database_connection",
         new=AsyncMock(
-        side_effect=RuntimeError("private project and credential details"),
+            side_effect=RuntimeError("private project and credential details"),
         ),
     ):
         unavailable = client.get("/api/v1/ready")
@@ -78,13 +84,12 @@ def test_readiness_records_failure_without_exposing_database_details(monkeypatch
     assert unavailable.status_code == 503
     metrics_response = client.get("/api/v1/metrics")
     assert metrics_response.status_code == 200
-    assert metrics_response.json()["dependency_checks"]["postgres"] == (
-        "unavailable"
-    )
+    assert metrics_response.json()["dependency_checks"]["postgres"] == ("unavailable")
     assert "private project" not in metrics_response.text
 
 
 def test_ml_prediction_metrics_are_aggregate_only():
+    """Verify ml prediction metrics are aggregate only."""
     before = process_metrics.snapshot()["ml_predictions"].copy()
 
     process_metrics.record_ml_prediction("ml")
@@ -96,6 +101,7 @@ def test_ml_prediction_metrics_are_aggregate_only():
 
 
 def test_api_responses_include_security_headers():
+    """Verify api responses include security headers."""
     response = client.get("/api/v1/health")
 
     assert response.headers["x-content-type-options"] == "nosniff"
@@ -105,6 +111,7 @@ def test_api_responses_include_security_headers():
 
 
 def test_api_rejects_declared_request_bodies_over_the_limit():
+    """Verify api rejects declared request bodies over the limit."""
     response = client.post(
         "/api/v1/auth/verify",
         content=b"x",
@@ -116,6 +123,7 @@ def test_api_rejects_declared_request_bodies_over_the_limit():
 
 
 def test_http_metric_labels_remain_bounded_for_unusual_methods_and_statuses():
+    """Verify http metric labels remain bounded for unusual methods and statuses."""
     metrics = ProcessMetrics()
 
     metrics.record_request("CUSTOM-" + ("x" * 1000), 9999, 0.1)
@@ -126,6 +134,7 @@ def test_http_metric_labels_remain_bounded_for_unusual_methods_and_statuses():
 
 
 def test_worker_heartbeat_and_batch_metrics_are_bounded():
+    """Verify worker heartbeat and batch metrics are bounded."""
     metrics = ProcessMetrics()
 
     metrics.record_worker_heartbeat(healthy=True, timestamp_seconds=123.4567)
@@ -139,34 +148,44 @@ def test_worker_heartbeat_and_batch_metrics_are_bounded():
 
 
 def test_chunked_request_body_is_rejected_at_stream_limit():
+    """Verify chunked request body is rejected at stream limit."""
     from app.core.security_middleware import RequestSizeLimitMiddleware
 
     async def exercise():
+        """Perform the exercise operation."""
+
         async def app(scope, receive, send):
+            """Perform the app operation."""
             while True:
                 message = await receive()
                 if message["type"] == "http.disconnect":
                     return
                 if not message.get("more_body", False):
                     break
-            await send({
-                "type": "http.response.start",
-                "status": 200,
-                "headers": [(b"content-type", b"text/plain")],
-            })
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 200,
+                    "headers": [(b"content-type", b"text/plain")],
+                }
+            )
             await send({"type": "http.response.body", "body": b"unexpected"})
 
         middleware = RequestSizeLimitMiddleware(app, max_body_bytes=16)
-        chunks = iter([
-            {"type": "http.request", "body": b"x" * 10, "more_body": True},
-            {"type": "http.request", "body": b"y" * 10, "more_body": False},
-        ])
+        chunks = iter(
+            [
+                {"type": "http.request", "body": b"x" * 10, "more_body": True},
+                {"type": "http.request", "body": b"y" * 10, "more_body": False},
+            ]
+        )
         received = []
 
         async def receive():
+            """Perform the receive operation."""
             return next(chunks)
 
         async def send(message):
+            """Perform the send operation."""
             received.append(message)
 
         await middleware(

@@ -1,3 +1,5 @@
+"""Provide model registry application functionality."""
+
 import hashlib
 import importlib
 import json
@@ -25,6 +27,7 @@ _CHECKSUM_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _queue_hash(queue_id: str) -> str:
+    """Perform the queue hash operation."""
     if not isinstance(queue_id, str) or not queue_id.strip():
         raise ValueError("Queue ID must be a non-empty string.")
 
@@ -32,6 +35,7 @@ def _queue_hash(queue_id: str) -> str:
 
 
 def _artifact_directory(artifact_dir: Path | None = None) -> Path:
+    """Perform the artifact directory operation."""
     if artifact_dir is not None:
         return Path(artifact_dir)
     return Path(settings.ML_ARTIFACTS_DIR)
@@ -52,6 +56,7 @@ def _get_manifest_path(
     queue_id: str,
     artifact_dir: Path | None = None,
 ) -> Path:
+    """Return manifest path."""
     return _artifact_directory(artifact_dir) / (
         f"queue_wait_{_queue_hash(queue_id)}.json"
     )
@@ -62,6 +67,7 @@ def _get_versioned_artifact_path(
     model_version: str,
     artifact_dir: Path | None = None,
 ) -> Path:
+    """Return versioned artifact path."""
     if not _VERSION_PATTERN.fullmatch(model_version):
         raise ValueError("Model version is invalid.")
 
@@ -71,6 +77,7 @@ def _get_versioned_artifact_path(
 
 
 def _file_sha256(path: Path) -> str:
+    """Perform the file sha256 operation."""
     digest = hashlib.sha256()
     with path.open("rb") as artifact_file:
         for chunk in iter(lambda: artifact_file.read(1024 * 1024), b""):
@@ -79,6 +86,7 @@ def _file_sha256(path: Path) -> str:
 
 
 def _write_json_atomically(path: Path, contents: dict[str, Any]) -> None:
+    """Perform the write json atomically operation."""
     temporary_path: Path | None = None
 
     try:
@@ -104,6 +112,7 @@ def _write_json_atomically(path: Path, contents: dict[str, Any]) -> None:
 
 @contextmanager
 def _manifest_write_lock(manifest_path: Path) -> Iterator[None]:
+    """Perform the manifest write lock operation."""
     lock_path = manifest_path.with_suffix(".lock")
     with lock_path.open("a+b") as lock_file:
         if os.name == "nt":
@@ -133,6 +142,7 @@ def _manifest_write_lock(manifest_path: Path) -> Iterator[None]:
 
 
 def _read_manifest(path: Path, queue_id: str) -> dict[str, Any] | None:
+    """Perform the read manifest operation."""
     try:
         manifest = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
@@ -156,9 +166,7 @@ def _read_manifest(path: Path, queue_id: str) -> dict[str, Any] | None:
         checksum = version_record.get("sha256")
 
         if version == "legacy":
-            expected_filename = _get_artifact_path(
-                queue_id, path.parent
-            ).name
+            expected_filename = _get_artifact_path(queue_id, path.parent).name
         elif isinstance(version, str) and _VERSION_PATTERN.fullmatch(version):
             expected_filename = _get_versioned_artifact_path(
                 queue_id, version, path.parent
@@ -176,10 +184,7 @@ def _read_manifest(path: Path, queue_id: str) -> dict[str, Any] | None:
         seen_versions.add(version)
 
     current_version = manifest.get("current_version")
-    if (
-        not isinstance(current_version, str)
-        or current_version not in seen_versions
-    ):
+    if not isinstance(current_version, str) or current_version not in seen_versions:
         return None
 
     return manifest
@@ -190,6 +195,7 @@ def _ensure_legacy_manifest(
     directory: Path,
     manifest_path: Path,
 ) -> bool:
+    """Ensure legacy manifest."""
     legacy_path = _get_artifact_path(queue_id, directory)
     if not legacy_path.is_file():
         return False
@@ -203,15 +209,17 @@ def _ensure_legacy_manifest(
                         "schema_version": _MANIFEST_SCHEMA_VERSION,
                         "queue_hash": _queue_hash(queue_id),
                         "current_version": "legacy",
-                        "versions": [{
-                            "model_version": "legacy",
-                            "filename": legacy_path.name,
-                            "sha256": _file_sha256(legacy_path),
-                            "created_at_utc": datetime.fromtimestamp(
-                                legacy_path.stat().st_mtime,
-                                timezone.utc,
-                            ).isoformat(),
-                        }],
+                        "versions": [
+                            {
+                                "model_version": "legacy",
+                                "filename": legacy_path.name,
+                                "sha256": _file_sha256(legacy_path),
+                                "created_at_utc": datetime.fromtimestamp(
+                                    legacy_path.stat().st_mtime,
+                                    timezone.utc,
+                                ).isoformat(),
+                            }
+                        ],
                     },
                 )
     except OSError:
@@ -225,6 +233,7 @@ def _validate_loaded_artifact(
     queue_id: str,
     model_version: str | None,
 ) -> dict[str, Any] | None:
+    """Validate loaded artifact."""
     if not isinstance(artifact, dict):
         return None
 
@@ -264,6 +273,7 @@ def _deserialize_artifact(
     queue_id: str,
     model_version: str,
 ) -> dict[str, Any] | None:
+    """Perform the deserialize artifact operation."""
     try:
         artifact = joblib.load(artifact_path)
     except Exception:
@@ -278,6 +288,7 @@ def _load_verified_artifact(
     queue_id: str,
     model_version: str,
 ) -> dict[str, Any] | None:
+    """Load verified artifact."""
     path = Path(artifact_path)
 
     try:
@@ -319,13 +330,9 @@ def save_approved_model(
     created_at = datetime.now(timezone.utc)
     created_at_utc = created_at.isoformat()
     model_version = (
-        created_at.strftime("%Y%m%dT%H%M%S%fZ")
-        + "-"
-        + uuid.uuid4().hex[:12]
+        created_at.strftime("%Y%m%dT%H%M%S%fZ") + "-" + uuid.uuid4().hex[:12]
     )
-    artifact_path = _get_versioned_artifact_path(
-        queue_id, model_version, directory
-    )
+    artifact_path = _get_versioned_artifact_path(queue_id, model_version, directory)
     model_type = type(model)
     artifact = {
         "schema_version": _MODEL_SCHEMA_VERSION,
@@ -370,40 +377,38 @@ def save_approved_model(
         with _manifest_write_lock(manifest_path):
             manifest_exists = manifest_path.exists()
             manifest = (
-                _read_manifest(manifest_path, queue_id)
-                if manifest_exists
-                else None
+                _read_manifest(manifest_path, queue_id) if manifest_exists else None
             )
             if manifest_exists and manifest is None:
                 raise ValueError(
                     "Existing model manifest is invalid; refusing to overwrite it."
                 )
 
-            versions = (
-                list(manifest["versions"])
-                if manifest is not None
-                else []
-            )
+            versions = list(manifest["versions"]) if manifest is not None else []
 
             if manifest is None:
                 legacy_path = _get_artifact_path(queue_id, directory)
                 if legacy_path.is_file():
-                    versions.append({
-                        "model_version": "legacy",
-                        "filename": legacy_path.name,
-                        "sha256": _file_sha256(legacy_path),
-                        "created_at_utc": datetime.fromtimestamp(
-                            legacy_path.stat().st_mtime,
-                            timezone.utc,
-                        ).isoformat(),
-                    })
+                    versions.append(
+                        {
+                            "model_version": "legacy",
+                            "filename": legacy_path.name,
+                            "sha256": _file_sha256(legacy_path),
+                            "created_at_utc": datetime.fromtimestamp(
+                                legacy_path.stat().st_mtime,
+                                timezone.utc,
+                            ).isoformat(),
+                        }
+                    )
 
-            versions.append({
-                "model_version": model_version,
-                "filename": artifact_path.name,
-                "sha256": checksum,
-                "created_at_utc": created_at_utc,
-            })
+            versions.append(
+                {
+                    "model_version": model_version,
+                    "filename": artifact_path.name,
+                    "sha256": checksum,
+                    "created_at_utc": created_at_utc,
+                }
+            )
             _write_json_atomically(
                 manifest_path,
                 {
@@ -439,9 +444,7 @@ def load_approved_model(
             return None
 
         selected_version = (
-            model_version
-            if model_version is not None
-            else manifest["current_version"]
+            model_version if model_version is not None else manifest["current_version"]
         )
         record = next(
             (

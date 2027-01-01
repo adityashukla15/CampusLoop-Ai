@@ -1,4 +1,6 @@
-﻿import pytest
+"""Provide test device schemas functionality and tests."""
+
+import pytest
 from pydantic import ValidationError
 
 from app.modules.notifications.schemas import (
@@ -19,6 +21,7 @@ from app.modules.notifications.schemas import (
     ],
 )
 def test_device_register_accepts_supported_platforms(platform):
+    """Verify device register accepts supported platforms."""
     request = DeviceRegisterRequest(
         token="valid-fcm-registration-token",
         platform=platform,
@@ -29,6 +32,7 @@ def test_device_register_accepts_supported_platforms(platform):
 
 
 def test_device_register_rejects_empty_token():
+    """Verify device register rejects empty token."""
     with pytest.raises(ValidationError):
         DeviceRegisterRequest(
             token="",
@@ -37,6 +41,7 @@ def test_device_register_rejects_empty_token():
 
 
 def test_device_register_rejects_invalid_platform():
+    """Verify device register rejects invalid platform."""
     with pytest.raises(ValidationError):
         DeviceRegisterRequest(
             token="valid-fcm-registration-token",
@@ -45,6 +50,7 @@ def test_device_register_rejects_invalid_platform():
 
 
 def test_device_register_rejects_extra_fields():
+    """Verify device register rejects extra fields."""
     with pytest.raises(ValidationError):
         DeviceRegisterRequest(
             token="valid-fcm-registration-token",
@@ -54,6 +60,7 @@ def test_device_register_rejects_extra_fields():
 
 
 def test_device_register_rejects_oversized_token():
+    """Verify device register rejects oversized token."""
     with pytest.raises(ValidationError):
         DeviceRegisterRequest(
             token="x" * 4097,
@@ -62,6 +69,7 @@ def test_device_register_rejects_oversized_token():
 
 
 def test_device_response_schema():
+    """Verify device response schema."""
     response = DeviceResponse(
         device_id="device-hash",
         platform=DevicePlatform.ANDROID,
@@ -73,6 +81,7 @@ def test_device_response_schema():
 
 
 def test_device_list_response_schema():
+    """Verify device list response schema."""
     response = DeviceListResponse(
         items=[
             DeviceResponse(
@@ -89,11 +98,13 @@ def test_device_list_response_schema():
 
 
 def test_device_delete_response_schema():
+    """Verify device delete response schema."""
     response = DeviceDeleteResponse(message="Device removed.")
 
     assert response.message == "Device removed."
 
 
 def test_device_list_rejects_negative_total():
+    """Verify device list rejects negative total."""
     with pytest.raises(ValidationError):
         DeviceListResponse(items=[], total=-1)

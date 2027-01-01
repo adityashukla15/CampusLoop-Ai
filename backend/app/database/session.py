@@ -1,3 +1,5 @@
+"""Provide session application functionality."""
+
 from collections.abc import AsyncIterator
 from functools import lru_cache
 
@@ -15,6 +17,7 @@ _async_engines: dict[str, AsyncEngine] = {}
 
 
 def get_async_engine(database_url: str) -> AsyncEngine:
+    """Return async engine."""
     engine = _async_engines.get(database_url)
     if engine is None:
         engine = create_async_engine(
@@ -28,6 +31,7 @@ def get_async_engine(database_url: str) -> AsyncEngine:
 
 @lru_cache
 def get_async_session_factory(database_url: str) -> async_sessionmaker[AsyncSession]:
+    """Return async session factory."""
     return async_sessionmaker(
         bind=get_async_engine(database_url),
         class_=AsyncSession,
@@ -36,10 +40,12 @@ def get_async_session_factory(database_url: str) -> async_sessionmaker[AsyncSess
 
 
 def get_configured_database_url(settings: Settings | None = None) -> str | None:
+    """Return configured database url."""
     return (settings or get_settings()).get_database_url()
 
 
 async def get_db(settings: Settings | None = None) -> AsyncIterator[AsyncSession]:
+    """Return db."""
     database_url = get_configured_database_url(settings)
     if not database_url:
         raise RuntimeError("A PostgreSQL database URL is not configured.")
@@ -56,6 +62,7 @@ async def get_db(settings: Settings | None = None) -> AsyncIterator[AsyncSession
 
 
 async def dispose_database() -> None:
+    """Perform the dispose database operation."""
     for engine in tuple(_async_engines.values()):
         await engine.dispose()
     _async_engines.clear()
@@ -63,6 +70,7 @@ async def dispose_database() -> None:
 
 
 async def check_database_connection(settings: Settings | None = None) -> None:
+    """Perform the check database connection operation."""
     database_url = get_configured_database_url(settings)
     if not database_url:
         raise RuntimeError("A PostgreSQL database URL is not configured.")

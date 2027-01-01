@@ -1,3 +1,5 @@
+"""Provide service application functionality."""
+
 from app.migration.firestore_postgres import (
     MIGRATION_COLLECTIONS,
     MigrationCounts,

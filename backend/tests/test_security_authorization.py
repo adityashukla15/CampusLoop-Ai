@@ -1,4 +1,6 @@
-﻿from unittest.mock import patch
+"""Provide test security authorization functionality and tests."""
+
+from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException
@@ -26,6 +28,7 @@ SUSPENDED_PROFILE = {
 
 
 def test_active_user_is_authorized():
+    """Verify active user is authorized."""
     with patch(
         "app.core.security.get_user_profile",
         return_value=ACTIVE_PROFILE,
@@ -38,6 +41,7 @@ def test_active_user_is_authorized():
 
 
 def test_suspended_user_is_blocked():
+    """Verify suspended user is blocked."""
     with patch(
         "app.core.security.get_user_profile",
         return_value=SUSPENDED_PROFILE,
@@ -50,6 +54,7 @@ def test_suspended_user_is_blocked():
 
 
 def test_user_without_profile_is_blocked():
+    """Verify user without profile is blocked."""
     with patch(
         "app.core.security.get_user_profile",
         return_value=None,
@@ -62,6 +67,7 @@ def test_user_without_profile_is_blocked():
 
 
 def test_profile_lookup_uses_authenticated_firebase_uid():
+    """Verify profile lookup uses authenticated firebase uid."""
     with patch(
         "app.core.security.get_user_profile",
         return_value=ACTIVE_PROFILE,

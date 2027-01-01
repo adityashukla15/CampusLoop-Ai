@@ -1,3 +1,5 @@
+"""Provide test password reset delivery functionality and tests."""
+
 from fastapi.testclient import TestClient
 
 from app.api.v1 import auth_v2
@@ -13,19 +15,24 @@ def test_reset_request_hides_account_existence_and_invalidates_failed_delivery(
     monkeypatch,
     caplog,
 ):
+    """Verify reset request hides account existence and invalidates failed delivery."""
     known_email = "known@example.com"
     invalidated_tokens = []
 
     async def issue_token(_service, email):
+        """Perform the issue token operation."""
         return "sensitive-reset-token" if email == known_email else None
 
     async def invalidate_token(_service, token):
+        """Perform the invalidate token operation."""
         invalidated_tokens.append(token)
 
     async def unavailable_delivery(*_args):
+        """Perform the unavailable delivery operation."""
         raise EmailDeliveryError("SMTP delivery failed.")
 
     async def fake_db():
+        """Perform the fake db operation."""
         yield object()
 
     monkeypatch.setattr(AuthV2Service, "request_password_reset", issue_token)
@@ -61,10 +68,14 @@ def test_reset_request_hides_account_existence_and_invalidates_failed_delivery(
 
 
 def test_reset_request_keeps_auth_rate_limit_active(monkeypatch):
+    """Verify reset request keeps auth rate limit active."""
+
     async def no_account(_service, _email):
+        """Perform the no account operation."""
         return None
 
     async def fake_db():
+        """Perform the fake db operation."""
         yield object()
 
     monkeypatch.setattr(AuthV2Service, "request_password_reset", no_account)

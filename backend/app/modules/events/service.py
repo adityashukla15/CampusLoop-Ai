@@ -1,3 +1,5 @@
+"""Provide service application functionality."""
+
 from datetime import datetime, timezone
 import logging
 from typing import Any
@@ -31,57 +33,77 @@ class EventError(Exception):
 
 
 class EventNotFoundError(EventError):
+    """Represent EventNotFoundError data and behavior."""
+
     pass
 
 
 class EventCampusMismatchError(EventError):
+    """Represent EventCampusMismatchError data and behavior."""
+
     pass
 
 
 class EventPermissionError(EventError):
+    """Represent EventPermissionError data and behavior."""
+
     pass
 
 
 class EventStateError(EventError):
+    """Represent EventStateError data and behavior."""
+
     pass
 
 
 class EventCampusRequiredError(EventError):
+    """Represent EventCampusRequiredError data and behavior."""
+
     pass
 
 
 class DuplicateRegistrationError(EventError):
+    """Represent DuplicateRegistrationError data and behavior."""
+
     pass
 
 
 class EventCapacityReachedError(EventError):
+    """Represent EventCapacityReachedError data and behavior."""
+
     pass
 
 
 class RegistrationClosedError(EventError):
+    """Represent RegistrationClosedError data and behavior."""
+
     pass
 
 
 class InvalidEventStateError(EventStateError):
+    """Represent InvalidEventStateError data and behavior."""
+
     pass
 
 
 class RegistrationNotFoundError(EventError):
+    """Represent RegistrationNotFoundError data and behavior."""
+
     pass
 
 
 def _enum_value(value: Any) -> Any:
+    """Perform the enum value operation."""
     return value.value if hasattr(value, "value") else value
 
 
 def _registration_context(
     campus_user: dict[str, Any],
 ) -> tuple[str, str, str]:
+    """Perform the registration context operation."""
     campus_id, uid, role = _campus_context(campus_user)
     if campus_user["profile"].get("status") != "ACTIVE":
-        raise EventPermissionError(
-            "Only active campus users can register for events."
-        )
+        raise EventPermissionError("Only active campus users can register for events.")
     return campus_id, uid, role
 
 
@@ -90,19 +112,16 @@ def _campus_context(
     *,
     require_manager: bool = False,
 ) -> tuple[str, str, str]:
+    """Perform the campus context operation."""
     profile = campus_user["profile"]
     campus_id = profile.get("campusId")
     uid = campus_user["firebase_user"]["uid"]
     role = profile.get("role")
 
     if not campus_id:
-        raise EventCampusRequiredError(
-            "Campus is not assigned to this profile."
-        )
+        raise EventCampusRequiredError("Campus is not assigned to this profile.")
 
-    if role not in USER_ROLES or (
-        require_manager and role not in MANAGER_ROLES
-    ):
+    if role not in USER_ROLES or (require_manager and role not in MANAGER_ROLES):
         raise EventPermissionError(
             "You do not have permission to access this event operation."
         )
@@ -111,10 +130,12 @@ def _campus_context(
 
 
 def _can_manage(data: dict[str, Any], uid: str, role: str) -> bool:
+    """Perform the can manage operation."""
     return role == "ADMIN" or data.get("createdBy") == uid
 
 
 def _response_datetime(value: Any) -> Any:
+    """Perform the response datetime operation."""
     if isinstance(value, datetime) and (
         value.tzinfo is None or value.utcoffset() is None
     ):
@@ -123,10 +144,9 @@ def _response_datetime(value: Any) -> Any:
 
 
 def _aware_utc(value: Any, field_name: str) -> datetime:
+    """Perform the aware utc operation."""
     if not isinstance(value, datetime):
-        raise InvalidEventStateError(
-            f"Event {field_name} must be a valid datetime."
-        )
+        raise InvalidEventStateError(f"Event {field_name} must be a valid datetime.")
     if value.tzinfo is None or value.utcoffset() is None:
         return value.replace(tzinfo=timezone.utc)
     return value
@@ -138,12 +158,9 @@ def _ensure_registration_open(
     now: datetime,
     require_published: bool = True,
 ) -> None:
+    """Ensure registration open."""
     if event_data.get("status") != EventStatus.PUBLISHED.value:
-        error = (
-            InvalidEventStateError
-            if require_published
-            else RegistrationClosedError
-        )
+        error = InvalidEventStateError if require_published else RegistrationClosedError
         raise error("Event is not open for registration.")
 
     starts_at = _aware_utc(event_data.get("startsAt"), "start time")
@@ -153,25 +170,27 @@ def _ensure_registration_open(
         )
 
     deadline = event_data.get("registrationDeadline")
-    if deadline is not None and _aware_utc(
-        deadline,
-        "registration deadline",
-    ) <= now:
-        raise RegistrationClosedError(
-            "The event registration deadline has passed."
+    if (
+        deadline is not None
+        and _aware_utc(
+            deadline,
+            "registration deadline",
         )
+        <= now
+    ):
+        raise RegistrationClosedError("The event registration deadline has passed.")
 
 
 def _event_registered_count(event_data: dict[str, Any]) -> int:
+    """Perform the event registered count operation."""
     count = event_data.get("registeredCount", 0)
     if type(count) is not int or count < 0:
-        raise InvalidEventStateError(
-            "Event registration count is invalid."
-        )
+        raise InvalidEventStateError("Event registration count is invalid.")
     return count
 
 
 def _registration_collection(event_ref: Any) -> Any:
+    """Perform the registration collection operation."""
     return event_ref.collection("registrations")
 
 
@@ -184,6 +203,7 @@ def _send_event_notification(
     body: str,
     action: str,
 ) -> None:
+    """Perform the send event notification operation."""
     try:
         create_notification_safely(
             NotificationCreate(
@@ -215,13 +235,10 @@ def _notify_event_registrants(
         cursor = None
         title = str(event_data.get("title") or "Campus event")
         while True:
-            query = (
-                registrations.order_by(
-                    "__name__",
-                    direction=firestore.Query.ASCENDING,
-                )
-                .limit(EVENT_NOTIFICATION_PAGE_SIZE)
-            )
+            query = registrations.order_by(
+                "__name__",
+                direction=firestore.Query.ASCENDING,
+            ).limit(EVENT_NOTIFICATION_PAGE_SIZE)
             if cursor is not None:
                 query = query.start_after(cursor)
 
@@ -254,6 +271,7 @@ def serialize_event_registration(
     uid: str,
     data: dict[str, Any],
 ) -> dict[str, Any]:
+    """Perform the serialize event registration operation."""
     return {
         "user_id": uid,
         "registered_at": _response_datetime(data.get("registeredAt")),
@@ -261,6 +279,7 @@ def serialize_event_registration(
 
 
 def serialize_event(event_id: str, data: dict[str, Any]) -> dict[str, Any]:
+    """Perform the serialize event operation."""
     response = {
         "id": event_id,
         "campus_id": data.get("campusId"),
@@ -270,9 +289,7 @@ def serialize_event(event_id: str, data: dict[str, Any]) -> dict[str, Any]:
         "location": data.get("location"),
         "starts_at": _response_datetime(data.get("startsAt")),
         "ends_at": _response_datetime(data.get("endsAt")),
-        "registration_deadline": _response_datetime(
-            data.get("registrationDeadline")
-        ),
+        "registration_deadline": _response_datetime(data.get("registrationDeadline")),
         "capacity": data.get("capacity"),
         "target_roles": data.get("targetRoles"),
         "status": data.get("status"),
@@ -285,6 +302,7 @@ def serialize_event(event_id: str, data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _event_document(event: EventCreate, campus_id: str, uid: str) -> dict[str, Any]:
+    """Perform the event document operation."""
     values = event.model_dump()
     return {
         "campusId": campus_id,
@@ -296,9 +314,7 @@ def _event_document(event: EventCreate, campus_id: str, uid: str) -> dict[str, A
         "endsAt": values["ends_at"],
         "registrationDeadline": values["registration_deadline"],
         "capacity": values["capacity"],
-        "targetRoles": [
-            _enum_value(role) for role in values["target_roles"]
-        ],
+        "targetRoles": [_enum_value(role) for role in values["target_roles"]],
         "status": EventStatus.DRAFT.value,
         "createdBy": uid,
         "registeredCount": 0,
@@ -311,6 +327,7 @@ def create_event(
     campus_user: dict[str, Any],
     event_data: EventCreate | dict[str, Any],
 ) -> dict[str, Any]:
+    """Create event."""
     campus_id, uid, _ = _campus_context(
         campus_user,
         require_manager=True,
@@ -330,6 +347,7 @@ def create_event(
 
     @firestore.transactional
     def create_transaction(tx):
+        """Create transaction."""
         tx.set(event_ref, document_data)
         tx.set(
             audit_ref,
@@ -355,12 +373,10 @@ def get_event(
     event_id: str,
     campus_user: dict[str, Any],
 ) -> dict[str, Any]:
+    """Return event."""
     campus_id, _, _ = _campus_context(campus_user)
     snapshot = (
-        get_firestore_client()
-        .collection(EVENTS_COLLECTION)
-        .document(event_id)
-        .get()
+        get_firestore_client().collection(EVENTS_COLLECTION).document(event_id).get()
     )
 
     if not snapshot.exists:
@@ -377,11 +393,10 @@ def list_events(
     limit: int = DEFAULT_EVENT_LIMIT,
     start_after: Any | None = None,
 ) -> list[dict[str, Any]]:
+    """List events."""
     campus_id, _, role = _campus_context(campus_user)
     if not 1 <= limit <= MAX_EVENT_LIMIT:
-        raise ValueError(
-            f"Limit must be between 1 and {MAX_EVENT_LIMIT}."
-        )
+        raise ValueError(f"Limit must be between 1 and {MAX_EVENT_LIMIT}.")
 
     db = get_firestore_client()
     now = datetime.now(timezone.utc)
@@ -412,23 +427,15 @@ def list_events(
     if start_after is not None:
         cursor = start_after
         if isinstance(start_after, str):
-            cursor = (
-                db.collection(EVENTS_COLLECTION)
-                .document(start_after)
-                .get()
-            )
+            cursor = db.collection(EVENTS_COLLECTION).document(start_after).get()
             if not cursor.exists:
                 raise EventNotFoundError("Event does not exist.")
             cursor_data = cursor.to_dict()
             if (
                 cursor_data.get("campusId") != campus_id
-                or cursor_data.get("status")
-                != EventStatus.PUBLISHED.value
+                or cursor_data.get("status") != EventStatus.PUBLISHED.value
                 or not isinstance(cursor_data.get("endsAt"), datetime)
-                or (
-                    role != "ADMIN"
-                    and role not in cursor_data.get("targetRoles", [])
-                )
+                or (role != "ADMIN" and role not in cursor_data.get("targetRoles", []))
             ):
                 raise EventNotFoundError("Event does not exist.")
             cursor_end = _response_datetime(cursor_data["endsAt"])
@@ -437,8 +444,7 @@ def list_events(
         query = query.start_after(cursor)
 
     return [
-        serialize_event(snapshot.id, snapshot.to_dict())
-        for snapshot in query.stream()
+        serialize_event(snapshot.id, snapshot.to_dict()) for snapshot in query.stream()
     ]
 
 
@@ -447,6 +453,7 @@ def update_event(
     campus_user: dict[str, Any],
     update_data: EventUpdate | dict[str, Any],
 ) -> dict[str, Any]:
+    """Update event."""
     campus_id, uid, role = _campus_context(
         campus_user,
         require_manager=True,
@@ -476,6 +483,7 @@ def update_event(
 
     @firestore.transactional
     def update_transaction(tx):
+        """Update transaction."""
         snapshot = event_ref.get(transaction=tx)
         if not snapshot.exists:
             raise EventNotFoundError("Event does not exist.")
@@ -484,9 +492,7 @@ def update_event(
         if current.get("campusId") != campus_id:
             raise EventCampusMismatchError("Event belongs to another campus.")
         if not _can_manage(current, uid, role):
-            raise EventPermissionError(
-                "You cannot update another user's event."
-            )
+            raise EventPermissionError("You cannot update another user's event.")
         if current.get("status") != EventStatus.DRAFT.value:
             raise EventStateError("Only draft events can be edited.")
 
@@ -547,6 +553,7 @@ def transition_event_status(
     campus_user: dict[str, Any],
     new_status: EventStatus | str,
 ) -> dict[str, Any]:
+    """Perform the transition event status operation."""
     campus_id, uid, role = _campus_context(
         campus_user,
         require_manager=True,
@@ -563,6 +570,7 @@ def transition_event_status(
 
     @firestore.transactional
     def status_transaction(tx):
+        """Perform the status transaction operation."""
         snapshot = event_ref.get(transaction=tx)
         if not snapshot.exists:
             raise EventNotFoundError("Event does not exist.")
@@ -571,9 +579,7 @@ def transition_event_status(
         if current.get("campusId") != campus_id:
             raise EventCampusMismatchError("Event belongs to another campus.")
         if not _can_manage(current, uid, role):
-            raise EventPermissionError(
-                "You cannot manage another user's event."
-            )
+            raise EventPermissionError("You cannot manage another user's event.")
 
         if target_status == EventStatus.CANCELLED.value:
             event_data_for_notification.clear()
@@ -592,8 +598,7 @@ def transition_event_status(
         }
         if target_status not in allowed_transitions.get(previous_status, set()):
             raise EventStateError(
-                f"Cannot transition an event from {previous_status} "
-                f"to {target_status}."
+                f"Cannot transition an event from {previous_status} to {target_status}."
             )
 
         if target_status == EventStatus.COMPLETED.value:
@@ -651,6 +656,7 @@ def publish_event(
     event_id: str,
     campus_user: dict[str, Any],
 ) -> dict[str, Any]:
+    """Perform the publish event operation."""
     return transition_event_status(
         event_id,
         campus_user,
@@ -662,6 +668,7 @@ def cancel_event(
     event_id: str,
     campus_user: dict[str, Any],
 ) -> dict[str, Any]:
+    """Perform the cancel event operation."""
     return transition_event_status(
         event_id,
         campus_user,
@@ -673,6 +680,7 @@ def complete_event(
     event_id: str,
     campus_user: dict[str, Any],
 ) -> dict[str, Any]:
+    """Perform the complete event operation."""
     return transition_event_status(
         event_id,
         campus_user,
@@ -695,15 +703,14 @@ def register_for_event(
 
     @firestore.transactional
     def register_transaction(tx):
+        """Perform the register transaction operation."""
         event_snapshot = event_ref.get(transaction=tx)
         if not event_snapshot.exists:
             raise EventNotFoundError("Event does not exist.")
         event_data = event_snapshot.to_dict()
 
         if event_data.get("campusId") != campus_id:
-            raise EventCampusMismatchError(
-                "Event belongs to another campus."
-            )
+            raise EventCampusMismatchError("Event belongs to another campus.")
         event_data_for_notification.update(event_data)
 
         registration_snapshot = registration_ref.get(transaction=tx)
@@ -724,12 +731,8 @@ def register_for_event(
 
         registered_count = _event_registered_count(event_data)
         capacity = event_data.get("capacity")
-        if capacity is not None and (
-            type(capacity) is not int or capacity < 1
-        ):
-            raise InvalidEventStateError(
-                "Event registration capacity is invalid."
-            )
+        if capacity is not None and (type(capacity) is not int or capacity < 1):
+            raise InvalidEventStateError("Event registration capacity is invalid.")
         if capacity is not None and registered_count >= capacity:
             raise EventCapacityReachedError(
                 "Event registration capacity has been reached."
@@ -802,22 +805,19 @@ def cancel_event_registration(
 
     @firestore.transactional
     def cancel_registration_transaction(tx):
+        """Perform the cancel registration transaction operation."""
         event_snapshot = event_ref.get(transaction=tx)
         if not event_snapshot.exists:
             raise EventNotFoundError("Event does not exist.")
         event_data = event_snapshot.to_dict()
 
         if event_data.get("campusId") != campus_id:
-            raise EventCampusMismatchError(
-                "Event belongs to another campus."
-            )
+            raise EventCampusMismatchError("Event belongs to another campus.")
         event_data_for_notification.update(event_data)
 
         registration_snapshot = registration_ref.get(transaction=tx)
         if not registration_snapshot.exists:
-            raise RegistrationNotFoundError(
-                "You are not registered for this event."
-            )
+            raise RegistrationNotFoundError("You are not registered for this event.")
 
         _ensure_registration_open(
             event_data,
@@ -827,9 +827,7 @@ def cancel_event_registration(
 
         registered_count = _event_registered_count(event_data)
         if registered_count == 0:
-            raise InvalidEventStateError(
-                "Event registration count is inconsistent."
-            )
+            raise InvalidEventStateError("Event registration count is inconsistent.")
 
         tx.delete(registration_ref)
         tx.update(
@@ -895,19 +893,16 @@ def reconcile_event_registration_count(
 
     @firestore.transactional
     def reconciliation_transaction(tx):
+        """Perform the reconciliation transaction operation."""
         event_snapshot = event_ref.get(transaction=tx)
         if not event_snapshot.exists:
             raise EventNotFoundError("Event does not exist.")
 
         event_data = event_snapshot.to_dict() or {}
         if event_data.get("campusId") != campus_id:
-            raise EventCampusMismatchError(
-                "Event belongs to another campus."
-            )
+            raise EventCampusMismatchError("Event belongs to another campus.")
 
-        registration_snapshots = registrations_ref.stream(
-            transaction=tx
-        )
+        registration_snapshots = registrations_ref.stream(transaction=tx)
         actual_count = sum(
             1
             for registration in registration_snapshots
@@ -971,25 +966,16 @@ def get_event_registration_status(
     event_id: str,
     campus_user: dict[str, Any],
 ) -> dict[str, Any]:
+    """Return event registration status."""
     campus_id, uid, _ = _registration_context(campus_user)
-    event_ref = (
-        get_firestore_client()
-        .collection(EVENTS_COLLECTION)
-        .document(event_id)
-    )
+    event_ref = get_firestore_client().collection(EVENTS_COLLECTION).document(event_id)
     event_snapshot = event_ref.get()
     if not event_snapshot.exists:
         raise EventNotFoundError("Event does not exist.")
     if event_snapshot.to_dict().get("campusId") != campus_id:
-        raise EventCampusMismatchError(
-            "Event belongs to another campus."
-        )
+        raise EventCampusMismatchError("Event belongs to another campus.")
 
-    registration_snapshot = (
-        _registration_collection(event_ref)
-        .document(uid)
-        .get()
-    )
+    registration_snapshot = _registration_collection(event_ref).document(uid).get()
     return {
         "event_id": event_id,
         "registered": registration_snapshot.exists,
@@ -1002,29 +988,22 @@ def list_event_attendees(
     limit: int = DEFAULT_EVENT_LIMIT,
     start_after: Any | None = None,
 ) -> list[dict[str, Any]]:
+    """List event attendees."""
     campus_id, uid, role = _campus_context(
         campus_user,
         require_manager=True,
     )
     if not 1 <= limit <= MAX_EVENT_LIMIT:
-        raise ValueError(
-            f"Limit must be between 1 and {MAX_EVENT_LIMIT}."
-        )
+        raise ValueError(f"Limit must be between 1 and {MAX_EVENT_LIMIT}.")
 
-    event_ref = (
-        get_firestore_client()
-        .collection(EVENTS_COLLECTION)
-        .document(event_id)
-    )
+    event_ref = get_firestore_client().collection(EVENTS_COLLECTION).document(event_id)
     event_snapshot = event_ref.get()
     if not event_snapshot.exists:
         raise EventNotFoundError("Event does not exist.")
 
     event_data = event_snapshot.to_dict()
     if event_data.get("campusId") != campus_id:
-        raise EventCampusMismatchError(
-            "Event belongs to another campus."
-        )
+        raise EventCampusMismatchError("Event belongs to another campus.")
     if not _can_manage(event_data, uid, role):
         raise EventPermissionError(
             "Only the event creator or an administrator can view attendees."
@@ -1045,23 +1024,15 @@ def list_event_attendees(
     if start_after is not None:
         cursor = start_after
         if isinstance(start_after, str):
-            cursor = (
-                _registration_collection(event_ref)
-                .document(start_after)
-                .get()
-            )
+            cursor = _registration_collection(event_ref).document(start_after).get()
             if not cursor.exists:
-                raise RegistrationNotFoundError(
-                    "Attendee registration does not exist."
-                )
+                raise RegistrationNotFoundError("Attendee registration does not exist.")
         query = query.start_after(cursor)
 
     return [
         {
             "user_id": snapshot.id,
-            "registered_at": _response_datetime(
-                snapshot.to_dict().get("registeredAt")
-            ),
+            "registered_at": _response_datetime(snapshot.to_dict().get("registeredAt")),
         }
         for snapshot in query.stream()
     ]

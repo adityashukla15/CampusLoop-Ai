@@ -1,1 +1,1 @@
-﻿"""CampusLoop notification module."""
+"""CampusLoop notification module."""

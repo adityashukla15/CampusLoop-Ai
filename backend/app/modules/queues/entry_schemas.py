@@ -1,3 +1,5 @@
+"""Provide entry schemas application functionality."""
+
 from datetime import datetime
 from enum import Enum
 
@@ -5,6 +7,8 @@ from pydantic import BaseModel, Field
 
 
 class QueueEntryStatus(str, Enum):
+    """Represent QueueEntryStatus data and behavior."""
+
     WAITING = "WAITING"
     SERVING = "SERVING"
     COMPLETED = "COMPLETED"
@@ -12,11 +16,15 @@ class QueueEntryStatus(str, Enum):
 
 
 class PredictionSource(str, Enum):
+    """Represent PredictionSource data and behavior."""
+
     ML = "ml"
     FALLBACK = "fallback"
 
 
 class QueueEntryResponse(BaseModel):
+    """Represent QueueEntryResponse data and behavior."""
+
     id: str
     queue_id: str
     token_number: int = Field(ge=1)
@@ -30,6 +38,8 @@ class QueueEntryResponse(BaseModel):
 
 
 class QueueStatusResponse(BaseModel):
+    """Represent QueueStatusResponse data and behavior."""
+
     queue_id: str
     waiting_count: int = Field(ge=0)
     serving_token_number: int | None = Field(default=None, ge=1)

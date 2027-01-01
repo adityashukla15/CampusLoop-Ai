@@ -1,3 +1,5 @@
+"""Provide email application functionality."""
+
 import asyncio
 from email.message import EmailMessage
 from smtplib import SMTP, SMTPException, SMTP_SSL
@@ -8,6 +10,8 @@ from app.core.config import Settings, settings
 
 
 class EmailDeliveryError(RuntimeError):
+    """Represent EmailDeliveryError data and behavior."""
+
     pass
 
 
@@ -16,6 +20,7 @@ def _send_password_reset_email(
     token: str,
     configuration: Settings,
 ) -> None:
+    """Perform the send password reset email operation."""
     if not configuration.SMTP_HOST or not configuration.SMTP_FROM_EMAIL:
         raise EmailDeliveryError("Password reset email delivery is not configured.")
 
@@ -60,6 +65,7 @@ def _send_password_reset_email(
 
 
 def _authenticate(client: SMTP, configuration: Settings) -> None:
+    """Perform the authenticate operation."""
     if configuration.SMTP_USERNAME:
         client.login(configuration.SMTP_USERNAME, configuration.SMTP_PASSWORD or "")
 
@@ -69,6 +75,7 @@ async def send_password_reset_email(
     token: str,
     configuration: Settings | None = None,
 ) -> None:
+    """Perform the send password reset email operation."""
     await asyncio.to_thread(
         _send_password_reset_email,
         recipient,

@@ -1,3 +1,5 @@
+"""Provide migration application functionality."""
+
 from sqlalchemy import Index, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -7,6 +9,8 @@ from app.models.base import TimestampMixin, UUIDMixin
 
 
 class FirestoreMigrationDocument(UUIDMixin, TimestampMixin, Base):
+    """Represent FirestoreMigrationDocument data and behavior."""
+
     __tablename__ = "firestore_migration_documents"
 
     source_collection: Mapped[str] = mapped_column(String(100), nullable=False)

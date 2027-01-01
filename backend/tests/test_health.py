@@ -1,3 +1,5 @@
+"""Provide test health functionality and tests."""
+
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -16,6 +18,7 @@ client = TestClient(app, raise_server_exceptions=False)
 
 
 def test_liveness_is_independent_of_postgres_and_external_services():
+    """Verify liveness is independent of postgres and external services."""
     response = client.get("/api/v1/health")
 
     assert response.status_code == 200
@@ -26,6 +29,7 @@ def test_liveness_is_independent_of_postgres_and_external_services():
 
 
 def test_request_size_error_keeps_credentialed_vite_cors_headers():
+    """Verify request size error keeps credentialed vite cors headers."""
     response = client.post(
         "/",
         headers={
@@ -40,6 +44,7 @@ def test_request_size_error_keeps_credentialed_vite_cors_headers():
 
 
 def test_readiness_checks_postgres_when_enabled(monkeypatch):
+    """Verify readiness checks postgres when enabled."""
     monkeypatch.setattr(settings, "POSTGRES_READY_CHECK_ENABLED", True)
     with patch(
         "app.api.v1.health.check_database_connection",
@@ -63,6 +68,7 @@ def test_readiness_fails_safely_when_postgres_is_unavailable(
     monkeypatch,
     failure,
 ):
+    """Verify readiness fails safely when postgres is unavailable."""
     monkeypatch.setattr(settings, "POSTGRES_READY_CHECK_ENABLED", True)
     with patch(
         "app.api.v1.health.check_database_connection",
@@ -85,6 +91,7 @@ def test_readiness_fails_safely_when_postgres_is_unavailable(
 def test_production_readiness_checks_postgres_even_when_optional_flag_is_off(
     monkeypatch,
 ):
+    """Verify production readiness checks postgres even when optional flag is off."""
     monkeypatch.setattr(settings, "APP_ENV", "production")
     monkeypatch.setattr(settings, "POSTGRES_READY_CHECK_ENABLED", False)
     with patch(
@@ -98,6 +105,7 @@ def test_production_readiness_checks_postgres_even_when_optional_flag_is_off(
 
 
 def test_production_settings_do_not_require_firebase_configuration(monkeypatch):
+    """Verify production settings do not require firebase configuration."""
     for variable in (
         "FIREBASE_PROJECT_ID",
         "FIRESTORE_EMULATOR_HOST",
@@ -128,6 +136,7 @@ def test_production_settings_do_not_require_firebase_configuration(monkeypatch):
 
 
 def test_existing_health_endpoint_response_remains_compatible():
+    """Verify existing health endpoint response remains compatible."""
     response = client.get("/api/v1/health")
 
     assert response.status_code == 200
@@ -140,6 +149,7 @@ def test_existing_health_endpoint_response_remains_compatible():
     ["http://localhost:5173", "http://127.0.0.1:5173"],
 )
 def test_vite_origins_allow_auth_v2_cookie_and_csrf_preflight(origin):
+    """Verify vite origins allow auth v2 cookie and csrf preflight."""
     response = client.options(
         "/api/v1/auth-v2/refresh",
         headers={
@@ -160,6 +170,7 @@ def test_vite_origins_allow_auth_v2_cookie_and_csrf_preflight(origin):
 
 
 def test_unconfigured_development_origin_is_rejected():
+    """Verify unconfigured development origin is rejected."""
     response = client.options(
         "/api/v1/auth-v2/profile",
         headers={
@@ -174,6 +185,7 @@ def test_unconfigured_development_origin_is_rejected():
 
 
 def test_production_origin_preflight_allows_credentials_and_csrf_header(monkeypatch):
+    """Verify production origin preflight allows credentials and csrf header."""
     monkeypatch.setattr(
         "app.core.cors.settings",
         SimpleNamespace(
@@ -212,6 +224,7 @@ def test_auth_cookies_use_environment_compatible_flags(
     secure,
     samesite,
 ):
+    """Verify auth cookies use environment compatible flags."""
     monkeypatch.setattr(settings, "AUTH_V2_COOKIE_SECURE", secure)
     monkeypatch.setattr(settings, "AUTH_V2_COOKIE_SAMESITE", samesite)
     response = Response()
@@ -226,6 +239,7 @@ def test_auth_cookies_use_environment_compatible_flags(
 
 
 def test_auth_cookies_are_host_only_and_have_intended_paths(monkeypatch):
+    """Verify auth cookies are host only and have intended paths."""
     monkeypatch.setattr(settings, "AUTH_V2_COOKIE_SECURE", True)
     monkeypatch.setattr(settings, "AUTH_V2_COOKIE_SAMESITE", "none")
     response = Response()
@@ -233,7 +247,9 @@ def test_auth_cookies_are_host_only_and_have_intended_paths(monkeypatch):
     set_auth_cookies(response, "synthetic-refresh-token")
 
     cookies = [cookie.lower() for cookie in response.headers.getlist("set-cookie")]
-    refresh_cookie = next(cookie for cookie in cookies if "campusloop_refresh=" in cookie)
+    refresh_cookie = next(
+        cookie for cookie in cookies if "campusloop_refresh=" in cookie
+    )
     csrf_cookie = next(cookie for cookie in cookies if "campusloop_csrf=" in cookie)
     assert "; httponly" in refresh_cookie
     assert "; path=/api/v1/auth-v2" in refresh_cookie
@@ -246,6 +262,7 @@ def test_auth_cookies_are_host_only_and_have_intended_paths(monkeypatch):
 
 
 def test_auth_cookie_deletion_clears_refresh_and_csrf_paths():
+    """Verify auth cookie deletion clears refresh and csrf paths."""
     response = Response()
 
     clear_auth_cookies(response)
@@ -264,11 +281,13 @@ def test_auth_cookie_deletion_clears_refresh_and_csrf_paths():
 
 
 def test_unhandled_profile_sync_error_keeps_vite_cors_header():
+    """Verify unhandled profile sync error keeps vite cors header."""
     error_app = FastAPI()
     configure_exception_handlers(error_app)
 
     @error_app.get("/boom")
     async def raise_unhandled_error():
+        """Perform the raise unhandled error operation."""
         raise RuntimeError("test failure")
 
     configure_cors(error_app)

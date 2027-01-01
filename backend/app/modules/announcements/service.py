@@ -1,4 +1,6 @@
-﻿from datetime import datetime, timezone
+"""Provide service application functionality."""
+
+from datetime import datetime, timezone
 from typing import Any
 
 from firebase_admin import firestore
@@ -23,39 +25,49 @@ class AnnouncementError(Exception):
 
 
 class AnnouncementNotFoundError(AnnouncementError):
+    """Represent AnnouncementNotFoundError data and behavior."""
+
     pass
 
 
 class AnnouncementCampusMismatchError(AnnouncementError):
+    """Represent AnnouncementCampusMismatchError data and behavior."""
+
     pass
 
 
 class AnnouncementPermissionError(AnnouncementError):
+    """Represent AnnouncementPermissionError data and behavior."""
+
     pass
 
 
 class AnnouncementStateError(AnnouncementError):
+    """Represent AnnouncementStateError data and behavior."""
+
     pass
 
 
 class AnnouncementCampusRequiredError(AnnouncementError):
+    """Represent AnnouncementCampusRequiredError data and behavior."""
+
     pass
 
 
 def _enum_value(value: Any) -> Any:
+    """Perform the enum value operation."""
     return value.value if hasattr(value, "value") else value
 
 
 def _campus_context(campus_user: dict[str, Any]) -> tuple[str, str, str]:
+    """Perform the campus context operation."""
     profile = campus_user["profile"]
     campus_id = profile.get("campusId")
     uid = campus_user["firebase_user"]["uid"]
     role = profile.get("role")
 
     if not campus_id:
-        raise AnnouncementCampusRequiredError(
-            "Campus is not assigned to this profile."
-        )
+        raise AnnouncementCampusRequiredError("Campus is not assigned to this profile.")
 
     if role not in MANAGER_ROLES:
         raise AnnouncementPermissionError(
@@ -66,6 +78,7 @@ def _campus_context(campus_user: dict[str, Any]) -> tuple[str, str, str]:
 
 
 def _can_manage(data: dict[str, Any], uid: str, role: str) -> bool:
+    """Perform the can manage operation."""
     return role == "ADMIN" or data.get("createdBy") == uid
 
 
@@ -73,6 +86,7 @@ def serialize_announcement(
     announcement_id: str,
     data: dict[str, Any],
 ) -> dict[str, Any]:
+    """Perform the serialize announcement operation."""
     return {
         "id": announcement_id,
         "campus_id": data["campusId"],
@@ -95,15 +109,12 @@ def create_announcement(
     campus_user: dict[str, Any],
     announcement_data: dict[str, Any],
 ) -> dict[str, Any]:
+    """Create announcement."""
     campus_id, uid, _ = _campus_context(campus_user)
 
     db = get_firestore_client()
-    announcement_ref = db.collection(
-        ANNOUNCEMENTS_COLLECTION
-    ).document()
-    audit_ref = db.collection(
-        ANNOUNCEMENT_AUDIT_COLLECTION
-    ).document()
+    announcement_ref = db.collection(ANNOUNCEMENTS_COLLECTION).document()
+    audit_ref = db.collection(ANNOUNCEMENT_AUDIT_COLLECTION).document()
 
     document_data = {
         "campusId": campus_id,
@@ -112,8 +123,7 @@ def create_announcement(
         "category": _enum_value(announcement_data["category"]),
         "priority": _enum_value(announcement_data["priority"]),
         "targetRoles": [
-            _enum_value(role)
-            for role in announcement_data["target_roles"]
+            _enum_value(role) for role in announcement_data["target_roles"]
         ],
         "status": AnnouncementStatus.DRAFT.value,
         "createdBy": uid,
@@ -128,15 +138,19 @@ def create_announcement(
 
     @firestore.transactional
     def create_transaction(tx):
+        """Create transaction."""
         tx.set(announcement_ref, document_data)
-        tx.set(audit_ref, {
-            "announcementId": announcement_ref.id,
-            "campusId": campus_id,
-            "actorUid": uid,
-            "action": "ANNOUNCEMENT_CREATED",
-            "details": {"status": AnnouncementStatus.DRAFT.value},
-            "createdAt": firestore.SERVER_TIMESTAMP,
-        })
+        tx.set(
+            audit_ref,
+            {
+                "announcementId": announcement_ref.id,
+                "campusId": campus_id,
+                "actorUid": uid,
+                "action": "ANNOUNCEMENT_CREATED",
+                "details": {"status": AnnouncementStatus.DRAFT.value},
+                "createdAt": firestore.SERVER_TIMESTAMP,
+            },
+        )
 
     create_transaction(transaction)
 
@@ -151,21 +165,16 @@ def get_announcement(
     announcement_id: str,
     campus_id: str,
 ) -> dict[str, Any]:
+    """Return announcement."""
     db = get_firestore_client()
-    snapshot = (
-        db.collection(ANNOUNCEMENTS_COLLECTION)
-        .document(announcement_id)
-        .get()
-    )
+    snapshot = db.collection(ANNOUNCEMENTS_COLLECTION).document(announcement_id).get()
 
     if not snapshot.exists:
         raise AnnouncementNotFoundError("Announcement does not exist.")
 
     data = snapshot.to_dict()
     if data.get("campusId") != campus_id:
-        raise AnnouncementCampusMismatchError(
-            "Announcement belongs to another campus."
-        )
+        raise AnnouncementCampusMismatchError("Announcement belongs to another campus.")
 
     return serialize_announcement(snapshot.id, data)
 
@@ -176,10 +185,9 @@ def list_announcements(
     limit: int = 50,
     start_after: str | None = None,
 ) -> list[dict[str, Any]]:
+    """List announcements."""
     if not 1 <= limit <= MAX_ANNOUNCEMENT_LIMIT:
-        raise ValueError(
-            f"Limit must be between 1 and {MAX_ANNOUNCEMENT_LIMIT}."
-        )
+        raise ValueError(f"Limit must be between 1 and {MAX_ANNOUNCEMENT_LIMIT}.")
 
     db = get_firestore_client()
     base_query = (
@@ -201,11 +209,7 @@ def list_announcements(
     results = []
     cursor = None
     if start_after is not None:
-        cursor = (
-            db.collection(ANNOUNCEMENTS_COLLECTION)
-            .document(start_after)
-            .get()
-        )
+        cursor = db.collection(ANNOUNCEMENTS_COLLECTION).document(start_after).get()
         cursor_data = cursor.to_dict() if cursor.exists else None
         if (
             cursor_data is None
@@ -222,8 +226,7 @@ def list_announcements(
 
     while len(results) < limit:
         query = (
-            base_query
-            .order_by(
+            base_query.order_by(
                 "publishedAt",
                 direction=firestore.Query.DESCENDING,
             )
@@ -272,6 +275,7 @@ def update_announcement(
     campus_user: dict[str, Any],
     update_data: dict[str, Any],
 ) -> dict[str, Any]:
+    """Update announcement."""
     campus_id, uid, role = _campus_context(campus_user)
 
     if not update_data:
@@ -304,16 +308,13 @@ def update_announcement(
     document_update["updatedAt"] = firestore.SERVER_TIMESTAMP
 
     db = get_firestore_client()
-    announcement_ref = db.collection(
-        ANNOUNCEMENTS_COLLECTION
-    ).document(announcement_id)
-    audit_ref = db.collection(
-        ANNOUNCEMENT_AUDIT_COLLECTION
-    ).document()
+    announcement_ref = db.collection(ANNOUNCEMENTS_COLLECTION).document(announcement_id)
+    audit_ref = db.collection(ANNOUNCEMENT_AUDIT_COLLECTION).document()
     transaction = db.transaction()
 
     @firestore.transactional
     def update_transaction(tx):
+        """Update transaction."""
         snapshot = announcement_ref.get(transaction=tx)
 
         if not snapshot.exists:
@@ -332,19 +333,20 @@ def update_announcement(
             )
 
         if current.get("status") != AnnouncementStatus.DRAFT.value:
-            raise AnnouncementStateError(
-                "Only draft announcements can be edited."
-            )
+            raise AnnouncementStateError("Only draft announcements can be edited.")
 
         tx.update(announcement_ref, document_update)
-        tx.set(audit_ref, {
-            "announcementId": announcement_id,
-            "campusId": campus_id,
-            "actorUid": uid,
-            "action": "ANNOUNCEMENT_UPDATED",
-            "details": {"fields": sorted(update_data.keys())},
-            "createdAt": firestore.SERVER_TIMESTAMP,
-        })
+        tx.set(
+            audit_ref,
+            {
+                "announcementId": announcement_id,
+                "campusId": campus_id,
+                "actorUid": uid,
+                "action": "ANNOUNCEMENT_UPDATED",
+                "details": {"fields": sorted(update_data.keys())},
+                "createdAt": firestore.SERVER_TIMESTAMP,
+            },
+        )
 
     update_transaction(transaction)
 
@@ -362,19 +364,17 @@ def _change_announcement_status(
     new_status: str,
     action: str,
 ) -> dict[str, Any]:
+    """Perform the change announcement status operation."""
     campus_id, uid, role = _campus_context(campus_user)
 
     db = get_firestore_client()
-    announcement_ref = db.collection(
-        ANNOUNCEMENTS_COLLECTION
-    ).document(announcement_id)
-    audit_ref = db.collection(
-        ANNOUNCEMENT_AUDIT_COLLECTION
-    ).document()
+    announcement_ref = db.collection(ANNOUNCEMENTS_COLLECTION).document(announcement_id)
+    audit_ref = db.collection(ANNOUNCEMENT_AUDIT_COLLECTION).document()
     transaction = db.transaction()
 
     @firestore.transactional
     def status_transaction(tx):
+        """Perform the status transaction operation."""
         snapshot = announcement_ref.get(transaction=tx)
 
         if not snapshot.exists:
@@ -415,17 +415,20 @@ def _change_announcement_status(
             update["publishedAt"] = firestore.SERVER_TIMESTAMP
 
         tx.update(announcement_ref, update)
-        tx.set(audit_ref, {
-            "announcementId": announcement_id,
-            "campusId": campus_id,
-            "actorUid": uid,
-            "action": action,
-            "details": {
-                "previousStatus": expected_status,
-                "newStatus": new_status,
+        tx.set(
+            audit_ref,
+            {
+                "announcementId": announcement_id,
+                "campusId": campus_id,
+                "actorUid": uid,
+                "action": action,
+                "details": {
+                    "previousStatus": expected_status,
+                    "newStatus": new_status,
+                },
+                "createdAt": firestore.SERVER_TIMESTAMP,
             },
-            "createdAt": firestore.SERVER_TIMESTAMP,
-        })
+        )
 
     status_transaction(transaction)
 
@@ -440,6 +443,7 @@ def publish_announcement(
     announcement_id: str,
     campus_user: dict[str, Any],
 ) -> dict[str, Any]:
+    """Perform the publish announcement operation."""
     return _change_announcement_status(
         announcement_id=announcement_id,
         campus_user=campus_user,
@@ -453,19 +457,17 @@ def archive_announcement(
     announcement_id: str,
     campus_user: dict[str, Any],
 ) -> dict[str, Any]:
+    """Perform the archive announcement operation."""
     campus_id, uid, role = _campus_context(campus_user)
 
     db = get_firestore_client()
-    announcement_ref = db.collection(
-        ANNOUNCEMENTS_COLLECTION
-    ).document(announcement_id)
-    audit_ref = db.collection(
-        ANNOUNCEMENT_AUDIT_COLLECTION
-    ).document()
+    announcement_ref = db.collection(ANNOUNCEMENTS_COLLECTION).document(announcement_id)
+    audit_ref = db.collection(ANNOUNCEMENT_AUDIT_COLLECTION).document()
     transaction = db.transaction()
 
     @firestore.transactional
     def archive_transaction(tx):
+        """Perform the archive transaction operation."""
         snapshot = announcement_ref.get(transaction=tx)
 
         if not snapshot.exists:
@@ -493,22 +495,28 @@ def archive_announcement(
 
         previous_status = current["status"]
 
-        tx.update(announcement_ref, {
-            "status": AnnouncementStatus.ARCHIVED.value,
-            "updatedBy": uid,
-            "updatedAt": firestore.SERVER_TIMESTAMP,
-        })
-        tx.set(audit_ref, {
-            "announcementId": announcement_id,
-            "campusId": campus_id,
-            "actorUid": uid,
-            "action": "ANNOUNCEMENT_ARCHIVED",
-            "details": {
-                "previousStatus": previous_status,
-                "newStatus": AnnouncementStatus.ARCHIVED.value,
+        tx.update(
+            announcement_ref,
+            {
+                "status": AnnouncementStatus.ARCHIVED.value,
+                "updatedBy": uid,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
             },
-            "createdAt": firestore.SERVER_TIMESTAMP,
-        })
+        )
+        tx.set(
+            audit_ref,
+            {
+                "announcementId": announcement_id,
+                "campusId": campus_id,
+                "actorUid": uid,
+                "action": "ANNOUNCEMENT_ARCHIVED",
+                "details": {
+                    "previousStatus": previous_status,
+                    "newStatus": AnnouncementStatus.ARCHIVED.value,
+                },
+                "createdAt": firestore.SERVER_TIMESTAMP,
+            },
+        )
 
     archive_transaction(transaction)
 

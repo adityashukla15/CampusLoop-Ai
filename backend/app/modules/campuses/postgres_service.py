@@ -1,3 +1,5 @@
+"""Provide postgres service application functionality."""
+
 from __future__ import annotations
 
 from uuid import UUID
@@ -11,30 +13,43 @@ from app.repositories.campuses import CampusRepository
 
 
 class CampusNotFoundError(Exception):
+    """Represent CampusNotFoundError data and behavior."""
+
     pass
 
 
 class CampusCodeAlreadyExistsError(Exception):
+    """Represent CampusCodeAlreadyExistsError data and behavior."""
+
     pass
 
 
 class UserNotFoundError(Exception):
+    """Represent UserNotFoundError data and behavior."""
+
     pass
 
 
 class CampusInactiveError(Exception):
+    """Represent CampusInactiveError data and behavior."""
+
     pass
 
 
 class CampusScopeError(Exception):
+    """Represent CampusScopeError data and behavior."""
+
     pass
 
 
 class SelfCampusAssignmentError(Exception):
+    """Represent SelfCampusAssignmentError data and behavior."""
+
     pass
 
 
 def serialize_campus(campus: Campus) -> dict:
+    """Perform the serialize campus operation."""
     return {
         "id": str(campus.id),
         "name": campus.name,
@@ -57,6 +72,7 @@ def serialize_campus(campus: Campus) -> dict:
 
 
 def serialize_admin_user(user: User) -> dict:
+    """Perform the serialize admin user operation."""
     return {
         "uid": str(user.id),
         "email": user.email,
@@ -73,11 +89,14 @@ def serialize_admin_user(user: User) -> dict:
 
 
 class PostgresCampusService:
+    """Represent PostgresCampusService data and behavior."""
+
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.repository = CampusRepository(session)
 
     async def create(self, values: dict) -> dict:
+        """Create the requested value."""
         if await self.repository.get_by_code(values["code"]):
             raise CampusCodeAlreadyExistsError
         try:
@@ -87,6 +106,7 @@ class PostgresCampusService:
         return serialize_campus(campus)
 
     async def get(self, campus_id: str, *, actor: User, is_admin: bool) -> dict:
+        """Return the requested value."""
         parsed_id = self._parse_campus_id(campus_id)
         campus = await self.repository.get(parsed_id)
         if campus is None:
@@ -105,6 +125,7 @@ class PostgresCampusService:
         limit: int,
         start_after: str | None,
     ) -> list[dict]:
+        """List the requested value."""
         cursor = self._parse_campus_id(start_after) if start_after else None
         assigned_campus_id = None if is_admin else actor.campus_id
         if not is_admin:
@@ -120,6 +141,7 @@ class PostgresCampusService:
         return [serialize_campus(campus) for campus in campuses]
 
     async def update(self, campus_id: str, updates: dict) -> dict:
+        """Update the requested value."""
         if not updates:
             raise ValueError("At least one campus field must be provided.")
         parsed_id = self._parse_campus_id(campus_id)
@@ -146,6 +168,7 @@ class PostgresCampusService:
         search: str | None = None,
         unassigned: bool = False,
     ) -> list[dict]:
+        """List users."""
         users = await self.repository.list_users(
             limit=limit,
             role=role,
@@ -156,6 +179,7 @@ class PostgresCampusService:
         return [serialize_admin_user(user) for user in users]
 
     async def get_user(self, target_id: str) -> dict:
+        """Return user."""
         target = await self.repository.get_user(target_id)
         if target is None:
             raise UserNotFoundError
@@ -168,6 +192,7 @@ class PostgresCampusService:
         target_id: str,
         actor: User,
     ) -> dict:
+        """Perform the assign operation."""
         parsed_campus_id = self._parse_campus_id(campus_id)
         campus = await self.repository.get(parsed_campus_id, for_update=True)
         if campus is None:
@@ -188,6 +213,7 @@ class PostgresCampusService:
         }
 
     async def update_user(self, target_id: str, updates: dict) -> dict:
+        """Update user."""
         target = await self.repository.lock_user(target_id)
         if target is None:
             raise UserNotFoundError
@@ -202,17 +228,22 @@ class PostgresCampusService:
         return serialize_admin_user(updated)
 
     async def assignment_history(self, target_id: str, *, actor: User) -> list[dict]:
+        """Perform the assignment history operation."""
         target = await self.repository.get_user(target_id)
         if target is None:
             raise UserNotFoundError
         if target.id != actor.id and actor.role.value != "ADMIN":
             raise CampusScopeError
-        assignments: list[CampusAssignment] = await self.repository.assignment_history(target.id)
+        assignments: list[CampusAssignment] = await self.repository.assignment_history(
+            target.id
+        )
         return [
             {
                 "uid": str(target.id),
                 "campus_id": str(item.campus_id),
-                "previous_campus_id": str(item.previous_campus_id) if item.previous_campus_id else None,
+                "previous_campus_id": str(item.previous_campus_id)
+                if item.previous_campus_id
+                else None,
                 "actor_uid": str(item.actor_user_id) if item.actor_user_id else None,
                 "assigned_at": item.created_at,
             }
@@ -221,6 +252,7 @@ class PostgresCampusService:
 
     @staticmethod
     def _parse_campus_id(campus_id: str | None) -> UUID:
+        """Parse campus id."""
         try:
             return UUID(str(campus_id))
         except (ValueError, TypeError, AttributeError) as exc:

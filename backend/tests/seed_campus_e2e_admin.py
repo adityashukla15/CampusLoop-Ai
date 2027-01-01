@@ -1,3 +1,5 @@
+"""Provide seed campus e2e admin functionality and tests."""
+
 import os
 import re
 import sys
@@ -19,6 +21,7 @@ LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 def _validated_database_url() -> str:
+    """Perform the validated database url operation."""
     if os.environ.get("APP_ENV") != "testing":
         raise RuntimeError("E2E seeding requires APP_ENV=testing.")
     if os.environ.get("CAMPUS_E2E_ALLOW_DISPOSABLE_DATABASE") != "1":
@@ -41,6 +44,7 @@ def _validated_database_url() -> str:
 
 
 async def seed_roles() -> dict[str, object]:
+    """Perform the seed roles operation."""
     database_url = _validated_database_url()
     run_id = os.environ["CAMPUS_E2E_RUN_ID"]
     credentials = {}
@@ -48,7 +52,9 @@ async def seed_roles() -> dict[str, object]:
         email = os.environ.get(f"CAMPUS_E2E_{role.upper()}_EMAIL", "").strip().lower()
         password = os.environ.get(f"CAMPUS_E2E_{role.upper()}_PASSWORD", "")
         if email != f"{role}-{run_id}@example.com" or len(password) < 32:
-            raise RuntimeError(f"Synthetic E2E {role} credentials are missing or invalid.")
+            raise RuntimeError(
+                f"Synthetic E2E {role} credentials are missing or invalid."
+            )
         credentials[role] = (email, password)
 
     engine = create_async_engine(database_url, pool_pre_ping=True)
@@ -64,7 +70,9 @@ async def seed_roles() -> dict[str, object]:
                 )
             )
             if existing_campus is not None or existing_users is not None:
-                raise RuntimeError("Fresh E2E database unexpectedly contains test records.")
+                raise RuntimeError(
+                    "Fresh E2E database unexpectedly contains test records."
+                )
 
             campus = Campus(
                 name="E2E Test Campus",

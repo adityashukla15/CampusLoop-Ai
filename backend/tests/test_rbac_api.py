@@ -1,3 +1,5 @@
+"""Provide test rbac api functionality and tests."""
+
 from unittest.mock import patch
 
 import pytest
@@ -24,6 +26,7 @@ rbac_test_router = APIRouter(prefix="/rbac")
 async def admin_check(
     campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
 ):
+    """Perform the admin check operation."""
     return {
         "message": "Admin access granted.",
         "uid": campus_user["firebase_user"]["uid"],
@@ -33,10 +36,9 @@ async def admin_check(
 
 @rbac_test_router.get("/staff-check")
 async def staff_check(
-    campus_user: dict = Depends(
-        require_roles(UserRole.ADMIN, UserRole.STAFF)
-    ),
+    campus_user: dict = Depends(require_roles(UserRole.ADMIN, UserRole.STAFF)),
 ):
+    """Perform the staff check operation."""
     return {
         "message": "Staff access granted.",
         "uid": campus_user["firebase_user"]["uid"],
@@ -50,6 +52,7 @@ AUTH_TEST_APPLICATION = client
 
 
 def make_profile(role, status="ACTIVE"):
+    """Perform the make profile operation."""
     return {
         "uid": TEST_USER["uid"],
         "role": role,
@@ -58,6 +61,7 @@ def make_profile(role, status="ACTIVE"):
 
 
 def test_admin_can_access_admin_endpoint(authenticated_client):
+    """Verify admin can access admin endpoint."""
     with patch(
         "app.core.security.get_user_profile",
         return_value=make_profile("ADMIN"),
@@ -73,6 +77,7 @@ def test_admin_can_access_admin_endpoint(authenticated_client):
 
 
 def test_student_cannot_access_admin_endpoint(authenticated_client):
+    """Verify student cannot access admin endpoint."""
     with patch(
         "app.core.security.get_user_profile",
         return_value=make_profile("STUDENT"),
@@ -87,6 +92,7 @@ def test_student_cannot_access_admin_endpoint(authenticated_client):
 
 
 def test_staff_can_access_staff_endpoint(authenticated_client):
+    """Verify staff can access staff endpoint."""
     with patch(
         "app.core.security.get_user_profile",
         return_value=make_profile("STAFF"),
@@ -101,6 +107,7 @@ def test_staff_can_access_staff_endpoint(authenticated_client):
 
 
 def test_admin_can_access_staff_endpoint(authenticated_client):
+    """Verify admin can access staff endpoint."""
     with patch(
         "app.core.security.get_user_profile",
         return_value=make_profile("ADMIN"),
@@ -114,6 +121,7 @@ def test_admin_can_access_staff_endpoint(authenticated_client):
 
 
 def test_faculty_cannot_access_staff_endpoint(authenticated_client):
+    """Verify faculty cannot access staff endpoint."""
     with patch(
         "app.core.security.get_user_profile",
         return_value=make_profile("FACULTY"),
@@ -128,6 +136,7 @@ def test_faculty_cannot_access_staff_endpoint(authenticated_client):
 
 
 def test_suspended_admin_cannot_access_admin_endpoint(authenticated_client):
+    """Verify suspended admin cannot access admin endpoint."""
     with patch(
         "app.core.security.get_user_profile",
         return_value=make_profile("ADMIN", "SUSPENDED"),
@@ -142,6 +151,7 @@ def test_suspended_admin_cannot_access_admin_endpoint(authenticated_client):
 
 
 def test_unauthenticated_user_cannot_access_admin_endpoint():
+    """Verify unauthenticated user cannot access admin endpoint."""
     response = client.get("/rbac/admin-check")
 
     assert response.status_code == 401

@@ -1,17 +1,23 @@
-﻿import pytest
+"""Provide test queue evaluation functionality and tests."""
+
+import pytest
 
 from app.modules.queues.evaluation import evaluate_wait_time_model
 
 
 class FakeModel:
+    """Represent FakeModel data and behavior."""
+
     def __init__(self, predictions):
         self.predictions = predictions
 
     def predict(self, features):
+        """Predict the requested value."""
         return self.predictions
 
 
 def test_evaluation_approves_model_better_than_baseline():
+    """Verify evaluation approves model better than baseline."""
     model = FakeModel([100, 200, 300])
 
     result = evaluate_wait_time_model(
@@ -29,6 +35,7 @@ def test_evaluation_approves_model_better_than_baseline():
 
 
 def test_evaluation_rejects_model_worse_than_baseline():
+    """Verify evaluation rejects model worse than baseline."""
     model = FakeModel([300, 400, 500])
 
     result = evaluate_wait_time_model(
@@ -43,6 +50,7 @@ def test_evaluation_rejects_model_worse_than_baseline():
 
 
 def test_evaluation_rejects_model_with_equal_baseline_mae():
+    """Verify evaluation rejects model with equal baseline mae."""
     model = FakeModel([110, 190])
 
     result = evaluate_wait_time_model(
@@ -56,6 +64,7 @@ def test_evaluation_rejects_model_with_equal_baseline_mae():
 
 
 def test_evaluation_supports_single_test_record():
+    """Verify evaluation supports single test record."""
     model = FakeModel([100])
 
     result = evaluate_wait_time_model(
@@ -70,6 +79,7 @@ def test_evaluation_supports_single_test_record():
 
 
 def test_evaluation_rejects_empty_dataset():
+    """Verify evaluation rejects empty dataset."""
     model = FakeModel([])
 
     with pytest.raises(ValueError, match="cannot be empty"):
@@ -77,6 +87,7 @@ def test_evaluation_rejects_empty_dataset():
 
 
 def test_evaluation_rejects_mismatched_feature_count():
+    """Verify evaluation rejects mismatched feature count."""
     model = FakeModel([100])
 
     with pytest.raises(ValueError, match="equal lengths"):
@@ -89,6 +100,7 @@ def test_evaluation_rejects_mismatched_feature_count():
 
 
 def test_evaluation_rejects_mismatched_baseline_count():
+    """Verify evaluation rejects mismatched baseline count."""
     model = FakeModel([110, 190])
 
     with pytest.raises(ValueError, match="equal lengths"):

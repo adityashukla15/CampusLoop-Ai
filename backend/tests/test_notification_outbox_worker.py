@@ -1,3 +1,5 @@
+"""Provide test notification outbox worker functionality and tests."""
+
 from threading import Event
 
 import pytest
@@ -8,26 +10,33 @@ from app.workers.notification_outbox_worker import run_worker
 
 @pytest.fixture(autouse=True)
 def enable_fcm(monkeypatch):
+    """Perform the enable fcm operation."""
     monkeypatch.setattr(settings, "FCM_ENABLED", True)
 
 
 class StopAfterWait:
+    """Represent StopAfterWait data and behavior."""
+
     def __init__(self):
         self.waited = []
 
     def is_set(self):
+        """Perform the is set operation."""
         return False
 
     def wait(self, seconds):
+        """Perform the wait operation."""
         self.waited.append(seconds)
         return True
 
 
 def test_worker_processes_batches_until_graceful_stop():
+    """Verify worker processes batches until graceful stop."""
     stop_event = Event()
     processed_sizes = []
 
     def process_batch(batch_size):
+        """Process batch."""
         processed_sizes.append(batch_size)
         stop_event.set()
         return {
@@ -51,6 +60,7 @@ def test_worker_processes_batches_until_graceful_stop():
 
 
 def test_worker_drains_full_batches_before_polling():
+    """Verify worker drains full batches before polling."""
     stop_event = StopAfterWait()
     responses = iter(
         [
@@ -61,6 +71,7 @@ def test_worker_drains_full_batches_before_polling():
     calls = []
 
     def process_batch(batch_size):
+        """Process batch."""
         calls.append(batch_size)
         return next(responses)
 
@@ -76,6 +87,7 @@ def test_worker_drains_full_batches_before_polling():
 
 
 def test_worker_backs_off_when_full_batch_was_claimed_elsewhere():
+    """Verify worker backs off when full batch was claimed elsewhere."""
     stop_event = StopAfterWait()
 
     run_worker(
@@ -92,9 +104,11 @@ def test_worker_backs_off_when_full_batch_was_claimed_elsewhere():
 
 
 def test_worker_recovers_from_batch_error_and_shuts_down(caplog):
+    """Verify worker recovers from batch error and shuts down."""
     stop_event = StopAfterWait()
 
     def process_batch(_batch_size):
+        """Process batch."""
         raise RuntimeError("sensitive exception detail")
 
     run_worker(
@@ -117,6 +131,7 @@ def test_worker_recovers_from_batch_error_and_shuts_down(caplog):
 
 
 def test_worker_logs_bounded_batch_outcome_metrics(caplog):
+    """Verify worker logs bounded batch outcome metrics."""
     caplog.set_level("INFO", logger="app.workers.notification_outbox_worker")
     stop_event = StopAfterWait()
 
@@ -147,6 +162,7 @@ def test_worker_logs_bounded_batch_outcome_metrics(caplog):
 
 
 def test_worker_rejects_invalid_batch_and_poll_configuration():
+    """Verify worker rejects invalid batch and poll configuration."""
     stop_event = Event()
 
     with pytest.raises(ValueError, match="polling interval"):

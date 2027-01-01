@@ -1,9 +1,13 @@
+"""Provide schemas application functionality."""
+
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class QueueCreate(BaseModel):
+    """Represent QueueCreate data and behavior."""
+
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=2, max_length=100)
@@ -14,15 +18,20 @@ class QueueCreate(BaseModel):
     @field_validator("name")
     @classmethod
     def normalize_name(cls, value: str) -> str:
+        """Perform the normalize name operation."""
         normalized = value.strip()
 
         if len(normalized) < 2:
-            raise ValueError("Queue name must contain at least 2 non-whitespace characters.")
+            raise ValueError(
+                "Queue name must contain at least 2 non-whitespace characters."
+            )
 
         return normalized
 
 
 class QueueUpdate(BaseModel):
+    """Represent QueueUpdate data and behavior."""
+
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=2, max_length=100)
@@ -34,6 +43,7 @@ class QueueUpdate(BaseModel):
     @field_validator("name", "estimated_service_minutes", "is_active", mode="before")
     @classmethod
     def reject_null_required_updates(cls, value):
+        """Perform the reject null required updates operation."""
         if value is None:
             raise ValueError("This field cannot be null.")
 
@@ -42,15 +52,19 @@ class QueueUpdate(BaseModel):
     @field_validator("name")
     @classmethod
     def normalize_name(cls, value: str) -> str:
+        """Perform the normalize name operation."""
         normalized = value.strip()
 
         if len(normalized) < 2:
-            raise ValueError("Queue name must contain at least 2 non-whitespace characters.")
+            raise ValueError(
+                "Queue name must contain at least 2 non-whitespace characters."
+            )
 
         return normalized
 
     @model_validator(mode="after")
     def validate_non_empty_update(self):
+        """Validate non empty update."""
         if not self.model_fields_set:
             raise ValueError("At least one queue field must be provided.")
 
@@ -58,6 +72,8 @@ class QueueUpdate(BaseModel):
 
 
 class QueueResponse(BaseModel):
+    """Represent QueueResponse data and behavior."""
+
     id: str
     campus_id: str
     name: str

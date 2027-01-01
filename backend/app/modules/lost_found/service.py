@@ -1,3 +1,5 @@
+"""Provide service application functionality."""
+
 from datetime import date
 from collections.abc import Iterator
 from typing import Any
@@ -23,53 +25,78 @@ TERMINAL_REPORT_STATUSES = (
 
 
 class ReportNotFoundError(Exception):
+    """Represent ReportNotFoundError data and behavior."""
+
     pass
 
 
 class ReportCampusMismatchError(Exception):
+    """Represent ReportCampusMismatchError data and behavior."""
+
     pass
 
 
 class ReportOwnershipError(Exception):
+    """Represent ReportOwnershipError data and behavior."""
+
     pass
 
 
 class ClaimNotFoundError(Exception):
+    """Represent ClaimNotFoundError data and behavior."""
+
     pass
 
 
 class ClaimOwnershipError(Exception):
+    """Represent ClaimOwnershipError data and behavior."""
+
     pass
 
 
 class ClaimDuplicateError(Exception):
+    """Represent ClaimDuplicateError data and behavior."""
+
     pass
 
 
 class ClaimStateError(Exception):
+    """Represent ClaimStateError data and behavior."""
+
     pass
 
 
 class ClaimPermissionError(Exception):
+    """Represent ClaimPermissionError data and behavior."""
+
     pass
 
 
 class ClaimSelfReviewError(Exception):
+    """Represent ClaimSelfReviewError data and behavior."""
+
     pass
 
 
 class ReportStateError(Exception):
+    """Represent ReportStateError data and behavior."""
+
     pass
 
 
 def serialize_report(report_id: str, data: dict[str, Any]) -> dict[str, Any]:
+    """Perform the serialize report operation."""
     lost_found_date = data["lostFoundDate"]
     if isinstance(lost_found_date, date) and not hasattr(lost_found_date, "hour"):
         normalized_date = lost_found_date
     elif isinstance(lost_found_date, str):
         normalized_date = date.fromisoformat(lost_found_date)
     else:
-        normalized_date = lost_found_date.date() if hasattr(lost_found_date, "date") else lost_found_date
+        normalized_date = (
+            lost_found_date.date()
+            if hasattr(lost_found_date, "date")
+            else lost_found_date
+        )
 
     public_images = [
         {
@@ -100,6 +127,7 @@ def serialize_report(report_id: str, data: dict[str, Any]) -> dict[str, Any]:
 
 
 def serialize_claim(claim_id: str, data: dict[str, Any]) -> dict[str, Any]:
+    """Perform the serialize claim operation."""
     return {
         "id": claim_id,
         "report_id": data["reportId"],
@@ -117,25 +145,35 @@ def serialize_claim(claim_id: str, data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _campus_id_for_profile(campus_user: dict[str, Any]) -> str:
+    """Perform the campus id for profile operation."""
     campus_id = campus_user["profile"].get("campusId")
     if not campus_id:
         raise ReportCampusMismatchError("Campus is not assigned to this profile.")
     return campus_id
 
 
-def create_report(reporter_uid: str, campus_id: str, report_data: dict[str, Any]) -> dict[str, Any]:
+def create_report(
+    reporter_uid: str, campus_id: str, report_data: dict[str, Any]
+) -> dict[str, Any]:
+    """Create report."""
     db = get_firestore_client()
     report_ref = db.collection(REPORTS_COLLECTION).document()
     audit_ref = db.collection(AUDIT_COLLECTION).document()
     document_data = {
         "reporterUid": reporter_uid,
         "campusId": campus_id,
-        "reportType": report_data["report_type"].value if hasattr(report_data["report_type"], "value") else report_data["report_type"],
+        "reportType": report_data["report_type"].value
+        if hasattr(report_data["report_type"], "value")
+        else report_data["report_type"],
         "itemTitle": report_data["item_title"].strip(),
         "description": report_data["description"].strip(),
-        "category": report_data["category"].value if hasattr(report_data["category"], "value") else report_data["category"],
+        "category": report_data["category"].value
+        if hasattr(report_data["category"], "value")
+        else report_data["category"],
         "location": report_data["location"].strip(),
-        "lostFoundDate": report_data["lost_found_date"].isoformat() if hasattr(report_data["lost_found_date"], "isoformat") else report_data["lost_found_date"],
+        "lostFoundDate": report_data["lost_found_date"].isoformat()
+        if hasattr(report_data["lost_found_date"], "isoformat")
+        else report_data["lost_found_date"],
         "itemCharacteristics": report_data.get("item_characteristics", {}),
         "images": [],
         "status": ReportStatus.OPEN.value,
@@ -146,16 +184,20 @@ def create_report(reporter_uid: str, campus_id: str, report_data: dict[str, Any]
 
     @firestore.transactional
     def create_transaction(transaction):
+        """Create transaction."""
         transaction.set(report_ref, document_data)
-        transaction.set(audit_ref, {
-            "claimId": None,
-            "reportId": report_ref.id,
-            "actorUid": reporter_uid,
-            "action": "REPORT_CREATED",
-            "campusId": campus_id,
-            "details": {},
-            "createdAt": firestore.SERVER_TIMESTAMP,
-        })
+        transaction.set(
+            audit_ref,
+            {
+                "claimId": None,
+                "reportId": report_ref.id,
+                "actorUid": reporter_uid,
+                "action": "REPORT_CREATED",
+                "campusId": campus_id,
+                "details": {},
+                "createdAt": firestore.SERVER_TIMESTAMP,
+            },
+        )
 
     create_transaction(transaction)
     snapshot = report_ref.get()
@@ -165,6 +207,7 @@ def create_report(reporter_uid: str, campus_id: str, report_data: dict[str, Any]
 
 
 def get_report(report_id: str, campus_id: str | None = None) -> dict[str, Any] | None:
+    """Return report."""
     db = get_firestore_client()
     snapshot = db.collection(REPORTS_COLLECTION).document(report_id).get()
     if not snapshot.exists:
@@ -187,6 +230,7 @@ def list_reports(
     limit: int = 50,
     start_after: str | None = None,
 ) -> list[dict[str, Any]]:
+    """List reports."""
     if not 1 <= limit <= 100:
         raise ValueError("Report limit must be between 1 and 100.")
 
@@ -220,16 +264,14 @@ def list_reports(
                 or data.get("lostFoundDate", "") >= date_from.isoformat()
             )
             and (
-                date_to is None
-                or data.get("lostFoundDate", "") <= date_to.isoformat()
+                date_to is None or data.get("lostFoundDate", "") <= date_to.isoformat()
             )
             and (location is None or data.get("location") == location)
             and (
                 keyword is None
                 or keyword
                 in (
-                    f"{data.get('itemTitle', '')} "
-                    f"{data.get('description', '')}"
+                    f"{data.get('itemTitle', '')} {data.get('description', '')}"
                 ).lower()
             )
         ),
@@ -244,7 +286,9 @@ def list_reports(
     for snapshot in snapshots:
         data = snapshot.to_dict()
         if keyword:
-            searchable = f"{data.get('itemTitle', '')} {data.get('description', '')}".lower()
+            searchable = (
+                f"{data.get('itemTitle', '')} {data.get('description', '')}".lower()
+            )
             if keyword not in searchable:
                 continue
         results.append(serialize_report(snapshot.id, data))
@@ -286,6 +330,7 @@ def list_my_reports(
     limit: int = 50,
     start_after: str | None = None,
 ) -> list[dict[str, Any]]:
+    """List my reports."""
     if not 1 <= limit <= 100:
         raise ValueError("Report limit must be between 1 and 100.")
 
@@ -316,6 +361,7 @@ def update_report(
     requester_uid: str,
     requester_role: str,
 ) -> dict[str, Any]:
+    """Update report."""
     db = get_firestore_client()
     report_ref = db.collection(REPORTS_COLLECTION).document(report_id)
     if "status" in update_data:
@@ -341,24 +387,35 @@ def update_report(
 
     @firestore.transactional
     def update_transaction(transaction):
+        """Update transaction."""
         snapshot = report_ref.get(transaction=transaction)
         if not snapshot.exists:
             raise ReportNotFoundError("Report does not exist.")
         data = snapshot.to_dict()
         if data.get("campusId") != campus_id:
             raise ReportCampusMismatchError("Report belongs to another campus.")
-        if data.get("reporterUid") != requester_uid and requester_role not in (UserRole.STAFF.value, UserRole.ADMIN.value):
+        if data.get("reporterUid") != requester_uid and requester_role not in (
+            UserRole.STAFF.value,
+            UserRole.ADMIN.value,
+        ):
             raise ReportOwnershipError("You cannot update another user's report.")
         transaction.update(report_ref, document_update)
-        transaction.set(audit_ref, {
-            "claimId": None,
-            "reportId": report_id,
-            "actorUid": requester_uid,
-            "action": "REPORT_UPDATED",
-            "campusId": campus_id,
-            "details": {"fields": sorted(key for key in document_update if key != "updatedAt")},
-            "createdAt": firestore.SERVER_TIMESTAMP,
-        })
+        transaction.set(
+            audit_ref,
+            {
+                "claimId": None,
+                "reportId": report_id,
+                "actorUid": requester_uid,
+                "action": "REPORT_UPDATED",
+                "campusId": campus_id,
+                "details": {
+                    "fields": sorted(
+                        key for key in document_update if key != "updatedAt"
+                    )
+                },
+                "createdAt": firestore.SERVER_TIMESTAMP,
+            },
+        )
 
     update_transaction(transaction)
     updated = report_ref.get()
@@ -367,7 +424,10 @@ def update_report(
     return serialize_report(updated.id, updated.to_dict())
 
 
-def close_report(report_id: str, campus_id: str, requester_uid: str, requester_role: str) -> dict[str, Any]:
+def close_report(
+    report_id: str, campus_id: str, requester_uid: str, requester_role: str
+) -> dict[str, Any]:
+    """Perform the close report operation."""
     db = get_firestore_client()
     report_ref = db.collection(REPORTS_COLLECTION).document(report_id)
     claims_query = (
@@ -382,13 +442,17 @@ def close_report(report_id: str, campus_id: str, requester_uid: str, requester_r
 
     @firestore.transactional
     def close_transaction(transaction):
+        """Perform the close transaction operation."""
         latest = report_ref.get(transaction=transaction)
         if not latest.exists:
             raise ReportNotFoundError("Report does not exist.")
         latest_data = latest.to_dict()
         if latest_data.get("campusId") != campus_id:
             raise ReportCampusMismatchError("Report belongs to another campus.")
-        if latest_data.get("reporterUid") != requester_uid and requester_role not in (UserRole.STAFF.value, UserRole.ADMIN.value):
+        if latest_data.get("reporterUid") != requester_uid and requester_role not in (
+            UserRole.STAFF.value,
+            UserRole.ADMIN.value,
+        ):
             raise ReportOwnershipError("You cannot close another user's report.")
         if latest_data.get("status") in TERMINAL_REPORT_STATUSES:
             raise ReportStateError("This report is already terminal.")
@@ -400,37 +464,49 @@ def close_report(report_id: str, campus_id: str, requester_uid: str, requester_r
             )
 
         # All transaction reads and queries are complete before this point.
-        transaction.update(report_ref, {
-            "status": ReportStatus.CLOSED.value,
-            "updatedAt": firestore.SERVER_TIMESTAMP,
-        })
-        transaction.set(report_audit_ref, {
-            "claimId": None,
-            "reportId": report_id,
-            "actorUid": requester_uid,
-            "action": "REPORT_CLOSED",
-            "campusId": campus_id,
-            "details": {"cancelledClaimIds": [claim.id for claim in active_claims]},
-            "createdAt": firestore.SERVER_TIMESTAMP,
-        })
-        for claim in active_claims:
-            claim_data = claim.to_dict()
-            transaction.update(claim.reference, {
-                "status": "CANCELLED",
-                "reviewerUid": requester_uid,
-                "reviewNote": "Claim cancelled because the report was closed.",
-                "reviewedAt": firestore.SERVER_TIMESTAMP,
+        transaction.update(
+            report_ref,
+            {
+                "status": ReportStatus.CLOSED.value,
                 "updatedAt": firestore.SERVER_TIMESTAMP,
-            })
-            transaction.set(db.collection(AUDIT_COLLECTION).document(), {
-                "claimId": claim.id,
+            },
+        )
+        transaction.set(
+            report_audit_ref,
+            {
+                "claimId": None,
                 "reportId": report_id,
                 "actorUid": requester_uid,
-                "action": "CLAIM_CANCELLED_REPORT_CLOSED",
+                "action": "REPORT_CLOSED",
                 "campusId": campus_id,
-                "details": {"previousStatus": claim_data.get("status")},
+                "details": {"cancelledClaimIds": [claim.id for claim in active_claims]},
                 "createdAt": firestore.SERVER_TIMESTAMP,
-            })
+            },
+        )
+        for claim in active_claims:
+            claim_data = claim.to_dict()
+            transaction.update(
+                claim.reference,
+                {
+                    "status": "CANCELLED",
+                    "reviewerUid": requester_uid,
+                    "reviewNote": "Claim cancelled because the report was closed.",
+                    "reviewedAt": firestore.SERVER_TIMESTAMP,
+                    "updatedAt": firestore.SERVER_TIMESTAMP,
+                },
+            )
+            transaction.set(
+                db.collection(AUDIT_COLLECTION).document(),
+                {
+                    "claimId": claim.id,
+                    "reportId": report_id,
+                    "actorUid": requester_uid,
+                    "action": "CLAIM_CANCELLED_REPORT_CLOSED",
+                    "campusId": campus_id,
+                    "details": {"previousStatus": claim_data.get("status")},
+                    "createdAt": firestore.SERVER_TIMESTAMP,
+                },
+            )
 
     close_transaction(transaction)
     updated = report_ref.get()
@@ -439,7 +515,10 @@ def close_report(report_id: str, campus_id: str, requester_uid: str, requester_r
     return serialize_report(updated.id, updated.to_dict())
 
 
-def submit_claim(report_id: str, claimant_uid: str, campus_id: str, claim_data: dict[str, Any]) -> dict[str, Any]:
+def submit_claim(
+    report_id: str, claimant_uid: str, campus_id: str, claim_data: dict[str, Any]
+) -> dict[str, Any]:
+    """Perform the submit claim operation."""
     db = get_firestore_client()
     report_ref = db.collection(REPORTS_COLLECTION).document(report_id)
     report_snapshot = report_ref.get()
@@ -471,6 +550,7 @@ def submit_claim(report_id: str, claimant_uid: str, campus_id: str, claim_data: 
 
     @firestore.transactional
     def submit_transaction(transaction):
+        """Perform the submit transaction operation."""
         latest_report = report_ref.get(transaction=transaction)
         if not latest_report.exists:
             raise ReportNotFoundError("Report does not exist.")
@@ -480,7 +560,9 @@ def submit_claim(report_id: str, claimant_uid: str, campus_id: str, claim_data: 
         if latest_data.get("reporterUid") == claimant_uid:
             raise ClaimOwnershipError("A user cannot claim their own report.")
         if latest_data.get("status") in TERMINAL_REPORT_STATUSES:
-            raise ReportStateError("Claims cannot be submitted against a terminal report.")
+            raise ReportStateError(
+                "Claims cannot be submitted against a terminal report."
+            )
         existing = (
             db.collection(CLAIMS_COLLECTION)
             .where("reportId", "==", report_id)
@@ -492,19 +574,25 @@ def submit_claim(report_id: str, claimant_uid: str, campus_id: str, claim_data: 
         if next(iter(existing), None) is not None:
             raise ClaimDuplicateError("An active claim already exists.")
         transaction.set(claim_ref, document_data)
-        transaction.update(report_ref, {
-            "status": ReportStatus.CLAIM_PENDING.value,
-            "updatedAt": firestore.SERVER_TIMESTAMP,
-        })
-        transaction.set(db.collection(AUDIT_COLLECTION).document(), {
-            "claimId": claim_ref.id,
-            "reportId": report_id,
-            "actorUid": claimant_uid,
-            "action": "CLAIM_SUBMITTED",
-            "campusId": campus_id,
-            "details": {},
-            "createdAt": firestore.SERVER_TIMESTAMP,
-        })
+        transaction.update(
+            report_ref,
+            {
+                "status": ReportStatus.CLAIM_PENDING.value,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
+            },
+        )
+        transaction.set(
+            db.collection(AUDIT_COLLECTION).document(),
+            {
+                "claimId": claim_ref.id,
+                "reportId": report_id,
+                "actorUid": claimant_uid,
+                "action": "CLAIM_SUBMITTED",
+                "campusId": campus_id,
+                "details": {},
+                "createdAt": firestore.SERVER_TIMESTAMP,
+            },
+        )
 
     submit_transaction(transaction)
     snapshot = claim_ref.get()
@@ -521,6 +609,7 @@ def list_claims(
     limit: int = 50,
     start_after: str | None = None,
 ) -> list[dict[str, Any]]:
+    """List claims."""
     if not 1 <= limit <= 100:
         raise ValueError("Claim limit must be between 1 and 100.")
 
@@ -536,10 +625,9 @@ def list_claims(
         .where("reportId", "==", report_id)
         .where("campusId", "==", campus_id)
     )
-    is_privileged = (
-        report_data.get("reporterUid") == requester_uid
-        or requester_role in (UserRole.STAFF.value, UserRole.ADMIN.value)
-    )
+    is_privileged = report_data.get(
+        "reporterUid"
+    ) == requester_uid or requester_role in (UserRole.STAFF.value, UserRole.ADMIN.value)
     if not is_privileged:
         claims_query = claims_query.where(
             "claimantUid",
@@ -569,8 +657,7 @@ def list_claims(
             CLAIMS_COLLECTION,
             start_after,
             lambda data: (
-                data.get("reportId") == report_id
-                and data.get("campusId") == campus_id
+                data.get("reportId") == report_id and data.get("campusId") == campus_id
             ),
         )
         snapshots = claims_query.limit(limit).stream()
@@ -583,6 +670,7 @@ def get_claim(
     requester_uid: str,
     requester_role: str,
 ) -> dict[str, Any] | None:
+    """Return claim."""
     db = get_firestore_client()
     snapshot = db.collection(CLAIMS_COLLECTION).document(claim_id).get()
     if not snapshot.exists:
@@ -608,18 +696,30 @@ def get_claim(
     return serialize_claim(snapshot.id, data)
 
 
-def review_claim(claim_id: str, reviewer_uid: str, reviewer_role: str, campus_id: str, review_data: dict[str, Any]) -> dict[str, Any]:
+def review_claim(
+    claim_id: str,
+    reviewer_uid: str,
+    reviewer_role: str,
+    campus_id: str,
+    review_data: dict[str, Any],
+) -> dict[str, Any]:
+    """Perform the review claim operation."""
     if reviewer_role not in (UserRole.STAFF.value, UserRole.ADMIN.value):
         raise ClaimPermissionError("Only staff and administrators can review claims.")
     db = get_firestore_client()
     claim_ref = db.collection(CLAIMS_COLLECTION).document(claim_id)
-    decision = review_data["decision"].value if hasattr(review_data["decision"], "value") else review_data["decision"]
+    decision = (
+        review_data["decision"].value
+        if hasattr(review_data["decision"], "value")
+        else review_data["decision"]
+    )
     if decision not in ("APPROVED", "REJECTED", "DISPUTED"):
         raise ClaimStateError("Invalid claim review decision.")
     transaction = db.transaction()
 
     @firestore.transactional
     def review_transaction(transaction):
+        """Perform the review transaction operation."""
         latest_claim = claim_ref.get(transaction=transaction)
         if not latest_claim.exists:
             raise ClaimNotFoundError("Claim does not exist.")
@@ -673,58 +773,79 @@ def review_claim(claim_id: str, reviewer_uid: str, reviewer_role: str, campus_id
             )
 
         # All transaction reads and queries are complete before this point.
-        transaction.update(claim_ref, {
-            "status": decision,
-            "reviewerUid": reviewer_uid,
-            "reviewNote": review_data.get("review_note"),
-            "reviewedAt": firestore.SERVER_TIMESTAMP,
-            "updatedAt": firestore.SERVER_TIMESTAMP,
-        })
-        transaction.set(db.collection(AUDIT_COLLECTION).document(), {
-            "claimId": claim_id,
-            "reportId": report_id,
-            "actorUid": reviewer_uid,
-            "action": f"CLAIM_{decision}",
-            "campusId": campus_id,
-            "details": {"reviewNote": review_data.get("review_note")},
-            "createdAt": firestore.SERVER_TIMESTAMP,
-        })
+        transaction.update(
+            claim_ref,
+            {
+                "status": decision,
+                "reviewerUid": reviewer_uid,
+                "reviewNote": review_data.get("review_note"),
+                "reviewedAt": firestore.SERVER_TIMESTAMP,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
+            },
+        )
+        transaction.set(
+            db.collection(AUDIT_COLLECTION).document(),
+            {
+                "claimId": claim_id,
+                "reportId": report_id,
+                "actorUid": reviewer_uid,
+                "action": f"CLAIM_{decision}",
+                "campusId": campus_id,
+                "details": {"reviewNote": review_data.get("review_note")},
+                "createdAt": firestore.SERVER_TIMESTAMP,
+            },
+        )
 
         if decision == "APPROVED":
             for competitor, _ in competing_claims:
-                transaction.update(competitor.reference, {
-                    "status": "REJECTED",
-                    "reviewerUid": reviewer_uid,
-                    "reviewNote": "Rejected automatically after another claim was approved.",
-                    "reviewedAt": firestore.SERVER_TIMESTAMP,
-                    "updatedAt": firestore.SERVER_TIMESTAMP,
-                })
-                transaction.set(db.collection(AUDIT_COLLECTION).document(), {
-                    "claimId": competitor.id,
-                    "reportId": report_id,
-                    "actorUid": reviewer_uid,
-                    "action": "CLAIM_REJECTED_COMPETING",
-                    "campusId": campus_id,
-                    "details": {"approvedClaimId": claim_id},
-                    "createdAt": firestore.SERVER_TIMESTAMP,
-                })
+                transaction.update(
+                    competitor.reference,
+                    {
+                        "status": "REJECTED",
+                        "reviewerUid": reviewer_uid,
+                        "reviewNote": "Rejected automatically after another claim was approved.",
+                        "reviewedAt": firestore.SERVER_TIMESTAMP,
+                        "updatedAt": firestore.SERVER_TIMESTAMP,
+                    },
+                )
+                transaction.set(
+                    db.collection(AUDIT_COLLECTION).document(),
+                    {
+                        "claimId": competitor.id,
+                        "reportId": report_id,
+                        "actorUid": reviewer_uid,
+                        "action": "CLAIM_REJECTED_COMPETING",
+                        "campusId": campus_id,
+                        "details": {"approvedClaimId": claim_id},
+                        "createdAt": firestore.SERVER_TIMESTAMP,
+                    },
+                )
 
         if decision == "APPROVED":
-            transaction.update(report_ref, {
-                "status": ReportStatus.RESOLVED.value,
-                "updatedAt": firestore.SERVER_TIMESTAMP,
-            })
+            transaction.update(
+                report_ref,
+                {
+                    "status": ReportStatus.RESOLVED.value,
+                    "updatedAt": firestore.SERVER_TIMESTAMP,
+                },
+            )
         elif decision == "REJECTED":
             if not has_other_actionable:
-                transaction.update(report_ref, {
-                    "status": ReportStatus.OPEN.value,
-                    "updatedAt": firestore.SERVER_TIMESTAMP,
-                })
+                transaction.update(
+                    report_ref,
+                    {
+                        "status": ReportStatus.OPEN.value,
+                        "updatedAt": firestore.SERVER_TIMESTAMP,
+                    },
+                )
         elif decision == "DISPUTED":
-            transaction.update(report_ref, {
-                "status": ReportStatus.CLAIM_PENDING.value,
-                "updatedAt": firestore.SERVER_TIMESTAMP,
-            })
+            transaction.update(
+                report_ref,
+                {
+                    "status": ReportStatus.CLAIM_PENDING.value,
+                    "updatedAt": firestore.SERVER_TIMESTAMP,
+                },
+            )
 
         return competing_claimant_uids
 
@@ -741,21 +862,23 @@ def cancel_claim(
     requester_role: str,
     campus_id: str,
 ) -> dict[str, Any]:
+    """Perform the cancel claim operation."""
     db = get_firestore_client()
     claim_ref = db.collection(CLAIMS_COLLECTION).document(claim_id)
     transaction = db.transaction()
 
     @firestore.transactional
     def cancel_transaction(transaction):
+        """Perform the cancel transaction operation."""
         latest = claim_ref.get(transaction=transaction)
         if not latest.exists:
             raise ClaimNotFoundError("Claim does not exist.")
         latest_data = latest.to_dict()
         if latest_data.get("campusId") != campus_id:
             raise ReportCampusMismatchError("Claim belongs to another campus.")
-        if (
-            latest_data.get("claimantUid") != requester_uid
-            and requester_role not in (UserRole.STAFF.value, UserRole.ADMIN.value)
+        if latest_data.get("claimantUid") != requester_uid and requester_role not in (
+            UserRole.STAFF.value,
+            UserRole.ADMIN.value,
         ):
             raise ClaimOwnershipError("You cannot cancel another user's claim.")
         if latest_data.get("status") not in ("PENDING", "DISPUTED"):
@@ -786,24 +909,33 @@ def cancel_claim(
         )
 
         # All transaction reads and queries are complete before this point.
-        transaction.update(claim_ref, {
-            "status": "CANCELLED",
-            "updatedAt": firestore.SERVER_TIMESTAMP,
-        })
-        transaction.set(db.collection(AUDIT_COLLECTION).document(), {
-            "claimId": claim_id,
-            "reportId": report_id,
-            "actorUid": requester_uid,
-            "action": "CLAIM_CANCELLED",
-            "campusId": campus_id,
-            "details": {},
-            "createdAt": firestore.SERVER_TIMESTAMP,
-        })
-        if not has_actionable:
-            transaction.update(report_ref, {
-                "status": ReportStatus.OPEN.value,
+        transaction.update(
+            claim_ref,
+            {
+                "status": "CANCELLED",
                 "updatedAt": firestore.SERVER_TIMESTAMP,
-            })
+            },
+        )
+        transaction.set(
+            db.collection(AUDIT_COLLECTION).document(),
+            {
+                "claimId": claim_id,
+                "reportId": report_id,
+                "actorUid": requester_uid,
+                "action": "CLAIM_CANCELLED",
+                "campusId": campus_id,
+                "details": {},
+                "createdAt": firestore.SERVER_TIMESTAMP,
+            },
+        )
+        if not has_actionable:
+            transaction.update(
+                report_ref,
+                {
+                    "status": ReportStatus.OPEN.value,
+                    "updatedAt": firestore.SERVER_TIMESTAMP,
+                },
+            )
 
     cancel_transaction(transaction)
     updated = claim_ref.get()

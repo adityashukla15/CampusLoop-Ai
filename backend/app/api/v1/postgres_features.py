@@ -1,14 +1,34 @@
+"""PostgreSQL-backed application feature routes."""
+
 from datetime import date, datetime, timezone
 import base64
+import binascii
 from hashlib import sha256
 import logging
 import re
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, File, status
-from pydantic import AliasChoices, BaseModel, Field, ValidationError, field_validator, model_validator
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    File,
+    status,
+)
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps_auth_v2 import get_auth_v2_user, require_auth_v2_roles
@@ -69,6 +89,9 @@ from app.workers.notification_outbox_worker import (
 )
 from app.modules.lost_found.image_service import (
     ImageKitConfigurationError,
+    ImageKitDeleteError,
+    ImageKitSigningError,
+    ImageKitUploadError,
     build_signed_url,
     get_imagekit_client,
 )
@@ -82,10 +105,14 @@ MAX_QUEUE_RECONCILIATION_ENTRIES = 5000
 
 
 def error(status_code: int, code: str, message: str) -> HTTPException:
-    return HTTPException(status_code=status_code, detail={"code": code, "message": message})
+    """Perform the error operation."""
+    return HTTPException(
+        status_code=status_code, detail={"code": code, "message": message}
+    )
 
 
 async def parse_payload(request: Request, schema):
+    """Parse payload."""
     try:
         return schema.model_validate(await request.json())
     except ValidationError:
@@ -97,12 +124,16 @@ async def parse_payload(request: Request, schema):
 
 
 def ensure_campus(user: User) -> UUID:
+    """Ensure campus."""
     if user.campus_id is None:
-        raise error(403, "CAMPUS_NOT_ASSIGNED", "Your account is not assigned to a campus.")
+        raise error(
+            403, "CAMPUS_NOT_ASSIGNED", "Your account is not assigned to a campus."
+        )
     return user.campus_id
 
 
 def ensure_resource_campus(user: User, campus_id: UUID) -> None:
+    """Ensure resource campus."""
     if user.role != UserRole.ADMIN and user.campus_id != campus_id:
         raise error(404, "RESOURCE_NOT_FOUND", "Resource does not exist.")
 
@@ -111,6 +142,7 @@ async def persist_notification_batch_safely(
     db: AsyncSession,
     notifications: list[Notification],
 ) -> None:
+    """Perform the persist notification batch safely operation."""
     if not notifications:
         return
     db.add_all(notifications)
@@ -128,7 +160,7 @@ async def persist_notification_batch_safely(
             ]
         )
         await db.commit()
-    except Exception as exc:
+    except SQLAlchemyError as exc:
         await db.rollback()
         logger.warning(
             "PostgreSQL application notifications could not be persisted error_type=%s",
@@ -146,6 +178,7 @@ async def persist_notification_safely(
     event_key: str,
     data: dict,
 ) -> None:
+    """Perform the persist notification safely operation."""
     await persist_notification_batch_safely(
         db,
         [
@@ -165,6 +198,7 @@ async def notify_event_registrants_safely(
     db: AsyncSession,
     event: Event,
 ) -> None:
+    """Perform the notify event registrants safely operation."""
     last_registration_id: UUID | None = None
     while True:
         statement = (
@@ -177,9 +211,7 @@ async def notify_event_registrants_safely(
             .limit(500)
         )
         if last_registration_id is not None:
-            statement = statement.where(
-                EventRegistration.id > last_registration_id
-            )
+            statement = statement.where(EventRegistration.id > last_registration_id)
         rows = (await db.execute(statement)).all()
         if not rows:
             return
@@ -205,6 +237,8 @@ async def notify_event_registrants_safely(
 
 
 class QueueCreate(BaseModel):
+    """Represent QueueCreate data and behavior."""
+
     name: str = Field(min_length=2, max_length=100)
     description: str | None = Field(default=None, max_length=500)
     estimated_service_minutes: int = Field(default=5, ge=1, le=120)
@@ -212,6 +246,8 @@ class QueueCreate(BaseModel):
 
 
 class QueueUpdate(BaseModel):
+    """Represent QueueUpdate data and behavior."""
+
     name: str | None = Field(default=None, min_length=2, max_length=100)
     description: str | None = Field(default=None, max_length=500)
     estimated_service_minutes: int | None = Field(default=None, ge=1, le=120)
@@ -221,6 +257,7 @@ class QueueUpdate(BaseModel):
 
 
 def queue_dict(queue: Queue) -> dict:
+    """Perform the queue dict operation."""
     return {
         "id": str(queue.id),
         "campus_id": str(queue.campus_id),
@@ -242,6 +279,7 @@ async def list_queues(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """List queues."""
     statement = select(Queue)
     if user.role != UserRole.ADMIN:
         campus_id = ensure_campus(user)
@@ -260,8 +298,13 @@ async def create_queue(
     user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF)),
     db: AsyncSession = Depends(get_db),
 ):
+    """Create queue."""
     payload = await parse_payload(request, QueueCreate)
-    target_campus_id = campus_id if user.role == UserRole.ADMIN and campus_id is not None else ensure_campus(user)
+    target_campus_id = (
+        campus_id
+        if user.role == UserRole.ADMIN and campus_id is not None
+        else ensure_campus(user)
+    )
     queue = Queue(campus_id=target_campus_id, **payload.model_dump())
     db.add(queue)
     await db.flush()
@@ -276,11 +319,14 @@ async def my_entries(
     user: User = Depends(require_auth_v2_roles(UserRole.STUDENT)),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the my entries operation."""
     result = await db.execute(
-        select(QueueEntry).where(
+        select(QueueEntry)
+        .where(
             QueueEntry.user_id == user.id,
             QueueEntry.status.in_([QueueEntryStatus.WAITING, QueueEntryStatus.SERVING]),
-        ).order_by(QueueEntry.joined_at.desc())
+        )
+        .order_by(QueueEntry.joined_at.desc())
     )
     return [queue_entry_dict(item) for item in result.scalars().all()]
 
@@ -291,6 +337,7 @@ async def get_queue(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Return queue."""
     queue = await db.get(Queue, queue_id)
     if queue is None:
         raise error(404, "QUEUE_NOT_FOUND", "Queue does not exist.")
@@ -304,28 +351,37 @@ async def queue_status(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the queue status operation."""
     queue = await db.get(Queue, queue_id)
     if queue is None:
         raise error(404, "QUEUE_NOT_FOUND", "Queue does not exist.")
     ensure_resource_campus(user, queue.campus_id)
     counter = await db.get(QueueCounter, queue_id)
     entries_result = await db.execute(
-        select(QueueEntry).where(
+        select(QueueEntry)
+        .where(
             QueueEntry.queue_id == queue_id,
             QueueEntry.status.in_([QueueEntryStatus.WAITING, QueueEntryStatus.SERVING]),
-        ).order_by(QueueEntry.token_number.asc())
+        )
+        .order_by(QueueEntry.token_number.asc())
     )
     entries = entries_result.scalars().all()
-    queue_load = (counter.waiting_count if counter else 0) + (counter.serving_count if counter else 0)
+    queue_load = (counter.waiting_count if counter else 0) + (
+        counter.serving_count if counter else 0
+    )
     ml_wait, prediction_source = predict_postgres_queue_wait(
         queue_id=str(queue_id),
         queue_load=queue_load,
         estimated_service_minutes=queue.estimated_service_minutes,
     )
-    predicted_wait = ml_wait if ml_wait is not None else predict_wait_time(
-        waiting_count=counter.waiting_count if counter else 0,
-        serving_count=counter.serving_count if counter else 0,
-        estimated_service_minutes=queue.estimated_service_minutes,
+    predicted_wait = (
+        ml_wait
+        if ml_wait is not None
+        else predict_wait_time(
+            waiting_count=counter.waiting_count if counter else 0,
+            serving_count=counter.serving_count if counter else 0,
+            estimated_service_minutes=queue.estimated_service_minutes,
+        )
     )
     for waiting_entry in entries:
         if waiting_entry.status == QueueEntryStatus.WAITING:
@@ -336,8 +392,10 @@ async def queue_status(
     position = None
     if my_entry:
         waiting_before = sum(
-            1 for entry in entries
-            if entry.status == QueueEntryStatus.WAITING and entry.token_number < my_entry.token_number
+            1
+            for entry in entries
+            if entry.status == QueueEntryStatus.WAITING
+            and entry.token_number < my_entry.token_number
         )
         position = waiting_before + 1
     return {
@@ -358,6 +416,7 @@ async def update_queue(
     user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF)),
     db: AsyncSession = Depends(get_db),
 ):
+    """Update queue."""
     payload = await parse_payload(request, QueueUpdate)
     queue = await db.get(Queue, queue_id)
     if queue is None:
@@ -370,13 +429,20 @@ async def update_queue(
     return queue_dict(queue)
 
 
-@router.post("/queues/{queue_id}/entries", status_code=201, dependencies=[Depends(queue_write_rate_limit)])
+@router.post(
+    "/queues/{queue_id}/entries",
+    status_code=201,
+    dependencies=[Depends(queue_write_rate_limit)],
+)
 async def join_queue(
     queue_id: UUID,
     user: User = Depends(require_auth_v2_roles(UserRole.STUDENT)),
     db: AsyncSession = Depends(get_db),
 ):
-    queue = await db.execute(select(Queue).where(Queue.id == queue_id).with_for_update())
+    """Perform the join queue operation."""
+    queue = await db.execute(
+        select(Queue).where(Queue.id == queue_id).with_for_update()
+    )
     queue_row = queue.scalar_one_or_none()
     if queue_row is None:
         raise error(404, "QUEUE_NOT_FOUND", "Queue does not exist.")
@@ -394,15 +460,23 @@ async def join_queue(
         )
     )
     if duplicate.scalar_one_or_none() is not None:
-        raise error(409, "DUPLICATE_ACTIVE_ENTRY", "You already have an active queue entry.")
+        raise error(
+            409, "DUPLICATE_ACTIVE_ENTRY", "You already have an active queue entry."
+        )
 
-    counter = await db.execute(select(QueueCounter).where(QueueCounter.queue_id == queue_id).with_for_update())
+    counter = await db.execute(
+        select(QueueCounter).where(QueueCounter.queue_id == queue_id).with_for_update()
+    )
     counter_row = counter.scalar_one_or_none()
     if counter_row is None:
         counter_row = QueueCounter(queue_id=queue_id)
         db.add(counter_row)
         await db.flush()
-    if queue_row.max_capacity is not None and counter_row.waiting_count + counter_row.serving_count >= queue_row.max_capacity:
+    if (
+        queue_row.max_capacity is not None
+        and counter_row.waiting_count + counter_row.serving_count
+        >= queue_row.max_capacity
+    ):
         raise error(409, "QUEUE_CAPACITY_REACHED", "Queue capacity has been reached.")
 
     token = counter_row.next_token
@@ -416,10 +490,14 @@ async def join_queue(
         queue_load=queue_load,
         estimated_service_minutes=queue_row.estimated_service_minutes,
     )
-    estimated_wait = ml_wait if ml_wait is not None else predict_wait_time(
-        waiting_count=counter_row.waiting_count,
-        serving_count=counter_row.serving_count,
-        estimated_service_minutes=queue_row.estimated_service_minutes,
+    estimated_wait = (
+        ml_wait
+        if ml_wait is not None
+        else predict_wait_time(
+            waiting_count=counter_row.waiting_count,
+            serving_count=counter_row.serving_count,
+            estimated_service_minutes=queue_row.estimated_service_minutes,
+        )
     )
     entry = QueueEntry(
         queue_id=queue_id,
@@ -454,6 +532,7 @@ async def join_queue(
 
 
 def queue_entry_dict(entry: QueueEntry) -> dict:
+    """Perform the queue entry dict operation."""
     return {
         "id": str(entry.id),
         "queue_id": str(entry.queue_id),
@@ -473,24 +552,32 @@ def queue_entry_dict(entry: QueueEntry) -> dict:
     }
 
 
-@router.patch("/queues/entries/{entry_id}/cancel", dependencies=[Depends(queue_write_rate_limit)])
+@router.patch(
+    "/queues/entries/{entry_id}/cancel", dependencies=[Depends(queue_write_rate_limit)]
+)
 async def cancel_entry(
     entry_id: UUID,
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(select(QueueEntry).where(QueueEntry.id == entry_id).with_for_update())
+    """Perform the cancel entry operation."""
+    result = await db.execute(
+        select(QueueEntry).where(QueueEntry.id == entry_id).with_for_update()
+    )
     entry = result.scalar_one_or_none()
     if entry is None or (
-        entry.user_id != user.id
-        and user.role not in (UserRole.ADMIN, UserRole.STAFF)
+        entry.user_id != user.id and user.role not in (UserRole.ADMIN, UserRole.STAFF)
     ):
         raise error(404, "QUEUE_ENTRY_NOT_FOUND", "Queue entry does not exist.")
     queue = await db.get(Queue, entry.queue_id)
     ensure_resource_campus(user, queue.campus_id)
     if entry.status not in (QueueEntryStatus.WAITING, QueueEntryStatus.SERVING):
         raise error(409, "QUEUE_ENTRY_STATE", "Queue entry cannot be cancelled.")
-    counter = await db.execute(select(QueueCounter).where(QueueCounter.queue_id == entry.queue_id).with_for_update())
+    counter = await db.execute(
+        select(QueueCounter)
+        .where(QueueCounter.queue_id == entry.queue_id)
+        .with_for_update()
+    )
     counter_row = counter.scalar_one()
     if entry.status == QueueEntryStatus.WAITING:
         counter_row.waiting_count = max(0, counter_row.waiting_count - 1)
@@ -517,13 +604,18 @@ async def cancel_entry(
     return queue_entry_dict(entry)
 
 
-@router.patch("/queues/entries/{entry_id}/serve", dependencies=[Depends(queue_write_rate_limit)])
+@router.patch(
+    "/queues/entries/{entry_id}/serve", dependencies=[Depends(queue_write_rate_limit)]
+)
 async def serve_entry(
     entry_id: UUID,
     user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF)),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(select(QueueEntry).where(QueueEntry.id == entry_id).with_for_update())
+    """Perform the serve entry operation."""
+    result = await db.execute(
+        select(QueueEntry).where(QueueEntry.id == entry_id).with_for_update()
+    )
     entry = result.scalar_one_or_none()
     if entry is None:
         raise error(404, "QUEUE_ENTRY_NOT_FOUND", "Queue entry does not exist.")
@@ -531,7 +623,11 @@ async def serve_entry(
     ensure_resource_campus(user, queue.campus_id)
     if entry.status != QueueEntryStatus.WAITING:
         raise error(409, "QUEUE_ENTRY_STATE", "Queue entry is not waiting.")
-    counter = await db.execute(select(QueueCounter).where(QueueCounter.queue_id == entry.queue_id).with_for_update())
+    counter = await db.execute(
+        select(QueueCounter)
+        .where(QueueCounter.queue_id == entry.queue_id)
+        .with_for_update()
+    )
     counter_row = counter.scalar_one()
     counter_row.waiting_count = max(0, counter_row.waiting_count - 1)
     counter_row.serving_count += 1
@@ -556,13 +652,19 @@ async def serve_entry(
     return queue_entry_dict(entry)
 
 
-@router.patch("/queues/entries/{entry_id}/complete", dependencies=[Depends(queue_write_rate_limit)])
+@router.patch(
+    "/queues/entries/{entry_id}/complete",
+    dependencies=[Depends(queue_write_rate_limit)],
+)
 async def complete_entry(
     entry_id: UUID,
     user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF)),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(select(QueueEntry).where(QueueEntry.id == entry_id).with_for_update())
+    """Perform the complete entry operation."""
+    result = await db.execute(
+        select(QueueEntry).where(QueueEntry.id == entry_id).with_for_update()
+    )
     entry = result.scalar_one_or_none()
     if entry is None:
         raise error(404, "QUEUE_ENTRY_NOT_FOUND", "Queue entry does not exist.")
@@ -570,7 +672,11 @@ async def complete_entry(
     ensure_resource_campus(user, queue.campus_id)
     if entry.status != QueueEntryStatus.SERVING:
         raise error(409, "QUEUE_ENTRY_STATE", "Queue entry is not being served.")
-    counter = await db.execute(select(QueueCounter).where(QueueCounter.queue_id == entry.queue_id).with_for_update())
+    counter = await db.execute(
+        select(QueueCounter)
+        .where(QueueCounter.queue_id == entry.queue_id)
+        .with_for_update()
+    )
     counter_row = counter.scalar_one()
     counter_row.serving_count = max(0, counter_row.serving_count - 1)
     counter_row.version += 1
@@ -578,8 +684,12 @@ async def complete_entry(
     entry.status = QueueEntryStatus.COMPLETED
     entry.completed_at = now
     if entry.started_at:
-        entry.service_duration_seconds = max(0, int((now - entry.started_at).total_seconds()))
-        entry.actual_wait_seconds = max(0, int((entry.started_at - entry.joined_at).total_seconds()))
+        entry.service_duration_seconds = max(
+            0, int((now - entry.started_at).total_seconds())
+        )
+        entry.actual_wait_seconds = max(
+            0, int((entry.started_at - entry.joined_at).total_seconds())
+        )
     await db.commit()
     await persist_notification_safely(
         db,
@@ -609,6 +719,7 @@ async def reconcile_queue_counters(
     user: User = Depends(require_auth_v2_roles(UserRole.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the reconcile queue counters operation."""
     payload = await parse_payload(request, QueueCounterReconciliationRequest)
     queue = await db.execute(
         select(Queue).where(Queue.id == queue_id).with_for_update()
@@ -629,9 +740,7 @@ async def reconcile_queue_counters(
     inspected_entries = entries[:MAX_QUEUE_RECONCILIATION_ENTRIES]
 
     counter_result = await db.execute(
-        select(QueueCounter)
-        .where(QueueCounter.queue_id == queue_id)
-        .with_for_update()
+        select(QueueCounter).where(QueueCounter.queue_id == queue_id).with_for_update()
     )
     counter = counter_result.scalar_one_or_none()
     stored_active_count = (
@@ -641,12 +750,10 @@ async def reconcile_queue_counters(
 
     if complete:
         actual_waiting_count = sum(
-            entry.status == QueueEntryStatus.WAITING
-            for entry in inspected_entries
+            entry.status == QueueEntryStatus.WAITING for entry in inspected_entries
         )
         actual_serving_count = sum(
-            entry.status == QueueEntryStatus.SERVING
-            for entry in inspected_entries
+            entry.status == QueueEntryStatus.SERVING for entry in inspected_entries
         )
         actual_active_count = actual_waiting_count + actual_serving_count
         highest_token_number = max(
@@ -719,6 +826,8 @@ async def reconcile_queue_counters(
 
 
 class LostFoundCreate(BaseModel):
+    """Represent LostFoundCreate data and behavior."""
+
     report_type: ReportType
     item_title: str = Field(min_length=2, max_length=150)
     description: str = Field(min_length=10, max_length=5000)
@@ -729,6 +838,8 @@ class LostFoundCreate(BaseModel):
 
 
 class LostFoundUpdate(BaseModel):
+    """Represent LostFoundUpdate data and behavior."""
+
     item_title: str | None = Field(default=None, min_length=2, max_length=150)
     description: str | None = Field(default=None, min_length=10, max_length=5000)
     location: str | None = Field(default=None, min_length=2, max_length=300)
@@ -736,23 +847,33 @@ class LostFoundUpdate(BaseModel):
 
 
 class ClaimCreate(BaseModel):
+    """Represent ClaimCreate data and behavior."""
+
     message: str = Field(min_length=10, max_length=3000)
     evidence: dict = Field(default_factory=dict)
 
 
 class ClaimReview(BaseModel):
+    """Represent ClaimReview data and behavior."""
+
     decision: ClaimStatus
     review_note: str | None = Field(default=None, max_length=3000)
 
     @field_validator("decision")
     @classmethod
     def validate_decision(cls, value: ClaimStatus) -> ClaimStatus:
-        if value not in (ClaimStatus.APPROVED, ClaimStatus.REJECTED, ClaimStatus.DISPUTED):
+        """Validate decision."""
+        if value not in (
+            ClaimStatus.APPROVED,
+            ClaimStatus.REJECTED,
+            ClaimStatus.DISPUTED,
+        ):
             raise ValueError("Review decision must be APPROVED, REJECTED, or DISPUTED.")
         return value
 
 
 def report_dict(report: LostFoundReport) -> dict:
+    """Perform the report dict operation."""
     return {
         "id": str(report.id),
         "campus_id": str(report.campus_id),
@@ -780,6 +901,7 @@ async def list_reports(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """List reports."""
     statement = select(LostFoundReport)
     if user.role != UserRole.ADMIN:
         statement = statement.where(LostFoundReport.campus_id == ensure_campus(user))
@@ -796,27 +918,37 @@ async def list_reports(
     return [report_dict(item) for item in result.scalars().all()]
 
 
-@router.post("/lost-found/reports", status_code=201, dependencies=[Depends(write_rate_limit)])
+@router.post(
+    "/lost-found/reports", status_code=201, dependencies=[Depends(write_rate_limit)]
+)
 async def create_report(
     request: Request,
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Create report."""
     payload = await parse_payload(request, LostFoundCreate)
-    report = LostFoundReport(campus_id=ensure_campus(user), reporter_user_id=user.id, **payload.model_dump())
+    report = LostFoundReport(
+        campus_id=ensure_campus(user), reporter_user_id=user.id, **payload.model_dump()
+    )
     db.add(report)
     await db.commit()
     await db.refresh(report)
     return report_dict(report)
 
 
-@router.post("/lost-found/reports/{report_id}/claims", status_code=201, dependencies=[Depends(write_rate_limit)])
+@router.post(
+    "/lost-found/reports/{report_id}/claims",
+    status_code=201,
+    dependencies=[Depends(write_rate_limit)],
+)
 async def create_claim(
     report_id: UUID,
     request: Request,
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Create claim."""
     payload = await parse_payload(request, ClaimCreate)
     report = await db.get(LostFoundReport, report_id)
     if report is None:
@@ -856,7 +988,11 @@ async def create_claim(
         },
     )
     await db.refresh(claim)
-    return {"id": str(claim.id), "report_id": str(claim.report_id), "status": claim.status.value}
+    return {
+        "id": str(claim.id),
+        "report_id": str(claim.report_id),
+        "status": claim.status.value,
+    }
 
 
 @router.get("/lost-found/reports/{report_id}")
@@ -865,6 +1001,7 @@ async def get_report(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Return report."""
     report = await db.get(LostFoundReport, report_id)
     if report is None:
         raise error(404, "REPORT_NOT_FOUND", "Lost & Found report does not exist.")
@@ -872,19 +1009,25 @@ async def get_report(
     return report_dict(report)
 
 
-@router.patch("/lost-found/reports/{report_id}", dependencies=[Depends(write_rate_limit)])
+@router.patch(
+    "/lost-found/reports/{report_id}", dependencies=[Depends(write_rate_limit)]
+)
 async def update_report(
     report_id: UUID,
     request: Request,
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Update report."""
     payload = await parse_payload(request, LostFoundUpdate)
     report = await db.get(LostFoundReport, report_id)
     if report is None:
         raise error(404, "REPORT_NOT_FOUND", "Lost & Found report does not exist.")
     ensure_resource_campus(user, report.campus_id)
-    if report.reporter_user_id != user.id and user.role not in (UserRole.ADMIN, UserRole.STAFF):
+    if report.reporter_user_id != user.id and user.role not in (
+        UserRole.ADMIN,
+        UserRole.STAFF,
+    ):
         raise error(403, "INSUFFICIENT_PERMISSIONS", "You cannot modify this report.")
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(report, field, value)
@@ -899,11 +1042,15 @@ async def list_claims(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """List claims."""
     report = await db.get(LostFoundReport, report_id)
     if report is None:
         raise error(404, "REPORT_NOT_FOUND", "Lost & Found report does not exist.")
     ensure_resource_campus(user, report.campus_id)
-    if report.reporter_user_id != user.id and user.role not in (UserRole.ADMIN, UserRole.STAFF):
+    if report.reporter_user_id != user.id and user.role not in (
+        UserRole.ADMIN,
+        UserRole.STAFF,
+    ):
         raise error(403, "INSUFFICIENT_PERMISSIONS", "You cannot view these claims.")
     result = await db.execute(
         select(LostFoundClaim)
@@ -925,15 +1072,20 @@ async def list_claims(
     ]
 
 
-@router.patch("/lost-found/claims/{claim_id}/review", dependencies=[Depends(write_rate_limit)])
+@router.patch(
+    "/lost-found/claims/{claim_id}/review", dependencies=[Depends(write_rate_limit)]
+)
 async def review_claim(
     claim_id: UUID,
     request: Request,
     user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF)),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the review claim operation."""
     payload = await parse_payload(request, ClaimReview)
-    result = await db.execute(select(LostFoundClaim).where(LostFoundClaim.id == claim_id).with_for_update())
+    result = await db.execute(
+        select(LostFoundClaim).where(LostFoundClaim.id == claim_id).with_for_update()
+    )
     claim = result.scalar_one_or_none()
     if claim is None:
         raise error(404, "CLAIM_NOT_FOUND", "Claim does not exist.")
@@ -953,7 +1105,10 @@ async def review_claim(
         user_id=claim.claimant_user_id,
         notification_type=NotificationType.SYSTEM,
         title="Lost & Found claim reviewed",
-        body=f"Your claim for {report.item_title if report else 'a reported item'} was {claim.status.value.lower()}.",
+        body=(
+            f"Your claim for {report.item_title if report else 'a reported item'} "
+            f"was {claim.status.value.lower()}."
+        ),
         event_key=f"lost-found-claim:{claim.id}:reviewed",
         data={
             "report_id": str(claim.report_id),
@@ -971,17 +1126,23 @@ async def review_claim(
     }
 
 
-@router.post("/lost-found/claims/{claim_id}/cancel", dependencies=[Depends(write_rate_limit)])
+@router.post(
+    "/lost-found/claims/{claim_id}/cancel", dependencies=[Depends(write_rate_limit)]
+)
 async def cancel_claim(
     claim_id: UUID,
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the cancel claim operation."""
     claim = await db.get(LostFoundClaim, claim_id)
     if claim is None:
         raise error(404, "CLAIM_NOT_FOUND", "Claim does not exist.")
     ensure_resource_campus(user, claim.campus_id)
-    if claim.claimant_user_id != user.id and user.role not in (UserRole.ADMIN, UserRole.STAFF):
+    if claim.claimant_user_id != user.id and user.role not in (
+        UserRole.ADMIN,
+        UserRole.STAFF,
+    ):
         raise error(403, "INSUFFICIENT_PERMISSIONS", "You cannot cancel this claim.")
     if claim.status not in (ClaimStatus.PENDING, ClaimStatus.DISPUTED):
         raise error(409, "CLAIM_STATE", "Claim cannot be cancelled.")
@@ -997,6 +1158,7 @@ async def get_report_matches(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Return report matches."""
     source = await db.get(LostFoundReport, report_id)
     if source is None:
         raise error(404, "REPORT_NOT_FOUND", "Lost & Found report does not exist.")
@@ -1015,7 +1177,8 @@ async def get_report_matches(
         existing = await db.execute(
             select(LostFoundMatch).where(
                 LostFoundMatch.source_report_id == source.id,
-                LostFoundMatch.candidate_report_id == UUID(str(match["candidate_report_id"])),
+                LostFoundMatch.candidate_report_id
+                == UUID(str(match["candidate_report_id"])),
             )
         )
         record = existing.scalar_one_or_none()
@@ -1029,13 +1192,15 @@ async def get_report_matches(
                 explanation=match["explanation"],
             )
             db.add(record)
-        persisted.append({
-            "candidate_report_id": str(record.candidate_report_id),
-            "similarity_score": record.similarity_score,
-            "confidence_score": record.confidence_score,
-            "matching_factors": record.matching_factors,
-            "explanation": record.explanation,
-        })
+        persisted.append(
+            {
+                "candidate_report_id": str(record.candidate_report_id),
+                "similarity_score": record.similarity_score,
+                "confidence_score": record.confidence_score,
+                "matching_factors": record.matching_factors,
+                "explanation": record.explanation,
+            }
+        )
     await db.commit()
     return persisted
 
@@ -1046,45 +1211,58 @@ async def list_report_images(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """List report images."""
     report = await db.get(LostFoundReport, report_id)
     if report is None:
         raise error(404, "REPORT_NOT_FOUND", "Lost & Found report does not exist.")
     ensure_resource_campus(user, report.campus_id)
     result = await db.execute(
-        select(LostFoundImage).where(LostFoundImage.report_id == report_id).order_by(LostFoundImage.created_at.desc())
+        select(LostFoundImage)
+        .where(LostFoundImage.report_id == report_id)
+        .order_by(LostFoundImage.created_at.desc())
     )
     images = []
     for image in result.scalars().all():
         try:
             url = build_signed_url(image.provider_file_id)
-        except Exception:
+        except (ImageKitConfigurationError, ImageKitSigningError):
             raise error(
                 503,
                 "IMAGE_SERVICE_UNAVAILABLE",
                 "Signed image URL is temporarily unavailable.",
             ) from None
-        images.append({
-            "image_id": str(image.id),
-            "signed_url": url,
-            "mime_type": image.mime_type,
-            "file_size": image.file_size,
-        })
+        images.append(
+            {
+                "image_id": str(image.id),
+                "signed_url": url,
+                "mime_type": image.mime_type,
+                "file_size": image.file_size,
+            }
+        )
     return {"items": images}
 
 
-@router.post("/lost-found/reports/{report_id}/images", dependencies=[Depends(write_rate_limit)])
+@router.post(
+    "/lost-found/reports/{report_id}/images", dependencies=[Depends(write_rate_limit)]
+)
 async def upload_report_image(
     report_id: UUID,
     file: UploadFile = File(...),
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the upload report image operation."""
     report = await db.get(LostFoundReport, report_id)
     if report is None:
         raise error(404, "REPORT_NOT_FOUND", "Lost & Found report does not exist.")
     ensure_resource_campus(user, report.campus_id)
-    if report.reporter_user_id != user.id and user.role not in (UserRole.ADMIN, UserRole.STAFF):
-        raise error(403, "INSUFFICIENT_PERMISSIONS", "You cannot upload images to this report.")
+    if report.reporter_user_id != user.id and user.role not in (
+        UserRole.ADMIN,
+        UserRole.STAFF,
+    ):
+        raise error(
+            403, "INSUFFICIENT_PERMISSIONS", "You cannot upload images to this report."
+        )
     content = await file.read()
     if len(content) > 5 * 1024 * 1024:
         raise error(413, "IMAGE_TOO_LARGE", "Image exceeds the 5 MB size limit.")
@@ -1096,7 +1274,9 @@ async def upload_report_image(
         detected, extension = "image/png", "png"
     elif content.startswith((b"GIF87a", b"GIF89a")):
         detected, extension = "image/gif", "gif"
-    elif len(content) >= 12 and content.startswith(b"RIFF") and content[8:12] == b"WEBP":
+    elif (
+        len(content) >= 12 and content.startswith(b"RIFF") and content[8:12] == b"WEBP"
+    ):
         detected, extension = "image/webp", "webp"
     if detected is None:
         raise error(415, "INVALID_IMAGE", "Unsupported or invalid image content.")
@@ -1115,16 +1295,24 @@ async def upload_report_image(
             "IMAGE_SERVICE_NOT_CONFIGURED",
             "Image storage is not configured.",
         ) from None
-    except Exception:
+    except (ImageKitConfigurationError, ImageKitUploadError):
         raise error(
             502,
             "IMAGE_UPLOAD_FAILED",
             "Image upload failed.",
         ) from None
-    file_id = response.file_id if hasattr(response, "file_id") else response.get("file_id")
-    file_path = response.file_path if hasattr(response, "file_path") else response.get("file_path")
+    file_id = (
+        response.file_id if hasattr(response, "file_id") else response.get("file_id")
+    )
+    file_path = (
+        response.file_path
+        if hasattr(response, "file_path")
+        else response.get("file_path")
+    )
     if not file_id or not file_path:
-        raise error(502, "IMAGE_UPLOAD_FAILED", "Image provider returned incomplete metadata.")
+        raise error(
+            502, "IMAGE_UPLOAD_FAILED", "Image provider returned incomplete metadata."
+        )
     image = LostFoundImage(
         report_id=report_id,
         provider_file_id=file_id,
@@ -1158,18 +1346,25 @@ async def upload_report_image(
     }
 
 
-@router.delete("/lost-found/reports/{report_id}/images/{image_id}", dependencies=[Depends(write_rate_limit)])
+@router.delete(
+    "/lost-found/reports/{report_id}/images/{image_id}",
+    dependencies=[Depends(write_rate_limit)],
+)
 async def delete_report_image(
     report_id: UUID,
     image_id: UUID,
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Delete report image."""
     report = await db.get(LostFoundReport, report_id)
     if report is None:
         raise error(404, "REPORT_NOT_FOUND", "Lost & Found report does not exist.")
     ensure_resource_campus(user, report.campus_id)
-    if report.reporter_user_id != user.id and user.role not in (UserRole.ADMIN, UserRole.STAFF):
+    if report.reporter_user_id != user.id and user.role not in (
+        UserRole.ADMIN,
+        UserRole.STAFF,
+    ):
         raise error(403, "INSUFFICIENT_PERMISSIONS", "You cannot delete this image.")
     image = await db.get(LostFoundImage, image_id)
     if image is None or image.report_id != report_id:
@@ -1185,7 +1380,7 @@ async def delete_report_image(
             "IMAGE_SERVICE_NOT_CONFIGURED",
             "Image storage is not configured.",
         ) from exc
-    except Exception as exc:
+    except (ImageKitConfigurationError, ImageKitDeleteError) as exc:
         await db.rollback()
         raise error(
             502,
@@ -1194,7 +1389,7 @@ async def delete_report_image(
         ) from exc
     try:
         await db.commit()
-    except Exception as exc:
+    except SQLAlchemyError as exc:
         await db.rollback()
         logger.error(
             "ImageKit file deletion succeeded but metadata cleanup failed "
@@ -1211,6 +1406,8 @@ async def delete_report_image(
 
 
 class AnnouncementCreate(BaseModel):
+    """Represent AnnouncementCreate data and behavior."""
+
     title: str = Field(min_length=2, max_length=180)
     body: str = Field(min_length=2, max_length=20000)
     category: AnnouncementCategory = AnnouncementCategory.GENERAL
@@ -1221,6 +1418,7 @@ class AnnouncementCreate(BaseModel):
     @field_validator("title", "body")
     @classmethod
     def normalize_announcement_text(cls, value: str) -> str:
+        """Perform the normalize announcement text operation."""
         normalized = value.strip()
         if not normalized:
             raise ValueError("This field cannot be empty.")
@@ -1232,6 +1430,7 @@ class AnnouncementCreate(BaseModel):
         cls,
         value: list[UserRole],
     ) -> list[UserRole]:
+        """Validate announcement target roles."""
         if not value:
             raise ValueError("At least one target role is required.")
         return list(dict.fromkeys(value))
@@ -1239,6 +1438,7 @@ class AnnouncementCreate(BaseModel):
     @field_validator("expires_at")
     @classmethod
     def validate_announcement_expiry(cls, value: datetime | None):
+        """Validate announcement expiry."""
         if value is not None:
             if value.tzinfo is None or value.utcoffset() is None:
                 raise ValueError("Expiry datetime must include a timezone.")
@@ -1249,6 +1449,8 @@ class AnnouncementCreate(BaseModel):
 
 
 class AnnouncementUpdate(BaseModel):
+    """Represent AnnouncementUpdate data and behavior."""
+
     title: str | None = Field(default=None, min_length=2, max_length=180)
     body: str | None = Field(default=None, min_length=2, max_length=20000)
     category: AnnouncementCategory | None = None
@@ -1259,6 +1461,7 @@ class AnnouncementUpdate(BaseModel):
     @field_validator("title", "body")
     @classmethod
     def validate_announcement_text_update(cls, value: str | None):
+        """Validate announcement text update."""
         if value is None:
             raise ValueError("This field cannot be null.")
         normalized = value.strip()
@@ -1269,6 +1472,7 @@ class AnnouncementUpdate(BaseModel):
     @field_validator("category", "priority", "target_roles", mode="before")
     @classmethod
     def reject_null_announcement_updates(cls, value):
+        """Perform the reject null announcement updates operation."""
         if value is None:
             raise ValueError("This field cannot be null.")
         return value
@@ -1279,6 +1483,7 @@ class AnnouncementUpdate(BaseModel):
         cls,
         value: list[UserRole] | None,
     ):
+        """Validate announcement target roles update."""
         if value is not None:
             if not value:
                 raise ValueError("At least one target role is required.")
@@ -1288,6 +1493,7 @@ class AnnouncementUpdate(BaseModel):
     @field_validator("expires_at")
     @classmethod
     def validate_announcement_expiry_update(cls, value: datetime | None):
+        """Validate announcement expiry update."""
         if value is not None:
             if value.tzinfo is None or value.utcoffset() is None:
                 raise ValueError("Expiry datetime must include a timezone.")
@@ -1298,12 +1504,14 @@ class AnnouncementUpdate(BaseModel):
 
     @model_validator(mode="after")
     def validate_non_empty_announcement_update(self):
+        """Validate non empty announcement update."""
         if not self.model_fields_set:
             raise ValueError("At least one field must be provided.")
         return self
 
 
 def announcement_dict(item: Announcement) -> dict:
+    """Perform the announcement dict operation."""
     return {
         "id": str(item.id),
         "campus_id": str(item.campus_id),
@@ -1328,6 +1536,7 @@ async def list_announcements(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """List announcements."""
     statement = select(Announcement)
     if user.role != UserRole.ADMIN:
         campus_id = ensure_campus(user)
@@ -1343,22 +1552,31 @@ async def list_announcements(
                 )
             )
         else:
-            statement = statement.where(Announcement.status == AnnouncementStatus.PUBLISHED)
+            statement = statement.where(
+                Announcement.status == AnnouncementStatus.PUBLISHED
+            )
     if category:
         statement = statement.where(Announcement.category == category)
     if priority:
         statement = statement.where(Announcement.priority == priority)
-    statement = statement.order_by(Announcement.published_at.desc().nullslast(), Announcement.created_at.desc()).limit(limit)
+    statement = statement.order_by(
+        Announcement.published_at.desc().nullslast(), Announcement.created_at.desc()
+    ).limit(limit)
     result = await db.execute(statement)
     return [announcement_dict(item) for item in result.scalars().all()]
 
 
-@router.post("/announcements", status_code=201, dependencies=[Depends(write_rate_limit)])
+@router.post(
+    "/announcements", status_code=201, dependencies=[Depends(write_rate_limit)]
+)
 async def create_announcement(
     request: Request,
-    user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)),
+    user: User = Depends(
+        require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
+    """Create announcement."""
     payload = await parse_payload(request, AnnouncementCreate)
     campus_id = ensure_campus(user) if user.role != UserRole.ADMIN else user.campus_id
     if campus_id is None:
@@ -1378,22 +1596,32 @@ async def get_announcement(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Return announcement."""
     item = await db.get(Announcement, announcement_id)
     if item is None:
         raise error(404, "ANNOUNCEMENT_NOT_FOUND", "Announcement does not exist.")
     ensure_resource_campus(user, item.campus_id)
-    if item.status != AnnouncementStatus.PUBLISHED and item.created_by_user_id != user.id and user.role not in (UserRole.ADMIN, UserRole.STAFF):
+    if (
+        item.status != AnnouncementStatus.PUBLISHED
+        and item.created_by_user_id != user.id
+        and user.role not in (UserRole.ADMIN, UserRole.STAFF)
+    ):
         raise error(404, "ANNOUNCEMENT_NOT_FOUND", "Announcement does not exist.")
     return announcement_dict(item)
 
 
-@router.patch("/announcements/{announcement_id}", dependencies=[Depends(write_rate_limit)])
+@router.patch(
+    "/announcements/{announcement_id}", dependencies=[Depends(write_rate_limit)]
+)
 async def update_announcement(
     announcement_id: UUID,
     request: Request,
-    user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)),
+    user: User = Depends(
+        require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
+    """Update announcement."""
     payload = await parse_payload(request, AnnouncementUpdate)
     item = await db.get(Announcement, announcement_id)
     if item is None:
@@ -1410,12 +1638,17 @@ async def update_announcement(
     return announcement_dict(item)
 
 
-@router.post("/announcements/{announcement_id}/publish", dependencies=[Depends(write_rate_limit)])
+@router.post(
+    "/announcements/{announcement_id}/publish", dependencies=[Depends(write_rate_limit)]
+)
 async def publish_announcement(
     announcement_id: UUID,
-    user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)),
+    user: User = Depends(
+        require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the publish announcement operation."""
     item = await db.get(Announcement, announcement_id)
     if item is None:
         raise error(404, "ANNOUNCEMENT_NOT_FOUND", "Announcement does not exist.")
@@ -1428,12 +1661,17 @@ async def publish_announcement(
     return announcement_dict(item)
 
 
-@router.post("/announcements/{announcement_id}/archive", dependencies=[Depends(write_rate_limit)])
+@router.post(
+    "/announcements/{announcement_id}/archive", dependencies=[Depends(write_rate_limit)]
+)
 async def archive_announcement(
     announcement_id: UUID,
-    user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)),
+    user: User = Depends(
+        require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the archive announcement operation."""
     item = await db.get(Announcement, announcement_id)
     if item is None:
         raise error(404, "ANNOUNCEMENT_NOT_FOUND", "Announcement does not exist.")
@@ -1446,6 +1684,8 @@ async def archive_announcement(
 
 
 class EventCreate(BaseModel):
+    """Represent EventCreate data and behavior."""
+
     title: str = Field(min_length=2, max_length=180)
     description: str = Field(min_length=2, max_length=20000)
     category: EventCategory = EventCategory.OTHER
@@ -1458,6 +1698,8 @@ class EventCreate(BaseModel):
 
 
 class EventUpdate(BaseModel):
+    """Represent EventUpdate data and behavior."""
+
     title: str | None = Field(default=None, min_length=2, max_length=180)
     description: str | None = Field(default=None, min_length=2, max_length=20000)
     category: EventCategory | None = None
@@ -1470,6 +1712,7 @@ class EventUpdate(BaseModel):
 
 
 def event_dict(item: Event) -> dict:
+    """Perform the event dict operation."""
     return {
         "id": str(item.id),
         "campus_id": str(item.campus_id),
@@ -1496,6 +1739,7 @@ async def list_events(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """List events."""
     statement = select(Event)
     if user.role != UserRole.ADMIN:
         campus_id = ensure_campus(user)
@@ -1522,12 +1766,17 @@ async def list_events(
 @router.post("/events", status_code=201, dependencies=[Depends(write_rate_limit)])
 async def create_event(
     request: Request,
-    user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)),
+    user: User = Depends(
+        require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
+    """Create event."""
     payload = await parse_payload(request, EventCreate)
     if payload.ends_at <= payload.starts_at:
-        raise error(422, "INVALID_EVENT_TIME", "Event end time must be after start time.")
+        raise error(
+            422, "INVALID_EVENT_TIME", "Event end time must be after start time."
+        )
     campus_id = ensure_campus(user) if user.role != UserRole.ADMIN else user.campus_id
     if campus_id is None:
         raise error(400, "CAMPUS_ID_REQUIRED", "A campus assignment is required.")
@@ -1546,11 +1795,16 @@ async def get_event(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Return event."""
     item = await db.get(Event, event_id)
     if item is None:
         raise error(404, "EVENT_NOT_FOUND", "Event does not exist.")
     ensure_resource_campus(user, item.campus_id)
-    if item.status != EventStatus.PUBLISHED and item.created_by_user_id != user.id and user.role not in (UserRole.ADMIN, UserRole.STAFF):
+    if (
+        item.status != EventStatus.PUBLISHED
+        and item.created_by_user_id != user.id
+        and user.role not in (UserRole.ADMIN, UserRole.STAFF)
+    ):
         raise error(404, "EVENT_NOT_FOUND", "Event does not exist.")
     return event_dict(item)
 
@@ -1559,9 +1813,12 @@ async def get_event(
 async def update_event(
     event_id: UUID,
     request: Request,
-    user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)),
+    user: User = Depends(
+        require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
+    """Update event."""
     payload = await parse_payload(request, EventUpdate)
     item = await db.get(Event, event_id)
     if item is None:
@@ -1573,7 +1830,9 @@ async def update_event(
     starts_at = data.get("starts_at", item.starts_at)
     ends_at = data.get("ends_at", item.ends_at)
     if ends_at <= starts_at:
-        raise error(422, "INVALID_EVENT_TIME", "Event end time must be after start time.")
+        raise error(
+            422, "INVALID_EVENT_TIME", "Event end time must be after start time."
+        )
     for field, value in data.items():
         setattr(item, field, value)
     await db.commit()
@@ -1584,9 +1843,12 @@ async def update_event(
 @router.post("/events/{event_id}/publish", dependencies=[Depends(write_rate_limit)])
 async def publish_event(
     event_id: UUID,
-    user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)),
+    user: User = Depends(
+        require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the publish event operation."""
     item = await db.get(Event, event_id)
     if item is None:
         raise error(404, "EVENT_NOT_FOUND", "Event does not exist.")
@@ -1600,9 +1862,12 @@ async def publish_event(
 @router.post("/events/{event_id}/cancel", dependencies=[Depends(write_rate_limit)])
 async def cancel_event(
     event_id: UUID,
-    user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)),
+    user: User = Depends(
+        require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the cancel event operation."""
     item = await db.get(Event, event_id)
     if item is None:
         raise error(404, "EVENT_NOT_FOUND", "Event does not exist.")
@@ -1617,9 +1882,12 @@ async def cancel_event(
 @router.post("/events/{event_id}/complete", dependencies=[Depends(write_rate_limit)])
 async def complete_event(
     event_id: UUID,
-    user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)),
+    user: User = Depends(
+        require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the complete event operation."""
     item = await db.get(Event, event_id)
     if item is None:
         raise error(404, "EVENT_NOT_FOUND", "Event does not exist.")
@@ -1630,21 +1898,33 @@ async def complete_event(
     return event_dict(item)
 
 
-@router.post("/events/{event_id}/register", status_code=201, dependencies=[Depends(queue_write_rate_limit)])
+@router.post(
+    "/events/{event_id}/register",
+    status_code=201,
+    dependencies=[Depends(queue_write_rate_limit)],
+)
 async def register_event(
     event_id: UUID,
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(select(Event).where(Event.id == event_id).with_for_update())
+    """Perform the register event operation."""
+    result = await db.execute(
+        select(Event).where(Event.id == event_id).with_for_update()
+    )
     item = result.scalar_one_or_none()
     if item is None:
         raise error(404, "EVENT_NOT_FOUND", "Event does not exist.")
     ensure_resource_campus(user, item.campus_id)
     if item.status != EventStatus.PUBLISHED:
         raise error(409, "EVENT_NOT_OPEN", "Event registration is not open.")
-    if item.registration_deadline and datetime.now(timezone.utc) > item.registration_deadline:
-        raise error(409, "REGISTRATION_CLOSED", "Event registration deadline has passed.")
+    if (
+        item.registration_deadline
+        and datetime.now(timezone.utc) > item.registration_deadline
+    ):
+        raise error(
+            409, "REGISTRATION_CLOSED", "Event registration deadline has passed."
+        )
     if item.capacity is not None and item.registered_count >= item.capacity:
         raise error(409, "EVENT_CAPACITY_REACHED", "Event capacity has been reached.")
     existing = await db.execute(
@@ -1685,22 +1965,29 @@ async def register_event(
     return {"id": str(registration.id), "event_id": str(event_id), "registered": True}
 
 
-@router.delete("/events/{event_id}/register", dependencies=[Depends(queue_write_rate_limit)])
+@router.delete(
+    "/events/{event_id}/register", dependencies=[Depends(queue_write_rate_limit)]
+)
 async def cancel_event_registration(
     event_id: UUID,
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(select(Event).where(Event.id == event_id).with_for_update())
+    """Perform the cancel event registration operation."""
+    result = await db.execute(
+        select(Event).where(Event.id == event_id).with_for_update()
+    )
     item = result.scalar_one_or_none()
     if item is None:
         raise error(404, "EVENT_NOT_FOUND", "Event does not exist.")
     ensure_resource_campus(user, item.campus_id)
     registration_result = await db.execute(
-        select(EventRegistration).where(
+        select(EventRegistration)
+        .where(
             EventRegistration.event_id == event_id,
             EventRegistration.user_id == user.id,
-        ).with_for_update()
+        )
+        .with_for_update()
     )
     registration = registration_result.scalar_one_or_none()
     if registration is None or registration.cancelled_at is not None:
@@ -1730,6 +2017,7 @@ async def get_event_registration(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Return event registration."""
     item = await db.get(Event, event_id)
     if item is None:
         raise error(404, "EVENT_NOT_FOUND", "Event does not exist.")
@@ -1747,29 +2035,36 @@ async def get_event_registration(
 @router.get("/events/{event_id}/attendees")
 async def list_event_attendees(
     event_id: UUID,
-    user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)),
+    user: User = Depends(
+        require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.FACULTY)
+    ),
     db: AsyncSession = Depends(get_db),
 ):
+    """List event attendees."""
     item = await db.get(Event, event_id)
     if item is None:
         raise error(404, "EVENT_NOT_FOUND", "Event does not exist.")
     ensure_resource_campus(user, item.campus_id)
     result = await db.execute(
-        select(EventRegistration).where(
+        select(EventRegistration)
+        .where(
             EventRegistration.event_id == event_id,
             EventRegistration.cancelled_at.is_(None),
-        ).order_by(EventRegistration.registered_at.asc())
+        )
+        .order_by(EventRegistration.registered_at.asc())
     )
     registrations = result.scalars().all()
     attendees = []
     for registration in registrations:
         attendee = await db.get(User, registration.user_id)
-        attendees.append({
-            "uid": str(attendee.id),
-            "email": attendee.email,
-            "display_name": attendee.display_name,
-            "registered_at": registration.registered_at,
-        })
+        attendees.append(
+            {
+                "uid": str(attendee.id),
+                "email": attendee.email,
+                "display_name": attendee.display_name,
+                "registered_at": registration.registered_at,
+            }
+        )
     return attendees
 
 
@@ -1782,6 +2077,7 @@ async def reconcile_event_registration_count(
     user: User = Depends(require_auth_v2_roles(UserRole.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the reconcile event registration count operation."""
     event_result = await db.execute(
         select(Event).where(Event.id == event_id).with_for_update()
     )
@@ -1825,6 +2121,8 @@ async def reconcile_event_registration_count(
 
 
 class NotificationCreate(BaseModel):
+    """Represent NotificationCreate data and behavior."""
+
     user_id: UUID
     type: NotificationType = NotificationType.SYSTEM
     title: str = Field(min_length=2, max_length=150)
@@ -1833,11 +2131,12 @@ class NotificationCreate(BaseModel):
 
 
 def _decode_push_key(value: str, expected_length: int, field_name: str) -> str:
+    """Perform the decode push key operation."""
     if not re.fullmatch(r"[A-Za-z0-9_-]+", value):
         raise ValueError(f"{field_name} must be base64url encoded.")
     try:
         decoded = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
-    except Exception as exc:
+    except binascii.Error as exc:
         raise ValueError(f"{field_name} must be base64url encoded.") from exc
     if len(decoded) != expected_length:
         raise ValueError(f"{field_name} has an invalid length.")
@@ -1845,6 +2144,8 @@ def _decode_push_key(value: str, expected_length: int, field_name: str) -> str:
 
 
 class WebPushKeys(BaseModel):
+    """Represent WebPushKeys data and behavior."""
+
     model_config = {"extra": "forbid"}
 
     p256dh: str = Field(min_length=1, max_length=128)
@@ -1853,15 +2154,19 @@ class WebPushKeys(BaseModel):
     @field_validator("p256dh")
     @classmethod
     def validate_p256dh(cls, value: str) -> str:
+        """Validate p256dh."""
         return _decode_push_key(value, 65, "p256dh")
 
     @field_validator("auth")
     @classmethod
     def validate_auth(cls, value: str) -> str:
+        """Validate auth."""
         return _decode_push_key(value, 16, "auth")
 
 
 class WebPushSubscription(BaseModel):
+    """Represent WebPushSubscription data and behavior."""
+
     model_config = {"extra": "forbid"}
 
     endpoint: str = Field(min_length=1, max_length=2048)
@@ -1876,6 +2181,7 @@ class WebPushSubscription(BaseModel):
     @field_validator("endpoint")
     @classmethod
     def validate_endpoint(cls, value: str) -> str:
+        """Validate endpoint."""
         parsed = urlsplit(value)
         hostname = (parsed.hostname or "").lower()
         allowed_host = (
@@ -1897,6 +2203,8 @@ class WebPushSubscription(BaseModel):
 
 
 class DeviceCreate(BaseModel):
+    """Represent DeviceCreate data and behavior."""
+
     model_config = {"extra": "forbid"}
 
     device_id: UUID | None = None
@@ -1906,27 +2214,36 @@ class DeviceCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_registration(self):
+        """Validate registration."""
         if (self.token is None) == (self.subscription is None):
-            raise ValueError("Provide exactly one device token or Web Push subscription.")
+            raise ValueError(
+                "Provide exactly one device token or Web Push subscription."
+            )
         if self.subscription is not None and self.platform != DevicePlatform.WEB:
             raise ValueError("Web Push subscriptions require the WEB platform.")
         return self
 
 
 class PreferencesUpdate(BaseModel):
+    """Represent PreferencesUpdate data and behavior."""
+
     push_enabled: bool | None = None
     enabled_types: dict[NotificationType, bool] | None = None
 
     @model_validator(mode="after")
     def validate_changes(self):
+        """Validate changes."""
         if not self.model_fields_set:
             raise ValueError("At least one preference must be provided.")
-        if any(getattr(self, field_name) is None for field_name in self.model_fields_set):
+        if any(
+            getattr(self, field_name) is None for field_name in self.model_fields_set
+        ):
             raise ValueError("Preference values cannot be null.")
         return self
 
 
 def notification_dict(item: Notification) -> dict:
+    """Perform the notification dict operation."""
     return {
         "id": str(item.id),
         "type": item.type.value,
@@ -1946,6 +2263,7 @@ async def list_notifications(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """List notifications."""
     user_notifications = select(Notification).where(Notification.user_id == user.id)
     statement = user_notifications
     if unread_only:
@@ -1954,10 +2272,14 @@ async def list_notifications(
     result = await db.execute(statement)
     items = [notification_dict(item) for item in result.scalars().all()]
     total = await db.scalar(
-        select(func.count()).select_from(Notification).where(Notification.user_id == user.id)
+        select(func.count())
+        .select_from(Notification)
+        .where(Notification.user_id == user.id)
     )
     unread_total = await db.scalar(
-        select(func.count()).select_from(Notification).where(
+        select(func.count())
+        .select_from(Notification)
+        .where(
             Notification.user_id == user.id,
             Notification.is_read == False,
         )
@@ -1973,6 +2295,7 @@ async def list_notifications(
 async def notification_push_status(
     _: User = Depends(get_auth_v2_user),
 ):
+    """Perform the notification push status operation."""
     return notification_provider_status(settings)
 
 
@@ -1981,6 +2304,7 @@ async def unread_count(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the unread count operation."""
     result = await db.execute(
         select(Notification).where(
             Notification.user_id == user.id,
@@ -1990,12 +2314,15 @@ async def unread_count(
     return {"unread_count": len(result.scalars().all())}
 
 
-@router.patch("/notifications/{notification_id}/read", dependencies=[Depends(write_rate_limit)])
+@router.patch(
+    "/notifications/{notification_id}/read", dependencies=[Depends(write_rate_limit)]
+)
 async def mark_notification_read(
     notification_id: UUID,
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the mark notification read operation."""
     item = await db.get(Notification, notification_id)
     if item is None or item.user_id != user.id:
         raise error(404, "NOTIFICATION_NOT_FOUND", "Notification does not exist.")
@@ -2012,6 +2339,7 @@ async def mark_all_notifications_read(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the mark all notifications read operation."""
     result = await db.execute(
         select(Notification).where(
             Notification.user_id == user.id,
@@ -2028,20 +2356,28 @@ async def mark_all_notifications_read(
     return {"updated": count}
 
 
-@router.post("/notifications", status_code=201, dependencies=[Depends(write_rate_limit)])
+@router.post(
+    "/notifications", status_code=201, dependencies=[Depends(write_rate_limit)]
+)
 async def create_notification(
     request: Request,
     user: User = Depends(require_auth_v2_roles(UserRole.ADMIN, UserRole.STAFF)),
     db: AsyncSession = Depends(get_db),
 ):
+    """Create notification."""
     payload = await parse_payload(request, NotificationCreate)
     target = await db.get(User, payload.user_id)
     if target is None:
         raise error(404, "USER_NOT_FOUND", "User does not exist.")
     if user.role != UserRole.ADMIN:
         ensure_resource_campus(user, target.campus_id)
-    event_key = f"{payload.type.value}:{payload.user_id}:{sha256(payload.body.encode()).hexdigest()[:24]}"
-    existing = await db.execute(select(Notification).where(Notification.event_key == event_key))
+    event_key = (
+        f"{payload.type.value}:{payload.user_id}:"
+        f"{sha256(payload.body.encode()).hexdigest()[:24]}"
+    )
+    existing = await db.execute(
+        select(Notification).where(Notification.event_key == event_key)
+    )
     if existing.scalar_one_or_none() is not None:
         raise error(409, "DUPLICATE_NOTIFICATION", "Notification already exists.")
     item = Notification(
@@ -2054,23 +2390,28 @@ async def create_notification(
     )
     db.add(item)
     await db.flush()
-    db.add(NotificationOutbox(
-        notification_id=item.id,
-        status="PENDING",
-        next_attempt_at=datetime.now(timezone.utc),
-        max_attempts=5,
-    ))
+    db.add(
+        NotificationOutbox(
+            notification_id=item.id,
+            status="PENDING",
+            next_attempt_at=datetime.now(timezone.utc),
+            max_attempts=5,
+        )
+    )
     await db.commit()
     await db.refresh(item)
     return notification_dict(item)
 
 
-@router.post("/notifications/devices", status_code=201, dependencies=[Depends(write_rate_limit)])
+@router.post(
+    "/notifications/devices", status_code=201, dependencies=[Depends(write_rate_limit)]
+)
 async def register_device(
     request: Request,
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the register device operation."""
     payload = await parse_payload(request, DeviceCreate)
     is_web_push = payload.subscription is not None
     if is_web_push and not web_push_registration_enabled(settings):
@@ -2087,9 +2428,7 @@ async def register_device(
         )
 
     provider = (
-        DeviceProvider.WEB_PUSH.value
-        if is_web_push
-        else DeviceProvider.FCM.value
+        DeviceProvider.WEB_PUSH.value if is_web_push else DeviceProvider.FCM.value
     )
     identity = (
         payload.subscription.endpoint
@@ -2120,13 +2459,19 @@ async def register_device(
         if device is None or device.user_id != user.id:
             raise error(404, "DEVICE_NOT_FOUND", "Device does not exist.")
         if token_device is not None and token_device.id != device.id:
-            raise error(409, "DEVICE_TOKEN_IN_USE", "Device token is already registered.")
+            raise error(
+                409, "DEVICE_TOKEN_IN_USE", "Device token is already registered."
+            )
     else:
         device = token_device
 
     if device is not None:
         if device.user_id != user.id:
-            raise error(409, "DEVICE_TOKEN_IN_USE", "Device token is registered to another account.")
+            raise error(
+                409,
+                "DEVICE_TOKEN_IN_USE",
+                "Device token is registered to another account.",
+            )
         device.token_hash = token_hash
         device.platform = payload.platform
         device.provider = provider
@@ -2160,8 +2505,11 @@ async def list_devices(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """List devices."""
     result = await db.execute(
-        select(UserDevice).where(UserDevice.user_id == user.id).order_by(UserDevice.created_at.desc())
+        select(UserDevice)
+        .where(UserDevice.user_id == user.id)
+        .order_by(UserDevice.created_at.desc())
     )
     items = [
         {
@@ -2175,12 +2523,15 @@ async def list_devices(
     return {"items": items, "total": len(items)}
 
 
-@router.delete("/notifications/devices/{device_id}", dependencies=[Depends(write_rate_limit)])
+@router.delete(
+    "/notifications/devices/{device_id}", dependencies=[Depends(write_rate_limit)]
+)
 async def remove_device(
     device_id: UUID,
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Remove device."""
     device = await db.get(UserDevice, device_id)
     if device is None or device.user_id != user.id:
         raise error(404, "DEVICE_NOT_FOUND", "Device does not exist.")
@@ -2194,11 +2545,19 @@ async def get_preferences(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(select(NotificationPreferences).where(NotificationPreferences.user_id == user.id))
+    """Return preferences."""
+    result = await db.execute(
+        select(NotificationPreferences).where(
+            NotificationPreferences.user_id == user.id
+        )
+    )
     preferences = result.scalar_one_or_none()
     if preferences is None:
         return {"push_enabled": True, "enabled_types": {}}
-    return {"push_enabled": preferences.push_enabled, "enabled_types": preferences.enabled_types}
+    return {
+        "push_enabled": preferences.push_enabled,
+        "enabled_types": preferences.enabled_types,
+    }
 
 
 @router.patch("/notifications/preferences", dependencies=[Depends(write_rate_limit)])
@@ -2207,13 +2566,20 @@ async def update_preferences(
     user: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Update preferences."""
     payload = await parse_payload(request, PreferencesUpdate)
-    result = await db.execute(select(NotificationPreferences).where(NotificationPreferences.user_id == user.id))
+    result = await db.execute(
+        select(NotificationPreferences).where(
+            NotificationPreferences.user_id == user.id
+        )
+    )
     preferences = result.scalar_one_or_none()
     if preferences is None:
         preferences = NotificationPreferences(
             user_id=user.id,
-            push_enabled=payload.push_enabled if payload.push_enabled is not None else True,
+            push_enabled=payload.push_enabled
+            if payload.push_enabled is not None
+            else True,
             enabled_types={
                 key.value: value for key, value in (payload.enabled_types or {}).items()
             },
@@ -2229,7 +2595,10 @@ async def update_preferences(
             }
     await db.commit()
     await db.refresh(preferences)
-    return {"push_enabled": preferences.push_enabled, "enabled_types": preferences.enabled_types}
+    return {
+        "push_enabled": preferences.push_enabled,
+        "enabled_types": preferences.enabled_types,
+    }
 
 
 @router.post(
@@ -2244,6 +2613,7 @@ async def process_notification_outbox_batch(
     ),
     _: User = Depends(require_auth_v2_roles(UserRole.ADMIN)),
 ):
+    """Process notification outbox batch."""
     if not configured_notification_providers(settings):
         raise error(
             503,
@@ -2252,7 +2622,8 @@ async def process_notification_outbox_batch(
         )
     try:
         return await process_postgres_notification_outbox(batch_size)
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        # Provider worker failures are isolated here to return a stable API error.
         logger.error(
             "PostgreSQL notification outbox batch failed error_type=%s",
             type(exc).__name__,

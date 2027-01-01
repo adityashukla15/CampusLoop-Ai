@@ -1,4 +1,6 @@
-﻿from functools import partial
+"""Provide test notification api functionality and tests."""
+
+from functools import partial
 from unittest.mock import patch
 
 import pytest
@@ -36,16 +38,22 @@ authenticate_profile = partial(
 
 
 def test_list_my_notifications(authenticated_client):
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.list_notifications",
-        return_value=[NOTIFICATION_RESPONSE],
-    ) as mock_list, patch(
-        "app.api.v1.notifications.get_unread_notification_count",
-        return_value=3,
-    ) as mock_unread, patch(
-        "app.api.v1.notifications.count_notifications",
-        return_value=42,
-    ) as mock_count:
+    """Verify list my notifications."""
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.list_notifications",
+            return_value=[NOTIFICATION_RESPONSE],
+        ) as mock_list,
+        patch(
+            "app.api.v1.notifications.get_unread_notification_count",
+            return_value=3,
+        ) as mock_unread,
+        patch(
+            "app.api.v1.notifications.count_notifications",
+            return_value=42,
+        ) as mock_count,
+    ):
         response = authenticated_client.get(
             "/api/v1/notifications?limit=10",
             headers={"Authorization": "Bearer valid-test-token"},
@@ -65,15 +73,21 @@ def test_list_my_notifications(authenticated_client):
 
 
 def test_list_notifications_uses_default_limit(authenticated_client):
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.list_notifications",
-        return_value=[],
-    ) as mock_list, patch(
-        "app.api.v1.notifications.get_unread_notification_count",
-        return_value=0,
-    ), patch(
-        "app.api.v1.notifications.count_notifications",
-        return_value=0,
+    """Verify list notifications uses default limit."""
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.list_notifications",
+            return_value=[],
+        ) as mock_list,
+        patch(
+            "app.api.v1.notifications.get_unread_notification_count",
+            return_value=0,
+        ),
+        patch(
+            "app.api.v1.notifications.count_notifications",
+            return_value=0,
+        ),
     ):
         response = authenticated_client.get(
             "/api/v1/notifications",
@@ -92,6 +106,7 @@ def test_list_notifications_rejects_invalid_limit(
     authenticated_client,
     limit,
 ):
+    """Verify list notifications rejects invalid limit."""
     with authenticate_profile():
         response = authenticated_client.get(
             f"/api/v1/notifications?limit={limit}",
@@ -102,10 +117,14 @@ def test_list_notifications_rejects_invalid_limit(
 
 
 def test_get_unread_notification_count(authenticated_client):
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.get_unread_notification_count",
-        return_value=5,
-    ) as mock_unread:
+    """Verify get unread notification count."""
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.get_unread_notification_count",
+            return_value=5,
+        ) as mock_unread,
+    ):
         response = authenticated_client.get(
             "/api/v1/notifications/unread-count",
             headers={"Authorization": "Bearer valid-test-token"},
@@ -117,10 +136,14 @@ def test_get_unread_notification_count(authenticated_client):
 
 
 def test_mark_all_notifications_as_read(authenticated_client):
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.mark_all_notifications_as_read",
-        return_value=4,
-    ) as mock_mark_all:
+    """Verify mark all notifications as read."""
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.mark_all_notifications_as_read",
+            return_value=4,
+        ) as mock_mark_all,
+    ):
         response = authenticated_client.patch(
             "/api/v1/notifications/read-all",
             headers={"Authorization": "Bearer valid-test-token"},
@@ -132,16 +155,20 @@ def test_mark_all_notifications_as_read(authenticated_client):
 
 
 def test_mark_one_notification_as_read(authenticated_client):
+    """Verify mark one notification as read."""
     read_notification = {
         **NOTIFICATION_RESPONSE,
         "is_read": True,
         "read_at": "2026-11-29T12:05:00Z",
     }
 
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.mark_notification_as_read",
-        return_value=read_notification,
-    ) as mock_mark:
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.mark_notification_as_read",
+            return_value=read_notification,
+        ) as mock_mark,
+    ):
         response = authenticated_client.patch(
             "/api/v1/notifications/notification-123/read",
             headers={"Authorization": "Bearer valid-test-token"},
@@ -158,11 +185,15 @@ def test_mark_one_notification_as_read(authenticated_client):
 def test_mark_notification_returns_404_when_not_owned(
     authenticated_client,
 ):
+    """Verify mark notification returns 404 when not owned."""
     from app.modules.notifications.service import NotificationNotFoundError
 
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.mark_notification_as_read",
-        side_effect=NotificationNotFoundError(),
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.mark_notification_as_read",
+            side_effect=NotificationNotFoundError(),
+        ),
     ):
         response = authenticated_client.patch(
             "/api/v1/notifications/other-users-notification/read",
@@ -174,6 +205,7 @@ def test_mark_notification_returns_404_when_not_owned(
 
 
 def test_notifications_require_authentication(authenticated_client):
+    """Verify notifications require authentication."""
     response = authenticated_client.get(
         "/api/v1/notifications",
     )
@@ -183,9 +215,13 @@ def test_notifications_require_authentication(authenticated_client):
 
 
 def test_notifications_require_active_profile(authenticated_client):
-    with authenticate_profile(status="SUSPENDED"), patch(
-        "app.api.v1.notifications.list_notifications",
-    ) as mock_list:
+    """Verify notifications require active profile."""
+    with (
+        authenticate_profile(status="SUSPENDED"),
+        patch(
+            "app.api.v1.notifications.list_notifications",
+        ) as mock_list,
+    ):
         response = authenticated_client.get(
             "/api/v1/notifications",
             headers={"Authorization": "Bearer valid-test-token"},
@@ -196,8 +232,8 @@ def test_notifications_require_active_profile(authenticated_client):
     mock_list.assert_not_called()
 
 
-
 def test_get_my_notification_preferences(authenticated_client):
+    """Verify get my notification preferences."""
     expected = {
         "push_enabled": True,
         "enabled_types": {
@@ -213,10 +249,13 @@ def test_get_my_notification_preferences(authenticated_client):
         "updated_at": None,
     }
 
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.get_notification_preferences",
-        return_value=expected,
-    ) as mock_get:
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.get_notification_preferences",
+            return_value=expected,
+        ) as mock_get,
+    ):
         response = authenticated_client.get(
             "/api/v1/notifications/preferences",
             headers={"Authorization": "Bearer valid-test-token"},
@@ -229,6 +268,7 @@ def test_get_my_notification_preferences(authenticated_client):
 
 
 def test_update_my_notification_preferences(authenticated_client):
+    """Verify update my notification preferences."""
     expected = {
         "push_enabled": False,
         "enabled_types": {
@@ -244,10 +284,13 @@ def test_update_my_notification_preferences(authenticated_client):
         "updated_at": None,
     }
 
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.update_notification_preferences",
-        return_value=expected,
-    ) as mock_update:
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.update_notification_preferences",
+            return_value=expected,
+        ) as mock_update,
+    ):
         response = authenticated_client.patch(
             "/api/v1/notifications/preferences",
             json={
@@ -266,6 +309,7 @@ def test_update_my_notification_preferences(authenticated_client):
 
 
 def test_update_preferences_rejects_empty_payload(authenticated_client):
+    """Verify update preferences rejects empty payload."""
     with authenticate_profile():
         response = authenticated_client.patch(
             "/api/v1/notifications/preferences",
@@ -277,6 +321,7 @@ def test_update_preferences_rejects_empty_payload(authenticated_client):
 
 
 def test_preferences_require_authentication(authenticated_client):
+    """Verify preferences require authentication."""
     response = authenticated_client.get(
         "/api/v1/notifications/preferences",
     )
@@ -286,9 +331,13 @@ def test_preferences_require_authentication(authenticated_client):
 
 
 def test_preferences_require_active_profile(authenticated_client):
-    with authenticate_profile(status="SUSPENDED"), patch(
-        "app.api.v1.notifications.get_notification_preferences",
-    ) as mock_get:
+    """Verify preferences require active profile."""
+    with (
+        authenticate_profile(status="SUSPENDED"),
+        patch(
+            "app.api.v1.notifications.get_notification_preferences",
+        ) as mock_get,
+    ):
         response = authenticated_client.get(
             "/api/v1/notifications/preferences",
             headers={"Authorization": "Bearer valid-test-token"},

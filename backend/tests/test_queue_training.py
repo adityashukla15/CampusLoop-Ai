@@ -1,4 +1,6 @@
-﻿from datetime import datetime, timedelta, timezone
+"""Provide test queue training functionality and tests."""
+
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,6 +16,7 @@ BASE_TIME = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 
 def make_entry(index, **overrides):
+    """Perform the make entry operation."""
     joined_at = BASE_TIME + timedelta(hours=index)
 
     entry = {
@@ -31,10 +34,12 @@ def make_entry(index, **overrides):
 
 
 def make_entries(count=30):
+    """Perform the make entries operation."""
     return [make_entry(index) for index in range(count)]
 
 
 def test_prepare_dataset_includes_valid_completed_entries():
+    """Verify prepare dataset includes valid completed entries."""
     dataset = prepare_training_dataset(make_entries(3))
 
     assert len(dataset) == 3
@@ -43,6 +48,7 @@ def test_prepare_dataset_includes_valid_completed_entries():
 
 
 def test_prepare_dataset_excludes_non_completed_entries():
+    """Verify prepare dataset excludes non completed entries."""
     entries = make_entries(2)
     entries[0]["status"] = "CANCELLED"
 
@@ -52,6 +58,7 @@ def test_prepare_dataset_excludes_non_completed_entries():
 
 
 def test_prepare_dataset_excludes_legacy_entries():
+    """Verify prepare dataset excludes legacy entries."""
     entry = make_entry(0)
     del entry["queueLoadAtJoin"]
 
@@ -59,6 +66,7 @@ def test_prepare_dataset_excludes_legacy_entries():
 
 
 def test_prepare_dataset_excludes_invalid_timestamps():
+    """Verify prepare dataset excludes invalid timestamps."""
     entry = make_entry(0)
     entry["startedAt"] = entry["joinedAt"] - timedelta(minutes=1)
 
@@ -66,6 +74,7 @@ def test_prepare_dataset_excludes_invalid_timestamps():
 
 
 def test_prepare_dataset_excludes_invalid_features():
+    """Verify prepare dataset excludes invalid features."""
     entry = make_entry(0)
     entry["joinedHourUtc"] = 24
 
@@ -73,6 +82,7 @@ def test_prepare_dataset_excludes_invalid_features():
 
 
 def test_prepare_dataset_rejects_boolean_features():
+    """Verify prepare dataset rejects boolean features."""
     entry = make_entry(0)
     entry["queueLoadAtJoin"] = True
 
@@ -80,6 +90,7 @@ def test_prepare_dataset_rejects_boolean_features():
 
 
 def test_prepare_dataset_sorts_records_chronologically():
+    """Verify prepare dataset sorts records chronologically."""
     entries = [
         make_entry(2),
         make_entry(0),
@@ -88,9 +99,7 @@ def test_prepare_dataset_sorts_records_chronologically():
 
     dataset = prepare_training_dataset(entries)
 
-    assert [
-        record["joined_at"] for record in dataset
-    ] == [
+    assert [record["joined_at"] for record in dataset] == [
         BASE_TIME,
         BASE_TIME + timedelta(hours=1),
         BASE_TIME + timedelta(hours=2),
@@ -103,9 +112,9 @@ def test_training_stops_when_records_are_insufficient(
     mock_firestore,
     mock_model,
 ):
+    """Verify training stops when records are insufficient."""
     snapshots = [
-        MagicMock(to_dict=lambda entry=entry: entry)
-        for entry in make_entries(29)
+        MagicMock(to_dict=lambda entry=entry: entry) for entry in make_entries(29)
     ]
 
     entries_collection = MagicMock()
@@ -128,11 +137,11 @@ def test_training_uses_chronological_split(
     mock_model_class,
     mock_evaluation,
 ):
+    """Verify training uses chronological split."""
     entries = make_entries(30)
 
     snapshots = [
-        MagicMock(to_dict=lambda entry=entry: entry)
-        for entry in reversed(entries)
+        MagicMock(to_dict=lambda entry=entry: entry) for entry in reversed(entries)
     ]
 
     collection = MagicMock()
@@ -171,9 +180,9 @@ def test_training_rejects_model_that_fails_evaluation(
     mock_model_class,
     mock_evaluation,
 ):
+    """Verify training rejects model that fails evaluation."""
     snapshots = [
-        MagicMock(to_dict=lambda entry=entry: entry)
-        for entry in make_entries(30)
+        MagicMock(to_dict=lambda entry=entry: entry) for entry in make_entries(30)
     ]
 
     collection = MagicMock()

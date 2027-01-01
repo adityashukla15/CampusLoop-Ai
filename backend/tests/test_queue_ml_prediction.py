@@ -1,4 +1,6 @@
-﻿from unittest.mock import MagicMock, patch
+"""Provide test queue ml prediction functionality and tests."""
+
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -10,6 +12,7 @@ from app.modules.queues.prediction_service import (
 @patch("app.modules.queues.prediction_service.datetime")
 @patch("app.modules.queues.prediction_service.load_approved_model")
 def test_approved_model_predicts_wait_minutes(mock_loader, mock_datetime):
+    """Verify approved model predicts wait minutes."""
     mock_datetime.now.return_value.hour = 10
     mock_datetime.now.return_value.weekday.return_value = 2
 
@@ -30,6 +33,7 @@ def test_approved_model_predicts_wait_minutes(mock_loader, mock_datetime):
 
 @patch("app.modules.queues.prediction_service.load_approved_model")
 def test_missing_model_returns_none(mock_loader):
+    """Verify missing model returns none."""
     mock_loader.return_value = None
 
     result = _predict_with_approved_model("queue-123", 4, 5)
@@ -42,15 +46,19 @@ def test_missing_model_returns_none(mock_loader):
     side_effect=RuntimeError("artifact unavailable"),
 )
 def test_model_loading_failure_returns_none(mock_loader):
+    """Verify model loading failure returns none."""
     result = _predict_with_approved_model("queue-123", 4, 5)
 
     assert result is None
     mock_loader.assert_called_once_with("queue-123")
 
 
-@pytest.mark.parametrize("prediction", [-10.0, float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize(
+    "prediction", [-10.0, float("nan"), float("inf"), float("-inf")]
+)
 @patch("app.modules.queues.prediction_service.load_approved_model")
 def test_invalid_model_prediction_returns_none(mock_loader, prediction):
+    """Verify invalid model prediction returns none."""
     model = MagicMock()
     model.predict.return_value = [prediction]
     mock_loader.return_value = {"model": model}
@@ -62,6 +70,7 @@ def test_invalid_model_prediction_returns_none(mock_loader, prediction):
 
 @patch("app.modules.queues.prediction_service.load_approved_model")
 def test_model_exception_returns_none(mock_loader):
+    """Verify model exception returns none."""
     model = MagicMock()
     model.predict.side_effect = RuntimeError("Model prediction failed")
     mock_loader.return_value = {"model": model}

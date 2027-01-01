@@ -1,4 +1,6 @@
-﻿from typing import Any
+"""Provide service application functionality."""
+
+from typing import Any
 
 from firebase_admin import firestore
 from google.api_core.exceptions import AlreadyExists
@@ -12,10 +14,14 @@ AUDIT_COLLECTION = "audit_logs"
 
 
 class AdminTargetNotFoundError(Exception):
+    """Represent AdminTargetNotFoundError data and behavior."""
+
     pass
 
 
 class AdminSelfRoleChangeError(Exception):
+    """Represent AdminSelfRoleChangeError data and behavior."""
+
     pass
 
 
@@ -107,11 +113,8 @@ def list_admin_users(
     unassigned: bool = False,
     start_after: str | None = None,
 ) -> list[dict[str, Any]]:
-    if (
-        isinstance(limit, bool)
-        or not isinstance(limit, int)
-        or not 1 <= limit <= 100
-    ):
+    """List admin users."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("User limit must be between 1 and 100.")
 
     db = get_firestore_client()
@@ -148,12 +151,14 @@ def list_admin_users(
         if unassigned and profile.get("campusId"):
             continue
         if needle:
-            searchable = " ".join([
-                str(profile.get("uid", "")),
-                str(profile.get("email", "")),
-                str(profile.get("displayName", "")),
-                str(profile.get("department", "")),
-            ]).lower()
+            searchable = " ".join(
+                [
+                    str(profile.get("uid", "")),
+                    str(profile.get("email", "")),
+                    str(profile.get("displayName", "")),
+                    str(profile.get("department", "")),
+                ]
+            ).lower()
             if needle not in searchable:
                 continue
         users.append(profile)
@@ -162,6 +167,7 @@ def list_admin_users(
 
 
 def get_admin_user(target_uid: str) -> dict[str, Any] | None:
+    """Return admin user."""
     db = get_firestore_client()
     snapshot = db.collection(USERS_COLLECTION).document(target_uid).get()
     if not snapshot.exists:
@@ -174,6 +180,7 @@ def update_admin_user(
     actor_uid: str,
     updates: dict[str, Any],
 ) -> dict[str, Any]:
+    """Update admin user."""
     db = get_firestore_client()
     user_ref = db.collection(USERS_COLLECTION).document(target_uid)
     snapshot = user_ref.get()
@@ -197,17 +204,19 @@ def update_admin_user(
 
     user_ref.update(firestore_updates)
 
-    db.collection(AUDIT_COLLECTION).document().set({
-        "action": "ADMIN_USER_UPDATED",
-        "actorUid": actor_uid,
-        "targetUid": target_uid,
-        "changes": updates,
-        "previous": {
-            "role": current.get("role"),
-            "status": current.get("status"),
-        },
-        "createdAt": firestore.SERVER_TIMESTAMP,
-    })
+    db.collection(AUDIT_COLLECTION).document().set(
+        {
+            "action": "ADMIN_USER_UPDATED",
+            "actorUid": actor_uid,
+            "targetUid": target_uid,
+            "changes": updates,
+            "previous": {
+                "role": current.get("role"),
+                "status": current.get("status"),
+            },
+            "createdAt": firestore.SERVER_TIMESTAMP,
+        }
+    )
 
     updated = user_ref.get()
     return updated.to_dict() or current

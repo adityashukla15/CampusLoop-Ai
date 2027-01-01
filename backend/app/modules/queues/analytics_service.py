@@ -1,4 +1,6 @@
-﻿from collections import defaultdict
+"""Provide analytics service application functionality."""
+
+from collections import defaultdict
 from datetime import datetime, time, timedelta, timezone
 from typing import Any
 
@@ -14,6 +16,7 @@ QUEUE_ENTRIES_COLLECTION = "queue_entries"
 
 
 def _as_utc_datetime(value: Any) -> datetime | None:
+    """Perform the as utc datetime operation."""
     if not isinstance(value, datetime):
         return None
 
@@ -24,6 +27,7 @@ def _as_utc_datetime(value: Any) -> datetime | None:
 
 
 def _average(values: list[float]) -> float | None:
+    """Perform the average operation."""
     if not values:
         return None
 
@@ -126,16 +130,16 @@ def aggregate_queue_analytics(
         day = (current_time.date() - timedelta(days=offset)).isoformat()
         bucket = daily_buckets[day]
 
-        daily_stats.append({
-            "date": day,
-            "total_entries": bucket["total_entries"],
-            "completed_count": bucket["completed_count"],
-            "cancelled_count": bucket["cancelled_count"],
-            "average_wait_seconds": _average(bucket["wait_durations"]),
-            "average_service_seconds": _average(
-                bucket["service_durations"]
-            ),
-        })
+        daily_stats.append(
+            {
+                "date": day,
+                "total_entries": bucket["total_entries"],
+                "completed_count": bucket["completed_count"],
+                "cancelled_count": bucket["cancelled_count"],
+                "average_wait_seconds": _average(bucket["wait_durations"]),
+                "average_service_seconds": _average(bucket["service_durations"]),
+            }
+        )
 
     total_entries = len(filtered_entries)
 
@@ -155,7 +159,9 @@ def aggregate_queue_analytics(
         "completion_rate_percent": round(
             completed_count / total_entries * 100,
             2,
-        ) if total_entries else 0.0,
+        )
+        if total_entries
+        else 0.0,
         "hourly_distribution": hourly_distribution,
         "daily_stats": daily_stats,
     }
@@ -177,11 +183,7 @@ def get_queue_analytics(
 
     db = get_firestore_client()
 
-    queue_snapshot = (
-        db.collection(QUEUES_COLLECTION)
-        .document(queue_id)
-        .get()
-    )
+    queue_snapshot = db.collection(QUEUES_COLLECTION).document(queue_id).get()
 
     if not queue_snapshot.exists:
         raise QueueNotFoundError("Queue does not exist.")
@@ -190,9 +192,7 @@ def get_queue_analytics(
     queue_campus_id = queue_data.get("campusId")
 
     if campus_id is not None and queue_campus_id != campus_id:
-        raise QueueCampusMismatchError(
-            "Queue belongs to another campus."
-        )
+        raise QueueCampusMismatchError("Queue belongs to another campus.")
 
     entries = (
         db.collection(QUEUE_ENTRIES_COLLECTION)

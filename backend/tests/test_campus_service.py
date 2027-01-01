@@ -1,4 +1,6 @@
-﻿from datetime import datetime, timezone
+"""Provide test campus service functionality and tests."""
+
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -32,6 +34,7 @@ NOW = datetime.now(timezone.utc)
 
 
 def make_campus_document():
+    """Perform the make campus document operation."""
     return {
         "name": "Techno India University",
         "code": "TIU-001",
@@ -47,6 +50,7 @@ def make_campus_document():
 
 @pytest.fixture
 def mock_firestore():
+    """Perform the mock firestore operation."""
     db = MagicMock()
 
     campus_collection = MagicMock()
@@ -59,6 +63,7 @@ def mock_firestore():
     code_collection.document.return_value = MagicMock()
 
     def get_collection(name):
+        """Return collection."""
         if name == "campuses":
             return campus_collection
         if name == "campus_codes":
@@ -81,6 +86,7 @@ def mock_firestore():
 
 
 def test_create_campus_successfully(mock_firestore):
+    """Verify create campus successfully."""
     db, _, code_collection, campus_ref = mock_firestore
 
     code_ref = code_collection.document.return_value
@@ -107,6 +113,7 @@ def test_create_campus_successfully(mock_firestore):
 
 
 def test_create_rejects_duplicate_campus_code(mock_firestore):
+    """Verify create rejects duplicate campus code."""
     db, _, code_collection, _ = mock_firestore
 
     code_ref = code_collection.document.return_value
@@ -123,6 +130,7 @@ def test_create_rejects_duplicate_campus_code(mock_firestore):
 
 
 def test_get_existing_campus(mock_firestore):
+    """Verify get existing campus."""
     _, _, _, campus_ref = mock_firestore
 
     snapshot = MagicMock()
@@ -138,6 +146,7 @@ def test_get_existing_campus(mock_firestore):
 
 
 def test_get_missing_campus(mock_firestore):
+    """Verify get missing campus."""
     _, _, _, campus_ref = mock_firestore
 
     snapshot = MagicMock()
@@ -148,6 +157,7 @@ def test_get_missing_campus(mock_firestore):
 
 
 def test_list_active_campuses(mock_firestore):
+    """Verify list active campuses."""
     _, campus_collection, _, _ = mock_firestore
 
     query = campus_collection
@@ -169,6 +179,7 @@ def test_list_active_campuses(mock_firestore):
 
 
 def test_update_campus_successfully(mock_firestore):
+    """Verify update campus successfully."""
     db, _, _, campus_ref = mock_firestore
 
     existing_snapshot = MagicMock()
@@ -200,6 +211,7 @@ def test_update_campus_successfully(mock_firestore):
 
 
 def test_update_rejects_duplicate_campus_code(mock_firestore):
+    """Verify update rejects duplicate campus code."""
     db, _, code_collection, campus_ref = mock_firestore
 
     existing_snapshot = MagicMock()
@@ -225,6 +237,7 @@ def test_update_rejects_duplicate_campus_code(mock_firestore):
 
 
 def test_update_missing_campus(mock_firestore):
+    """Verify update missing campus."""
     _, _, _, campus_ref = mock_firestore
 
     snapshot = MagicMock()
@@ -236,11 +249,13 @@ def test_update_missing_campus(mock_firestore):
 
 
 def test_update_rejects_empty_data():
+    """Verify update rejects empty data."""
     with pytest.raises(ValueError):
         update_campus("campus-123", {})
 
 
 def test_update_changes_campus_code(mock_firestore):
+    """Verify update changes campus code."""
     db, _, code_collection, campus_ref = mock_firestore
 
     existing_snapshot = MagicMock()
@@ -282,14 +297,17 @@ def test_update_changes_campus_code(mock_firestore):
     assert transaction.set.call_count == 1
     transaction.update.assert_called_once()
 
+
 @pytest.fixture
 def mock_assignment_firestore():
+    """Perform the mock assignment firestore operation."""
     db = MagicMock()
 
     campus_ref = MagicMock()
     user_ref = MagicMock()
 
     def get_collection(name):
+        """Return collection."""
         collection = MagicMock()
 
         if name == "campuses":
@@ -319,6 +337,7 @@ def mock_assignment_firestore():
 
 
 def test_assign_user_to_campus_successfully(mock_assignment_firestore):
+    """Verify assign user to campus successfully."""
     from app.modules.campuses.service import assign_user_to_campus
 
     db, campus_ref, user_ref = mock_assignment_firestore
@@ -369,6 +388,7 @@ def test_assign_user_to_campus_successfully(mock_assignment_firestore):
 
 
 def test_assign_user_to_missing_campus(mock_assignment_firestore):
+    """Verify assign user to missing campus."""
     from app.modules.campuses.service import (
         CampusNotFoundError,
         assign_user_to_campus,
@@ -387,6 +407,7 @@ def test_assign_user_to_missing_campus(mock_assignment_firestore):
 
 
 def test_assign_user_to_inactive_campus(mock_assignment_firestore):
+    """Verify assign user to inactive campus."""
     from app.modules.campuses.service import (
         CampusInactiveError,
         assign_user_to_campus,
@@ -410,6 +431,7 @@ def test_assign_user_to_inactive_campus(mock_assignment_firestore):
 
 
 def test_assign_missing_user(mock_assignment_firestore):
+    """Verify assign missing user."""
     from app.modules.campuses.service import (
         UserNotFoundError,
         assign_user_to_campus,

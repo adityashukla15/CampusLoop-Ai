@@ -1,1 +1,1 @@
-﻿
+"""Provide init application functionality."""

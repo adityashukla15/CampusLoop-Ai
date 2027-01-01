@@ -1,4 +1,6 @@
-﻿from datetime import datetime, timedelta, timezone
+"""Provide test phase10 schemas functionality and tests."""
+
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from pydantic import ValidationError
@@ -17,12 +19,15 @@ from app.modules.events.schemas import EventCreate, EventUpdate
 
 
 def future_datetime(hours=2):
+    """Perform the future datetime operation."""
     return datetime.now(timezone.utc) + timedelta(hours=hours)
 
 
 # ANNOUNCEMENT TESTS
 
+
 def test_announcement_create_defaults():
+    """Verify announcement create defaults."""
     data = AnnouncementCreate(
         title="Semester examination",
         body="Examination timetable has been published.",
@@ -54,6 +59,7 @@ def test_announcement_create_defaults():
     ],
 )
 def test_announcement_create_accepts_current_and_legacy_categories(category):
+    """Verify announcement create accepts current and legacy categories."""
     data = AnnouncementCreate(
         title="Important Notice",
         body="Please check the campus portal.",
@@ -64,6 +70,7 @@ def test_announcement_create_accepts_current_and_legacy_categories(category):
 
 
 def test_announcement_create_accepts_admin_as_a_target_role():
+    """Verify announcement create accepts admin as a target role."""
     data = AnnouncementCreate(
         title="Administrator Notice",
         body="This notice includes administrators.",
@@ -74,6 +81,7 @@ def test_announcement_create_accepts_admin_as_a_target_role():
 
 
 def test_announcement_create_normalizes_text():
+    """Verify announcement create normalizes text."""
     data = AnnouncementCreate(
         title="  Important Notice  ",
         body="  Please check the portal.  ",
@@ -84,6 +92,7 @@ def test_announcement_create_normalizes_text():
 
 
 def test_announcement_create_rejects_empty_target_roles():
+    """Verify announcement create rejects empty target roles."""
     with pytest.raises(ValidationError):
         AnnouncementCreate(
             title="Important Notice",
@@ -93,6 +102,7 @@ def test_announcement_create_rejects_empty_target_roles():
 
 
 def test_announcement_create_rejects_naive_expiry():
+    """Verify announcement create rejects naive expiry."""
     with pytest.raises(ValidationError):
         AnnouncementCreate(
             title="Important Notice",
@@ -102,6 +112,7 @@ def test_announcement_create_rejects_naive_expiry():
 
 
 def test_announcement_create_rejects_past_expiry():
+    """Verify announcement create rejects past expiry."""
     with pytest.raises(ValidationError):
         AnnouncementCreate(
             title="Important Notice",
@@ -111,6 +122,7 @@ def test_announcement_create_rejects_past_expiry():
 
 
 def test_announcement_create_rejects_unknown_fields():
+    """Verify announcement create rejects unknown fields."""
     with pytest.raises(ValidationError):
         AnnouncementCreate(
             title="Important Notice",
@@ -120,21 +132,25 @@ def test_announcement_create_rejects_unknown_fields():
 
 
 def test_announcement_update_rejects_empty_payload():
+    """Verify announcement update rejects empty payload."""
     with pytest.raises(ValidationError):
         AnnouncementUpdate()
 
 
 def test_announcement_update_rejects_null_title():
+    """Verify announcement update rejects null title."""
     with pytest.raises(ValidationError):
         AnnouncementUpdate(title=None)
 
 
 def test_announcement_update_rejects_empty_target_roles():
+    """Verify announcement update rejects empty target roles."""
     with pytest.raises(ValidationError):
         AnnouncementUpdate(target_roles=[])
 
 
 def test_announcement_update_allows_clearing_expiry():
+    """Verify announcement update allows clearing expiry."""
     data = AnnouncementUpdate(expires_at=None)
     assert "expires_at" in data.model_fields_set
     assert data.expires_at is None
@@ -142,7 +158,9 @@ def test_announcement_update_allows_clearing_expiry():
 
 # EVENT TESTS
 
+
 def test_event_create_valid_payload():
+    """Verify event create valid payload."""
     data = EventCreate(
         title="AI Workshop",
         description="A practical AI workshop for students.",
@@ -160,6 +178,7 @@ def test_event_create_valid_payload():
 
 
 def test_event_create_rejects_end_before_start():
+    """Verify event create rejects end before start."""
     with pytest.raises(ValidationError):
         EventCreate(
             title="AI Workshop",
@@ -171,6 +190,7 @@ def test_event_create_rejects_end_before_start():
 
 
 def test_event_create_rejects_registration_deadline_after_start():
+    """Verify event create rejects registration deadline after start."""
     with pytest.raises(ValidationError):
         EventCreate(
             title="AI Workshop",
@@ -183,6 +203,7 @@ def test_event_create_rejects_registration_deadline_after_start():
 
 
 def test_event_create_rejects_past_start():
+    """Verify event create rejects past start."""
     with pytest.raises(ValidationError):
         EventCreate(
             title="AI Workshop",
@@ -194,6 +215,7 @@ def test_event_create_rejects_past_start():
 
 
 def test_event_create_rejects_naive_datetime():
+    """Verify event create rejects naive datetime."""
     with pytest.raises(ValidationError):
         EventCreate(
             title="AI Workshop",
@@ -205,6 +227,7 @@ def test_event_create_rejects_naive_datetime():
 
 
 def test_event_create_rejects_zero_capacity():
+    """Verify event create rejects zero capacity."""
     with pytest.raises(ValidationError):
         EventCreate(
             title="AI Workshop",
@@ -217,21 +240,25 @@ def test_event_create_rejects_zero_capacity():
 
 
 def test_event_update_rejects_empty_payload():
+    """Verify event update rejects empty payload."""
     with pytest.raises(ValidationError):
         EventUpdate()
 
 
 def test_event_update_rejects_null_start():
+    """Verify event update rejects null start."""
     with pytest.raises(ValidationError):
         EventUpdate(starts_at=None)
 
 
 def test_event_update_rejects_unknown_fields():
+    """Verify event update rejects unknown fields."""
     with pytest.raises(ValidationError):
         EventUpdate(created_by="attacker")
 
 
 def test_event_update_allows_clearing_capacity():
+    """Verify event update allows clearing capacity."""
     data = EventUpdate(capacity=None)
     assert "capacity" in data.model_fields_set
     assert data.capacity is None

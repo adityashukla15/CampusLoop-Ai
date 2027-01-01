@@ -1,3 +1,5 @@
+"""Provide test postgres notification delivery functionality and tests."""
+
 import asyncio
 import json
 import os
@@ -44,6 +46,7 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture(autouse=True)
 def enable_fcm(monkeypatch):
+    """Perform the enable fcm operation."""
     monkeypatch.setattr(settings, "FCM_ENABLED", True)
     monkeypatch.setattr(settings, "WEB_PUSH_ENABLED", False)
     monkeypatch.setattr(settings, "DEVICE_SUBSCRIPTION_ENCRYPTION_KEY", None)
@@ -51,6 +54,7 @@ def enable_fcm(monkeypatch):
 
 @pytest.fixture
 def db_engine():
+    """Perform the db engine operation."""
     engine = create_async_engine(DATABASE_URL, poolclass=NullPool, pool_pre_ping=True)
     yield engine
     asyncio.run(engine.dispose())
@@ -58,6 +62,7 @@ def db_engine():
 
 @pytest.fixture(autouse=True)
 def use_test_session_factory(db_engine, monkeypatch):
+    """Perform the use test session factory operation."""
     session_factory = async_sessionmaker(db_engine, expire_on_commit=False)
     monkeypatch.setattr(
         worker,
@@ -72,6 +77,7 @@ async def _create_outbox_item(
     preferences=None,
     provider="FCM",
 ):
+    """Create outbox item."""
     token = f"synthetic-device-token-{uuid4().hex}"
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as session:
@@ -101,15 +107,21 @@ async def _create_outbox_item(
         }
         if provider == "WEB_PUSH":
             endpoint = f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}"
-            subscription = json.dumps({
-                "endpoint": endpoint,
-                "expirationTime": None,
-                "keys": {"p256dh": "synthetic-p256dh", "auth": "synthetic-auth"},
-            })
-            device_values.update({
-                "token_hash": sha256(endpoint.encode()).hexdigest(),
-                "encrypted_subscription": encrypt_device_token(subscription, settings),
-            })
+            subscription = json.dumps(
+                {
+                    "endpoint": endpoint,
+                    "expirationTime": None,
+                    "keys": {"p256dh": "synthetic-p256dh", "auth": "synthetic-auth"},
+                }
+            )
+            device_values.update(
+                {
+                    "token_hash": sha256(endpoint.encode()).hexdigest(),
+                    "encrypted_subscription": encrypt_device_token(
+                        subscription, settings
+                    ),
+                }
+            )
         else:
             device_values["encrypted_token"] = encrypt_device_token(token, settings)
         device = UserDevice(
@@ -138,23 +150,29 @@ async def _create_outbox_item(
 
 
 async def _read_delivery_state(engine, outbox_id, device_id):
+    """Perform the read delivery state operation."""
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as session:
         outbox = await session.get(NotificationOutbox, outbox_id)
         device = await session.get(UserDevice, device_id)
         deliveries = (
-            await session.execute(
-                select(NotificationDelivery).where(
-                    NotificationDelivery.outbox_id == outbox_id
+            (
+                await session.execute(
+                    select(NotificationDelivery).where(
+                        NotificationDelivery.outbox_id == outbox_id
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         return outbox, device, deliveries
 
 
 def test_unconfirmed_provider_results_retry_then_fail_without_false_success(
     db_engine, monkeypatch
 ):
+    """Verify unconfirmed provider results retry then fail without false success."""
     monkeypatch.setattr(
         settings,
         "FCM_DEVICE_TOKEN_ENCRYPTION_KEY",
@@ -162,6 +180,7 @@ def test_unconfirmed_provider_results_retry_then_fail_without_false_success(
     )
 
     async def exercise():
+        """Perform the exercise operation."""
         outbox_id, device_id, expected_token = await _create_outbox_item(
             db_engine,
             max_attempts=2,
@@ -169,6 +188,7 @@ def test_unconfirmed_provider_results_retry_then_fail_without_false_success(
         observed_tokens = []
 
         def provider(token, _title, _body, _data):
+            """Perform the provider operation."""
             observed_tokens.append(token)
             return {"status": "accepted", "provider_message_id": "not-confirmed"}
 
@@ -198,6 +218,7 @@ def test_unconfirmed_provider_results_retry_then_fail_without_false_success(
 
 
 def test_worker_marks_sent_only_after_explicit_provider_success(db_engine, monkeypatch):
+    """Verify worker marks sent only after explicit provider success."""
     monkeypatch.setattr(
         settings,
         "FCM_DEVICE_TOKEN_ENCRYPTION_KEY",
@@ -205,6 +226,7 @@ def test_worker_marks_sent_only_after_explicit_provider_success(db_engine, monke
     )
 
     async def exercise():
+        """Perform the exercise operation."""
         outbox_id, device_id, _ = await _create_outbox_item(db_engine)
         result = await worker.process_postgres_notification_outbox(
             1,
@@ -227,6 +249,7 @@ def test_worker_marks_sent_only_after_explicit_provider_success(db_engine, monke
 
 
 def test_worker_deactivates_recognized_unregistered_tokens(db_engine, monkeypatch):
+    """Verify worker deactivates recognized unregistered tokens."""
     monkeypatch.setattr(
         settings,
         "FCM_DEVICE_TOKEN_ENCRYPTION_KEY",
@@ -234,12 +257,16 @@ def test_worker_deactivates_recognized_unregistered_tokens(db_engine, monkeypatc
     )
 
     class ProviderError(Exception):
+        """Represent ProviderError data and behavior."""
+
         code = "messaging/registration-token-not-registered"
 
     async def exercise():
+        """Perform the exercise operation."""
         outbox_id, device_id, _ = await _create_outbox_item(db_engine)
 
         def provider(_token, _title, _body, _data):
+            """Perform the provider operation."""
             raise ProviderError()
 
         result = await worker.process_postgres_notification_outbox(1, provider)
@@ -258,6 +285,7 @@ def test_worker_deactivates_recognized_unregistered_tokens(db_engine, monkeypatc
 
 
 def test_worker_retries_when_provider_is_unavailable(db_engine, monkeypatch, caplog):
+    """Verify worker retries when provider is unavailable."""
     monkeypatch.setattr(
         settings,
         "FCM_DEVICE_TOKEN_ENCRYPTION_KEY",
@@ -269,6 +297,7 @@ def test_worker_retries_when_provider_is_unavailable(db_engine, monkeypatch, cap
     )
 
     async def exercise():
+        """Perform the exercise operation."""
         outbox_id, device_id, _ = await _create_outbox_item(db_engine)
         result = await worker.process_postgres_notification_outbox(1)
         outbox, _, deliveries = await _read_delivery_state(
@@ -291,6 +320,7 @@ def test_worker_delivers_web_push_subscription_through_provider_adapter(
     db_engine,
     monkeypatch,
 ):
+    """Verify worker delivers web push subscription through provider adapter."""
     encryption_key = "synthetic-web-push-worker-key-at-least-32-bytes"
     monkeypatch.setattr(settings, "DEVICE_SUBSCRIPTION_ENCRYPTION_KEY", encryption_key)
     monkeypatch.setattr(settings, "WEB_PUSH_ENABLED", True)
@@ -299,14 +329,18 @@ def test_worker_delivers_web_push_subscription_through_provider_adapter(
     monkeypatch.setattr(settings, "WEB_PUSH_SUBJECT", "mailto:test@example.invalid")
 
     class MockWebPushProvider:
+        """Represent MockWebPushProvider data and behavior."""
+
         def __init__(self):
             self.subscriptions = []
 
         def send(self, subscription, title, body, data):
+            """Perform the send operation."""
             self.subscriptions.append((subscription, title, body, data))
             return {"status": "sent", "provider_message_id": None}
 
     async def exercise():
+        """Perform the exercise operation."""
         outbox_id, device_id, _ = await _create_outbox_item(
             db_engine,
             provider="WEB_PUSH",
@@ -339,6 +373,7 @@ def test_expired_web_push_subscription_is_deactivated_without_retry(
     db_engine,
     monkeypatch,
 ):
+    """Verify expired web push subscription is deactivated without retry."""
     monkeypatch.setattr(
         settings,
         "DEVICE_SUBSCRIPTION_ENCRYPTION_KEY",
@@ -346,7 +381,10 @@ def test_expired_web_push_subscription_is_deactivated_without_retry(
     )
 
     class ExpiredProvider:
+        """Represent ExpiredProvider data and behavior."""
+
         def send(self, *_args):
+            """Perform the send operation."""
             raise worker.ProviderError(
                 "WEB_PUSH_SUBSCRIPTION_EXPIRED",
                 retryable=False,
@@ -354,6 +392,7 @@ def test_expired_web_push_subscription_is_deactivated_without_retry(
             )
 
     async def exercise():
+        """Perform the exercise operation."""
         outbox_id, device_id, _ = await _create_outbox_item(
             db_engine,
             provider="WEB_PUSH",
@@ -379,10 +418,12 @@ def test_partial_delivery_retries_only_devices_without_prior_success(
     db_engine,
     monkeypatch,
 ):
+    """Verify partial delivery retries only devices without prior success."""
     encryption_key = "synthetic-partial-delivery-key-at-least-32-bytes"
     monkeypatch.setattr(settings, "FCM_DEVICE_TOKEN_ENCRYPTION_KEY", encryption_key)
 
     async def exercise():
+        """Perform the exercise operation."""
         outbox_id, device_a_id, token_a = await _create_outbox_item(db_engine)
         token_b = f"synthetic-device-token-b-{uuid4().hex}"
         token_c = f"synthetic-device-token-c-{uuid4().hex}"
@@ -404,10 +445,12 @@ def test_partial_delivery_retries_only_devices_without_prior_success(
                 platform=DevicePlatform.WEB,
                 is_active=True,
             )
-            session.add_all([
-                device_b,
-                device_c,
-            ])
+            session.add_all(
+                [
+                    device_b,
+                    device_c,
+                ]
+            )
             await session.flush()
             device_b_id, device_c_id = device_b.id, device_c.id
             await session.commit()
@@ -415,7 +458,10 @@ def test_partial_delivery_retries_only_devices_without_prior_success(
         calls = {token_a: 0, token_b: 0}
 
         class PartialProvider:
+            """Represent PartialProvider data and behavior."""
+
             def send(self, subscription, _title, _body, _data):
+                """Perform the send operation."""
                 token = subscription["token"]
                 calls[token] += 1
                 if token == token_b and calls[token] == 1:
@@ -437,7 +483,12 @@ def test_partial_delivery_retries_only_devices_without_prior_success(
         assert outbox.sent_at is not None
         assert len(deliveries) == 3
         assert sum(item.status == "SENT" for item in deliveries) == 1
-        assert sum(item.error_code == "PUSH_PROVIDER_NOT_CONFIGURED" for item in deliveries) == 1
+        assert (
+            sum(
+                item.error_code == "PUSH_PROVIDER_NOT_CONFIGURED" for item in deliveries
+            )
+            == 1
+        )
 
         async with factory() as session:
             outbox = await session.get(NotificationOutbox, outbox_id)
@@ -459,7 +510,9 @@ def test_partial_delivery_retries_only_devices_without_prior_success(
         assert calls == {token_a: 1, token_b: 2}
         statuses_by_device = {}
         for delivery in deliveries:
-            statuses_by_device.setdefault(delivery.device_id, []).append(delivery.status)
+            statuses_by_device.setdefault(delivery.device_id, []).append(
+                delivery.status
+            )
         assert sorted(statuses_by_device[device_a_id]) == ["SENT"]
         assert sorted(statuses_by_device[device_b_id]) == ["FAILED", "SENT"]
         assert sorted(statuses_by_device[device_c_id]) == ["FAILED", "FAILED"]
@@ -469,6 +522,7 @@ def test_partial_delivery_retries_only_devices_without_prior_success(
 
 
 def test_concurrent_workers_claim_an_outbox_row_only_once(db_engine, monkeypatch):
+    """Verify concurrent workers claim an outbox row only once."""
     monkeypatch.setattr(
         settings,
         "FCM_DEVICE_TOKEN_ENCRYPTION_KEY",
@@ -478,20 +532,21 @@ def test_concurrent_workers_claim_an_outbox_row_only_once(db_engine, monkeypatch
     calls_lock = threading.Lock()
 
     def provider(_token, _title, _body, _data):
+        """Perform the provider operation."""
         with calls_lock:
             calls.append("called")
         time.sleep(0.25)
         return {"status": "sent"}
 
     async def create_job():
+        """Create job."""
         return await _create_outbox_item(db_engine)
 
     outbox_id, device_id, _ = asyncio.run(create_job())
 
     def run_batch():
-        return asyncio.run(
-            worker.process_postgres_notification_outbox(1, provider)
-        )
+        """Perform the run batch operation."""
+        return asyncio.run(worker.process_postgres_notification_outbox(1, provider))
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         results = list(executor.map(lambda _index: run_batch(), range(2)))
@@ -506,7 +561,10 @@ def test_concurrent_workers_claim_an_outbox_row_only_once(db_engine, monkeypatch
     assert len(deliveries) == 1
 
 
-def test_worker_suppresses_push_when_user_preferences_disable_it(db_engine, monkeypatch):
+def test_worker_suppresses_push_when_user_preferences_disable_it(
+    db_engine, monkeypatch
+):
+    """Verify worker suppresses push when user preferences disable it."""
     monkeypatch.setattr(
         settings,
         "FCM_DEVICE_TOKEN_ENCRYPTION_KEY",
@@ -514,12 +572,14 @@ def test_worker_suppresses_push_when_user_preferences_disable_it(db_engine, monk
     )
 
     async def exercise():
+        """Perform the exercise operation."""
         outbox_id, device_id, _ = await _create_outbox_item(
             db_engine,
             preferences={"push_enabled": False, "enabled_types": {}},
         )
 
         def unexpected_provider_call(*_args):
+            """Perform the unexpected provider call operation."""
             raise AssertionError("Suppressed push must not call the provider.")
 
         result = await worker.process_postgres_notification_outbox(

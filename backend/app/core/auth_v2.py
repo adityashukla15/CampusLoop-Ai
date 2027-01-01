@@ -1,3 +1,5 @@
+"""Provide auth v2 application functionality."""
+
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -20,10 +22,13 @@ password_hasher = PasswordHasher(
 
 
 class AuthV2ConfigurationError(RuntimeError):
+    """Represent AuthV2ConfigurationError data and behavior."""
+
     pass
 
 
 def _secret(settings: Settings, name: str) -> str:
+    """Perform the secret operation."""
     value = getattr(settings, name)
     if not value:
         raise AuthV2ConfigurationError(f"{name} is not configured.")
@@ -33,10 +38,12 @@ def _secret(settings: Settings, name: str) -> str:
 
 
 def hash_password(password: str) -> str:
+    """Perform the hash password operation."""
     return password_hasher.hash(password)
 
 
 def verify_password(password_hash: str, password: str) -> bool:
+    """Perform the verify password operation."""
     try:
         password_hasher.verify(password_hash, password)
         if password_hasher.check_needs_rehash(password_hash):
@@ -47,10 +54,12 @@ def verify_password(password_hash: str, password: str) -> bool:
 
 
 def sha256_token(token: str) -> str:
+    """Perform the sha256 token operation."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def generate_token() -> str:
+    """Perform the generate token operation."""
     return secrets.token_urlsafe(48)
 
 
@@ -60,6 +69,7 @@ def create_access_token(
     session_id: UUID,
     settings: Settings | None = None,
 ) -> str:
+    """Create access token."""
     active_settings = settings or get_settings()
     now = datetime.now(timezone.utc)
     payload = {
@@ -80,6 +90,7 @@ def create_access_token(
 
 
 def decode_access_token(token: str, settings: Settings | None = None) -> dict:
+    """Perform the decode access token operation."""
     active_settings = settings or get_settings()
     return jwt.decode(
         token,
@@ -95,6 +106,7 @@ def create_password_reset_token(
     user_id: UUID,
     settings: Settings | None = None,
 ) -> str:
+    """Create password reset token."""
     active_settings = settings or get_settings()
     now = datetime.now(timezone.utc)
     payload = {
@@ -114,6 +126,7 @@ def create_password_reset_token(
 
 
 def decode_password_reset_token(token: str, settings: Settings | None = None) -> dict:
+    """Perform the decode password reset token operation."""
     active_settings = settings or get_settings()
     payload = jwt.decode(
         token,

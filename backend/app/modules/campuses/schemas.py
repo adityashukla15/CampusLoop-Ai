@@ -1,4 +1,6 @@
-﻿from datetime import datetime
+"""Provide schemas application functionality."""
+
+from datetime import datetime
 
 from pydantic import (
     BaseModel,
@@ -10,6 +12,8 @@ from pydantic import (
 
 
 class CampusAddress(BaseModel):
+    """Represent CampusAddress data and behavior."""
+
     model_config = ConfigDict(extra="forbid")
 
     address_line1: str = Field(min_length=3, max_length=150)
@@ -21,6 +25,8 @@ class CampusAddress(BaseModel):
 
 
 class CampusCreate(BaseModel):
+    """Represent CampusCreate data and behavior."""
+
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=2, max_length=150)
@@ -41,25 +47,33 @@ class CampusCreate(BaseModel):
     @field_validator("name")
     @classmethod
     def normalize_name(cls, value: str) -> str:
+        """Perform the normalize name operation."""
         normalized = value.strip()
 
         if len(normalized) < 2:
-            raise ValueError("Campus name must contain at least 2 non-whitespace characters.")
+            raise ValueError(
+                "Campus name must contain at least 2 non-whitespace characters."
+            )
 
         return normalized
 
     @field_validator("code")
     @classmethod
     def normalize_code(cls, value: str) -> str:
+        """Perform the normalize code operation."""
         normalized = value.strip().upper()
 
         if not normalized.replace("-", "").replace("_", "").isalnum():
-            raise ValueError("Campus code must contain only letters, numbers, hyphens or underscores.")
+            raise ValueError(
+                "Campus code must contain only letters, numbers, hyphens or underscores."
+            )
 
         return normalized
 
 
 class CampusUpdate(BaseModel):
+    """Represent CampusUpdate data and behavior."""
+
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = Field(default=None, min_length=2, max_length=150)
@@ -81,6 +95,7 @@ class CampusUpdate(BaseModel):
     @field_validator("name", "code", "address", "is_active", mode="before")
     @classmethod
     def reject_null_required_updates(cls, value):
+        """Perform the reject null required updates operation."""
         if value is None:
             raise ValueError("This field cannot be null.")
         return value
@@ -88,31 +103,40 @@ class CampusUpdate(BaseModel):
     @field_validator("name")
     @classmethod
     def normalize_name(cls, value: str) -> str:
+        """Perform the normalize name operation."""
         normalized = value.strip()
 
         if len(normalized) < 2:
-            raise ValueError("Campus name must contain at least 2 non-whitespace characters.")
+            raise ValueError(
+                "Campus name must contain at least 2 non-whitespace characters."
+            )
 
         return normalized
 
     @field_validator("code")
     @classmethod
     def normalize_code(cls, value: str) -> str:
+        """Perform the normalize code operation."""
         normalized = value.strip().upper()
 
         if not normalized.replace("-", "").replace("_", "").isalnum():
-            raise ValueError("Campus code must contain only letters, numbers, hyphens or underscores.")
+            raise ValueError(
+                "Campus code must contain only letters, numbers, hyphens or underscores."
+            )
 
         return normalized
 
     @model_validator(mode="after")
     def validate_non_empty_update(self):
+        """Validate non empty update."""
         if not self.model_fields_set:
             raise ValueError("At least one campus field must be provided.")
         return self
 
 
 class CampusResponse(BaseModel):
+    """Represent CampusResponse data and behavior."""
+
     id: str
     name: str
     code: str
@@ -123,4 +147,3 @@ class CampusResponse(BaseModel):
     is_active: bool
     created_at: datetime
     updated_at: datetime
-

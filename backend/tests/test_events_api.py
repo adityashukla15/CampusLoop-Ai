@@ -1,3 +1,5 @@
+"""Provide test events api functionality and tests."""
+
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from unittest.mock import patch
@@ -27,6 +29,7 @@ NOW = datetime.now(timezone.utc)
 
 
 def event_response(**overrides):
+    """Perform the event response operation."""
     result = {
         "id": "event-1",
         "campus_id": "campus-1",
@@ -50,6 +53,7 @@ def event_response(**overrides):
 
 
 def event_payload(**overrides):
+    """Perform the event payload operation."""
     result = {
         "title": "AI Workshop",
         "description": "A practical AI workshop for students.",
@@ -74,14 +78,19 @@ authenticate_role = partial(
 
 
 def test_events_require_authentication(authenticated_client):
+    """Verify events require authentication."""
     response = authenticated_client.get("/api/v1/events")
     assert response.status_code == 401
 
 
 def test_suspended_user_cannot_access_events(authenticated_client):
-    with authenticate_role(status="SUSPENDED"), patch(
-        "app.api.v1.events.list_events",
-    ) as mock_list:
+    """Verify suspended user cannot access events."""
+    with (
+        authenticate_role(status="SUSPENDED"),
+        patch(
+            "app.api.v1.events.list_events",
+        ) as mock_list,
+    ):
         response = authenticated_client.get(
             "/api/v1/events",
             headers=HEADERS,
@@ -91,9 +100,11 @@ def test_suspended_user_cannot_access_events(authenticated_client):
 
 
 def test_student_cannot_create_event(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.events.create_event"
-    ) as mock_create:
+    """Verify student cannot create event."""
+    with (
+        authenticate_role("STUDENT"),
+        patch("app.api.v1.events.create_event") as mock_create,
+    ):
         response = authenticated_client.post(
             "/api/v1/events",
             json=event_payload(),
@@ -105,14 +116,18 @@ def test_student_cannot_create_event(authenticated_client):
 
 
 def test_faculty_can_create_event(authenticated_client):
-    with authenticate_role("FACULTY"), patch(
-        "app.api.v1.events.create_event",
-        return_value=event_response(
-            status="DRAFT",
-            created_by=TEST_USER["uid"],
-            target_roles=["STUDENT", "FACULTY"],
-        ),
-    ) as mock_create:
+    """Verify faculty can create event."""
+    with (
+        authenticate_role("FACULTY"),
+        patch(
+            "app.api.v1.events.create_event",
+            return_value=event_response(
+                status="DRAFT",
+                created_by=TEST_USER["uid"],
+                target_roles=["STUDENT", "FACULTY"],
+            ),
+        ) as mock_create,
+    ):
         response = authenticated_client.post(
             "/api/v1/events",
             json=event_payload(),
@@ -125,9 +140,11 @@ def test_faculty_can_create_event(authenticated_client):
 
 
 def test_create_event_rejects_invalid_payload(authenticated_client):
-    with authenticate_role("FACULTY"), patch(
-        "app.api.v1.events.create_event"
-    ) as mock_create:
+    """Verify create event rejects invalid payload."""
+    with (
+        authenticate_role("FACULTY"),
+        patch("app.api.v1.events.create_event") as mock_create,
+    ):
         response = authenticated_client.post(
             "/api/v1/events",
             json=event_payload(ends_at=(NOW + timedelta(days=1)).isoformat()),
@@ -138,10 +155,14 @@ def test_create_event_rejects_invalid_payload(authenticated_client):
 
 
 def test_event_feed_uses_current_user_and_validated_limit(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.events.list_events",
-        return_value=[event_response()],
-    ) as mock_list:
+    """Verify event feed uses current user and validated limit."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.events.list_events",
+            return_value=[event_response()],
+        ) as mock_list,
+    ):
         response = authenticated_client.get(
             "/api/v1/events?limit=20",
             headers=HEADERS,
@@ -156,9 +177,11 @@ def test_event_feed_uses_current_user_and_validated_limit(authenticated_client):
 
 
 def test_event_feed_rejects_out_of_range_limit(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.events.list_events"
-    ) as mock_list:
+    """Verify event feed rejects out of range limit."""
+    with (
+        authenticate_role("STUDENT"),
+        patch("app.api.v1.events.list_events") as mock_list,
+    ):
         response = authenticated_client.get(
             "/api/v1/events?limit=101",
             headers=HEADERS,
@@ -168,10 +191,14 @@ def test_event_feed_rejects_out_of_range_limit(authenticated_client):
 
 
 def test_event_feed_accepts_cursor_id(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.events.list_events",
-        return_value=[],
-    ) as mock_list:
+    """Verify event feed accepts cursor id."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.events.list_events",
+            return_value=[],
+        ) as mock_list,
+    ):
         response = authenticated_client.get(
             "/api/v1/events?limit=10&start_after=event-cursor",
             headers=HEADERS,
@@ -186,9 +213,13 @@ def test_event_feed_accepts_cursor_id(authenticated_client):
 
 
 def test_student_cannot_retrieve_event_outside_audience(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.events.get_event",
-        return_value=event_response(target_roles=["FACULTY"]),
+    """Verify student cannot retrieve event outside audience."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.events.get_event",
+            return_value=event_response(target_roles=["FACULTY"]),
+        ),
     ):
         response = authenticated_client.get(
             "/api/v1/events/event-1",
@@ -199,14 +230,18 @@ def test_student_cannot_retrieve_event_outside_audience(authenticated_client):
 
 
 def test_cross_campus_event_retrieval_hides_existence(authenticated_client):
-    with user_profile_patch(
-        TEST_USER,
-        "STUDENT",
-        campus_id="campus-2",
-        include_campus_id=True,
-    ), patch(
-        "app.api.v1.events.get_event",
-        side_effect=EventCampusMismatchError("belongs to another campus"),
+    """Verify cross campus event retrieval hides existence."""
+    with (
+        user_profile_patch(
+            TEST_USER,
+            "STUDENT",
+            campus_id="campus-2",
+            include_campus_id=True,
+        ),
+        patch(
+            "app.api.v1.events.get_event",
+            side_effect=EventCampusMismatchError("belongs to another campus"),
+        ),
     ):
         response = authenticated_client.get(
             "/api/v1/events/event-1",
@@ -240,15 +275,17 @@ def test_cross_campus_event_actions_hide_existence(
     service_function,
     kwargs,
 ):
-    with user_profile_patch(
-        TEST_USER,
-        "FACULTY",
-        campus_id="campus-2",
-        include_campus_id=True,
-    ), patch(
-        f"app.api.v1.events.{service_function}",
-        side_effect=EventCampusMismatchError(
-            "Event belongs to another campus."
+    """Verify cross campus event actions hide existence."""
+    with (
+        user_profile_patch(
+            TEST_USER,
+            "FACULTY",
+            campus_id="campus-2",
+            include_campus_id=True,
+        ),
+        patch(
+            f"app.api.v1.events.{service_function}",
+            side_effect=EventCampusMismatchError("Event belongs to another campus."),
         ),
     ):
         response = getattr(authenticated_client, method)(
@@ -262,11 +299,15 @@ def test_cross_campus_event_actions_hide_existence(
 
 
 def test_student_cannot_view_unpublished_draft(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.events.get_event",
-        return_value=event_response(
-            status="DRAFT",
-            created_by="someone-else",
+    """Verify student cannot view unpublished draft."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.events.get_event",
+            return_value=event_response(
+                status="DRAFT",
+                created_by="someone-else",
+            ),
         ),
     ):
         response = authenticated_client.get(
@@ -277,11 +318,15 @@ def test_student_cannot_view_unpublished_draft(authenticated_client):
 
 
 def test_event_creator_can_retrieve_own_draft(authenticated_client):
-    with authenticate_role("FACULTY"), patch(
-        "app.api.v1.events.get_event",
-        return_value=event_response(
-            status="DRAFT",
-            created_by=TEST_USER["uid"],
+    """Verify event creator can retrieve own draft."""
+    with (
+        authenticate_role("FACULTY"),
+        patch(
+            "app.api.v1.events.get_event",
+            return_value=event_response(
+                status="DRAFT",
+                created_by=TEST_USER["uid"],
+            ),
         ),
     ):
         response = authenticated_client.get(
@@ -293,13 +338,17 @@ def test_event_creator_can_retrieve_own_draft(authenticated_client):
 
 
 def test_creator_can_patch_event(authenticated_client):
-    with authenticate_role("FACULTY"), patch(
-        "app.api.v1.events.update_event",
-        return_value=event_response(
-            status="DRAFT",
-            title="Updated workshop",
-        ),
-    ) as mock_update:
+    """Verify creator can patch event."""
+    with (
+        authenticate_role("FACULTY"),
+        patch(
+            "app.api.v1.events.update_event",
+            return_value=event_response(
+                status="DRAFT",
+                title="Updated workshop",
+            ),
+        ) as mock_update,
+    ):
         response = authenticated_client.patch(
             "/api/v1/events/event-1",
             json={"title": "Updated workshop"},
@@ -312,9 +361,11 @@ def test_creator_can_patch_event(authenticated_client):
 
 
 def test_non_manager_cannot_patch_event(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.events.update_event"
-    ) as mock_update:
+    """Verify non manager cannot patch event."""
+    with (
+        authenticate_role("STUDENT"),
+        patch("app.api.v1.events.update_event") as mock_update,
+    ):
         response = authenticated_client.patch(
             "/api/v1/events/event-1",
             json={"title": "Updated workshop"},
@@ -338,10 +389,14 @@ def test_manager_state_transitions(
     service_function,
     result_status,
 ):
-    with authenticate_role("ADMIN"), patch(
-        f"app.api.v1.events.{service_function}",
-        return_value=event_response(status=result_status),
-    ) as mock_transition:
+    """Verify manager state transitions."""
+    with (
+        authenticate_role("ADMIN"),
+        patch(
+            f"app.api.v1.events.{service_function}",
+            return_value=event_response(status=result_status),
+        ) as mock_transition,
+    ):
         response = authenticated_client.post(
             f"/api/v1/events/event-1/{path}",
             headers=HEADERS,
@@ -352,9 +407,13 @@ def test_manager_state_transitions(
 
 
 def test_invalid_state_transition_maps_to_conflict(authenticated_client):
-    with authenticate_role("FACULTY"), patch(
-        "app.api.v1.events.publish_event",
-        side_effect=EventStateError("invalid transition"),
+    """Verify invalid state transition maps to conflict."""
+    with (
+        authenticate_role("FACULTY"),
+        patch(
+            "app.api.v1.events.publish_event",
+            side_effect=EventStateError("invalid transition"),
+        ),
     ):
         response = authenticated_client.post(
             "/api/v1/events/event-1/publish",
@@ -367,15 +426,19 @@ def test_invalid_state_transition_maps_to_conflict(authenticated_client):
 def test_current_user_can_register_and_uid_is_from_auth_context(
     authenticated_client,
 ):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.events.register_for_event",
-        return_value={
-            "event_id": "event-1",
-            "registered": True,
-            "user_id": TEST_USER["uid"],
-            "registered_at": NOW,
-        },
-    ) as mock_register:
+    """Verify current user can register and uid is from auth context."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.events.register_for_event",
+            return_value={
+                "event_id": "event-1",
+                "registered": True,
+                "user_id": TEST_USER["uid"],
+                "registered_at": NOW,
+            },
+        ) as mock_register,
+    ):
         response = authenticated_client.post(
             "/api/v1/events/event-1/register",
             headers=HEADERS,
@@ -400,9 +463,13 @@ def test_registration_errors_map_to_expected_status(
     error,
     expected_status,
 ):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.events.register_for_event",
-        side_effect=error,
+    """Verify registration errors map to expected status."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.events.register_for_event",
+            side_effect=error,
+        ),
     ):
         response = authenticated_client.post(
             "/api/v1/events/event-1/register",
@@ -412,14 +479,18 @@ def test_registration_errors_map_to_expected_status(
 
 
 def test_current_user_can_cancel_registration(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.events.cancel_event_registration",
-        return_value={
-            "event_id": "event-1",
-            "registered": False,
-            "user_id": TEST_USER["uid"],
-        },
-    ) as mock_cancel:
+    """Verify current user can cancel registration."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.events.cancel_event_registration",
+            return_value={
+                "event_id": "event-1",
+                "registered": False,
+                "user_id": TEST_USER["uid"],
+            },
+        ) as mock_cancel,
+    ):
         response = authenticated_client.delete(
             "/api/v1/events/event-1/register",
             headers=HEADERS,
@@ -430,10 +501,14 @@ def test_current_user_can_cancel_registration(authenticated_client):
 
 
 def test_registration_status_returns_current_users_state(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.events.get_event_registration_status",
-        return_value={"event_id": "event-1", "registered": True},
-    ) as mock_status:
+    """Verify registration status returns current users state."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.events.get_event_registration_status",
+            return_value={"event_id": "event-1", "registered": True},
+        ) as mock_status,
+    ):
         response = authenticated_client.get(
             "/api/v1/events/event-1/registration",
             headers=HEADERS,
@@ -444,9 +519,11 @@ def test_registration_status_returns_current_users_state(authenticated_client):
 
 
 def test_student_cannot_list_attendees(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.events.list_event_attendees"
-    ) as mock_attendees:
+    """Verify student cannot list attendees."""
+    with (
+        authenticate_role("STUDENT"),
+        patch("app.api.v1.events.list_event_attendees") as mock_attendees,
+    ):
         response = authenticated_client.get(
             "/api/v1/events/event-1/attendees",
             headers=HEADERS,
@@ -456,10 +533,14 @@ def test_student_cannot_list_attendees(authenticated_client):
 
 
 def test_manager_can_list_attendees(authenticated_client):
-    with authenticate_role("FACULTY"), patch(
-        "app.api.v1.events.list_event_attendees",
-        return_value=[{"user_id": "student-1", "registered_at": NOW}],
-    ) as mock_attendees:
+    """Verify manager can list attendees."""
+    with (
+        authenticate_role("FACULTY"),
+        patch(
+            "app.api.v1.events.list_event_attendees",
+            return_value=[{"user_id": "student-1", "registered_at": NOW}],
+        ) as mock_attendees,
+    ):
         response = authenticated_client.get(
             "/api/v1/events/event-1/attendees?limit=5",
             headers=HEADERS,
@@ -467,18 +548,22 @@ def test_manager_can_list_attendees(authenticated_client):
     assert response.status_code == 200
     attendee = response.json()[0]
     assert attendee["user_id"] == "student-1"
-    assert datetime.fromisoformat(
-        attendee["registered_at"].replace("Z", "+00:00")
-    ) == NOW
+    assert (
+        datetime.fromisoformat(attendee["registered_at"].replace("Z", "+00:00")) == NOW
+    )
     mock_attendees.assert_called_once()
     assert mock_attendees.call_args.kwargs["limit"] == 5
 
 
 def test_attendee_listing_accepts_cursor_id(authenticated_client):
-    with authenticate_role("FACULTY"), patch(
-        "app.api.v1.events.list_event_attendees",
-        return_value=[],
-    ) as mock_attendees:
+    """Verify attendee listing accepts cursor id."""
+    with (
+        authenticate_role("FACULTY"),
+        patch(
+            "app.api.v1.events.list_event_attendees",
+            return_value=[],
+        ) as mock_attendees,
+    ):
         response = authenticated_client.get(
             "/api/v1/events/event-1/attendees?start_after=attendee-cursor",
             headers=HEADERS,
@@ -490,6 +575,7 @@ def test_attendee_listing_accepts_cursor_id(authenticated_client):
 
 
 def test_api_openapi_contains_required_event_routes(authenticated_client):
+    """Verify api openapi contains required event routes."""
     del authenticated_client
     routes = app.openapi()["paths"]
     expected = {

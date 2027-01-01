@@ -1,3 +1,5 @@
+"""Provide test auth v2 postgres functionality and tests."""
+
 import asyncio
 import os
 from datetime import datetime, timedelta, timezone
@@ -37,6 +39,7 @@ AUTH_V2_POSTGRES_SKIP = pytest.mark.skipif(
 
 
 def test_settings_require_strong_production_secrets():
+    """Verify settings require strong production secrets."""
     with pytest.raises(ValueError, match="AUTH_V2_ACCESS_TOKEN_SECRET"):
         Settings(
             APP_ENV="production",
@@ -56,6 +59,7 @@ def test_settings_require_strong_production_secrets():
 
 
 def test_argon2_hash_is_verified_and_never_plaintext():
+    """Verify argon2 hash is verified and never plaintext."""
     password = "Strong-Password-123"
     password_hash = hash_password(password)
 
@@ -67,7 +71,10 @@ def test_argon2_hash_is_verified_and_never_plaintext():
 
 @AUTH_V2_POSTGRES_SKIP
 def test_registration_duplicate_login_hash_and_profile():
+    """Verify registration duplicate login hash and profile."""
+
     async def exercise():
+        """Perform the exercise operation."""
         engine = create_async_engine(DATABASE_URL, pool_pre_ping=True)
         factory = async_sessionmaker(engine, expire_on_commit=False)
         settings = Settings(
@@ -82,7 +89,9 @@ def test_registration_duplicate_login_hash_and_profile():
         async with factory() as db:
             service = AuthV2Service(db, settings)
             email = f"register-{uuid4().hex}@example.test"
-            user, session, access_token, refresh_token = await service.register("Test Student", email, "Strong-Password-123")
+            user, session, access_token, refresh_token = await service.register(
+                "Test Student", email, "Strong-Password-123"
+            )
 
             assert user.role == UserRole.STUDENT
             assert user.password_hash.startswith("$argon2")
@@ -96,7 +105,9 @@ def test_registration_duplicate_login_hash_and_profile():
                 await service.register("Duplicate", email, "Strong-Password-456")
             assert duplicate.value.code == "EMAIL_ALREADY_EXISTS"
 
-            logged_in, login_session, login_access, login_refresh = await service.login(email, "Strong-Password-123")
+            logged_in, login_session, login_access, login_refresh = await service.login(
+                email, "Strong-Password-123"
+            )
             assert logged_in.id == user.id
             assert login_session.id != session.id
 
@@ -125,7 +136,10 @@ def test_registration_duplicate_login_hash_and_profile():
 
 @AUTH_V2_POSTGRES_SKIP
 def test_refresh_rotation_reuse_logout_and_session_revocation():
+    """Verify refresh rotation reuse logout and session revocation."""
+
     async def exercise():
+        """Perform the exercise operation."""
         engine = create_async_engine(DATABASE_URL, pool_pre_ping=True)
         factory = async_sessionmaker(engine, expire_on_commit=False)
         settings = Settings(
@@ -140,9 +154,16 @@ def test_refresh_rotation_reuse_logout_and_session_revocation():
         async with factory() as db:
             service = AuthV2Service(db, settings)
             email = f"rotation-{uuid4().hex}@example.test"
-            user, session, _, original_refresh = await service.register("Rotation User", email, "Strong-Password-123")
+            user, session, _, original_refresh = await service.register(
+                "Rotation User", email, "Strong-Password-123"
+            )
 
-            rotated_user, rotated_session, _, next_refresh = await service.rotate_refresh(original_refresh)
+            (
+                rotated_user,
+                rotated_session,
+                _,
+                next_refresh,
+            ) = await service.rotate_refresh(original_refresh)
             assert rotated_user.id == user.id
             assert rotated_session.id == session.id
 
@@ -157,13 +178,19 @@ def test_refresh_rotation_reuse_logout_and_session_revocation():
             with pytest.raises(AuthV2Error):
                 await service.rotate_refresh(next_refresh)
 
-            user2, session2, _, logout_refresh = await service.register("Logout User", f"logout-{uuid4().hex}@example.test", "Strong-Password-123")
+            user2, session2, _, logout_refresh = await service.register(
+                "Logout User",
+                f"logout-{uuid4().hex}@example.test",
+                "Strong-Password-123",
+            )
             await service.logout(logout_refresh)
             revoked_session = await db.get(AuthSession, session2.id)
             assert revoked_session is not None
             assert revoked_session.revoked_at is not None
 
-            all_user, _, _, all_refresh = await service.register("All User", f"all-{uuid4().hex}@example.test", "Strong-Password-123")
+            all_user, _, _, all_refresh = await service.register(
+                "All User", f"all-{uuid4().hex}@example.test", "Strong-Password-123"
+            )
             revoked_count = await service.logout_all(all_user.id)
             assert revoked_count >= 1
 
@@ -174,7 +201,10 @@ def test_refresh_rotation_reuse_logout_and_session_revocation():
 
 @AUTH_V2_POSTGRES_SKIP
 def test_expired_access_token_and_password_reset_are_single_use():
+    """Verify expired access token and password reset are single use."""
+
     async def exercise():
+        """Perform the exercise operation."""
         engine = create_async_engine(DATABASE_URL, pool_pre_ping=True)
         factory = async_sessionmaker(engine, expire_on_commit=False)
         settings = Settings(
@@ -202,12 +232,16 @@ def test_expired_access_token_and_password_reset_are_single_use():
         async with factory() as db:
             service = AuthV2Service(db, settings)
             email = f"reset-{uuid4().hex}@example.test"
-            user, session, _, refresh_token = await service.register("Reset User", email, "Old-Password-123")
+            user, session, _, refresh_token = await service.register(
+                "Reset User", email, "Old-Password-123"
+            )
 
             reset_token = create_password_reset_token(user.id, settings)
             reset_record = PasswordResetToken(
                 user_id=user.id,
-                token_hash=__import__("app.core.auth_v2", fromlist=["sha256_token"]).sha256_token(reset_token),
+                token_hash=__import__(
+                    "app.core.auth_v2", fromlist=["sha256_token"]
+                ).sha256_token(reset_token),
                 expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
             )
             db.add(reset_record)
@@ -216,7 +250,9 @@ def test_expired_access_token_and_password_reset_are_single_use():
             await service.confirm_password_reset(reset_token, "New-Password-123")
 
             with pytest.raises(AuthV2Error) as reuse:
-                await service.confirm_password_reset(reset_token, "Another-Password-123")
+                await service.confirm_password_reset(
+                    reset_token, "Another-Password-123"
+                )
             assert reuse.value.code == "INVALID_RESET_TOKEN"
 
             refreshed_user = await db.get(User, user.id)
@@ -236,7 +272,10 @@ def test_expired_access_token_and_password_reset_are_single_use():
 
 @AUTH_V2_POSTGRES_SKIP
 def test_suspended_users_and_revoked_sessions_are_rejected():
+    """Verify suspended users and revoked sessions are rejected."""
+
     async def exercise():
+        """Perform the exercise operation."""
         engine = create_async_engine(DATABASE_URL, pool_pre_ping=True)
         factory = async_sessionmaker(engine, expire_on_commit=False)
         settings = Settings(
@@ -254,10 +293,18 @@ def test_suspended_users_and_revoked_sessions_are_rejected():
             global_settings.AUTH_V2_REFRESH_TOKEN_SECRET = "b" * 32
             global_settings.AUTH_V2_PASSWORD_RESET_SECRET = "c" * 32
 
-            user, session, _, _ = await service.register("Suspended User", f"suspended-{uuid4().hex}@example.test", "Strong-Password-123")
-            access_token = create_access_token(user.id, user.role.value, session.id, settings)
+            user, session, _, _ = await service.register(
+                "Suspended User",
+                f"suspended-{uuid4().hex}@example.test",
+                "Strong-Password-123",
+            )
+            access_token = create_access_token(
+                user.id, user.role.value, session.id, settings
+            )
 
-            credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=access_token)
+            credentials = HTTPAuthorizationCredentials(
+                scheme="Bearer", credentials=access_token
+            )
             assert await get_auth_v2_user(credentials, db) is not None
 
             session.revoked_at = datetime.now(timezone.utc)

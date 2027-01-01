@@ -1,12 +1,18 @@
+"""Provide enums application functionality."""
+
 from enum import Enum
 
 
 class ReportType(str, Enum):
+    """Represent ReportType data and behavior."""
+
     LOST = "LOST"
     FOUND = "FOUND"
 
 
 class ReportCategory(str, Enum):
+    """Represent ReportCategory data and behavior."""
+
     ELECTRONICS = "ELECTRONICS"
     CLOTHING = "CLOTHING"
     BOOKS = "BOOKS"
@@ -19,6 +25,8 @@ class ReportCategory(str, Enum):
 
 
 class ReportStatus(str, Enum):
+    """Represent ReportStatus data and behavior."""
+
     OPEN = "OPEN"
     MATCHED = "MATCHED"
     CLAIM_PENDING = "CLAIM_PENDING"
@@ -27,6 +35,8 @@ class ReportStatus(str, Enum):
 
 
 class ClaimStatus(str, Enum):
+    """Represent ClaimStatus data and behavior."""
+
     PENDING = "PENDING"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"

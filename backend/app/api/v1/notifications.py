@@ -1,3 +1,5 @@
+"""Provide notifications application functionality."""
+
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -69,6 +71,7 @@ def process_notification_outbox_batch(
     ),
     _: dict = Depends(require_roles(UserRole.ADMIN)),
 ):
+    """Process notification outbox batch."""
     if not settings.FCM_ENABLED:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -102,6 +105,7 @@ def get_my_notifications(
     start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return my notifications."""
     user_id = get_authenticated_uid(campus_user)
 
     try:
@@ -132,6 +136,7 @@ def get_my_notifications(
 def get_my_unread_notification_count(
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return my unread notification count."""
     user_id = get_authenticated_uid(campus_user)
 
     return {
@@ -147,6 +152,7 @@ def get_my_unread_notification_count(
 def mark_all_my_notifications_as_read(
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Perform the mark all my notifications as read operation."""
     user_id = get_authenticated_uid(campus_user)
 
     updated_count = mark_all_notifications_as_read(user_id)
@@ -165,6 +171,7 @@ def mark_my_notification_as_read(
     notification_id: str,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Perform the mark my notification as read operation."""
     user_id = get_authenticated_uid(campus_user)
 
     try:
@@ -192,6 +199,7 @@ def register_my_device(
     device_data: DeviceRegisterRequest,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Perform the register my device operation."""
     user_id = get_authenticated_uid(campus_user)
 
     try:
@@ -234,6 +242,7 @@ def get_my_devices(
     start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return my devices."""
     user_id = get_authenticated_uid(campus_user)
     try:
         if limit == 50 and start_after is None:
@@ -261,6 +270,7 @@ def delete_my_device(
     device_id: str,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Delete my device."""
     user_id = get_authenticated_uid(campus_user)
 
     try:
@@ -287,6 +297,7 @@ def delete_my_device(
 def get_my_notification_preferences(
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return my notification preferences."""
     user_id = get_authenticated_uid(campus_user)
 
     return get_notification_preferences(user_id)
@@ -301,6 +312,7 @@ def update_my_notification_preferences(
     updates: NotificationPreferencesUpdate,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Update my notification preferences."""
     user_id = get_authenticated_uid(campus_user)
 
     return update_notification_preferences(

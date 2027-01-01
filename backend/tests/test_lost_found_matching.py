@@ -1,3 +1,5 @@
+"""Provide test lost found matching functionality and tests."""
+
 from datetime import date
 
 import pytest
@@ -5,7 +7,16 @@ import pytest
 from app.modules.lost_found.matching_service import calculate_match, find_matches
 
 
-def report(report_id, report_type, title="Black backpack", campus="campus-1", category="BAGS", location="Library", days=0):
+def report(
+    report_id,
+    report_type,
+    title="Black backpack",
+    campus="campus-1",
+    category="BAGS",
+    location="Library",
+    days=0,
+):
+    """Perform the report operation."""
     return {
         "id": report_id,
         "campus_id": campus,
@@ -20,6 +31,7 @@ def report(report_id, report_type, title="Black backpack", campus="campus-1", ca
 
 
 def test_relevant_lost_found_pair_matches():
+    """Verify relevant lost found pair matches."""
     lost = report("lost", "LOST")
     found = report("found", "FOUND")
     match = calculate_match(lost, found)
@@ -28,6 +40,7 @@ def test_relevant_lost_found_pair_matches():
 
 
 def test_category_mismatch_reduces_score():
+    """Verify category mismatch reduces score."""
     lost = report("lost", "LOST")
     found = report("found", "FOUND", category="OTHER")
     match = calculate_match(lost, found)
@@ -35,25 +48,35 @@ def test_category_mismatch_reduces_score():
 
 
 def test_different_campus_excluded():
+    """Verify different campus excluded."""
     lost = report("lost", "LOST")
     found = report("found", "FOUND", campus="campus-2")
     assert calculate_match(lost, found) is None
 
 
 def test_same_report_excluded():
+    """Verify same report excluded."""
     lost = report("lost", "LOST")
     assert calculate_match(lost, lost) is None
 
 
 def test_matches_are_ranked_by_confidence():
+    """Verify matches are ranked by confidence."""
     source = report("lost", "LOST")
     exact = report("exact", "FOUND")
-    weak = report("weak", "FOUND", title="Blue umbrella", category="ACCESSORIES", location="Canteen")
+    weak = report(
+        "weak",
+        "FOUND",
+        title="Blue umbrella",
+        category="ACCESSORIES",
+        location="Canteen",
+    )
     matches = find_matches(source, [weak, exact])
     assert matches[0]["candidate_report_id"] == "exact"
 
 
 def test_terminal_statuses_are_excluded():
+    """Verify terminal statuses are excluded."""
     source = report("lost", "LOST")
     resolved = report("resolved", "FOUND")
     resolved["status"] = "RESOLVED"
@@ -64,12 +87,14 @@ def test_terminal_statuses_are_excluded():
 
 
 def test_invalid_weights_are_rejected():
+    """Verify invalid weights are rejected."""
     source = report("lost", "LOST")
     candidate = report("found", "FOUND")
     assert calculate_match(source, candidate, {"title": -1.0}) is None
 
 
 def test_malformed_date_and_missing_description_are_safe():
+    """Verify malformed date and missing description are safe."""
     source = report("lost", "LOST")
     source["lost_found_date"] = "not-a-date"
     source["description"] = None
@@ -82,6 +107,7 @@ def test_malformed_date_and_missing_description_are_safe():
 
 @pytest.mark.parametrize("text", ["!!! ???", "the and is"])
 def test_punctuation_and_stopword_only_text_are_safe(text):
+    """Verify punctuation and stopword only text are safe."""
     source = report("lost", "LOST", title=text, location=text)
     candidate = report("found", "FOUND", title=text, location=text)
 
@@ -92,6 +118,7 @@ def test_punctuation_and_stopword_only_text_are_safe(text):
 
 
 def test_large_candidate_set_is_processed_without_dropping_matches():
+    """Verify large candidate set is processed without dropping matches."""
     source = report("lost", "LOST", title="!!!", location="???")
     candidates = [
         report(f"found-{index:04}", "FOUND", title="!!!", location="???")
@@ -107,6 +134,7 @@ def test_large_candidate_set_is_processed_without_dropping_matches():
 
 
 def test_equal_ranked_matches_have_deterministic_identifier_order():
+    """Verify equal ranked matches have deterministic identifier order."""
     source = report("lost", "LOST")
     candidates = [
         report("found-z", "FOUND"),
@@ -124,6 +152,7 @@ def test_equal_ranked_matches_have_deterministic_identifier_order():
 
 
 def test_bounded_ranking_exhausts_candidates_but_retains_only_top_results():
+    """Verify bounded ranking exhausts candidates but retains only top results."""
     source = report("lost", "LOST", title="!!!", location="???")
     candidates = [
         report(f"found-{index:04}", "FOUND", title="!!!", location="???")

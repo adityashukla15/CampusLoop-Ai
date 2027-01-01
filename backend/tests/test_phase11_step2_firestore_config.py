@@ -1,3 +1,5 @@
+"""Provide test phase11 step2 firestore config functionality and tests."""
+
 import json
 import os
 from pathlib import Path
@@ -11,6 +13,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_firestore_index_manifest_is_valid():
+    """Verify firestore index manifest is valid."""
     manifest_path = BACKEND_ROOT / "firestore.indexes.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
@@ -20,9 +23,8 @@ def test_firestore_index_manifest_is_valid():
 
 
 def test_firebase_cli_config_references_index_manifest():
-    config = json.loads(
-        (BACKEND_ROOT / "firebase.json").read_text(encoding="utf-8")
-    )
+    """Verify firebase cli config references index manifest."""
+    config = json.loads((BACKEND_ROOT / "firebase.json").read_text(encoding="utf-8"))
 
     assert config["firestore"]["indexes"] == "firestore.indexes.json"
     assert config["emulators"]["firestore"]["port"] == 8080
@@ -30,15 +32,11 @@ def test_firebase_cli_config_references_index_manifest():
 
 
 def test_indexed_collection_groups_cover_real_query_collections():
+    """Verify indexed collection groups cover real query collections."""
     manifest = json.loads(
-        (BACKEND_ROOT / "firestore.indexes.json").read_text(
-            encoding="utf-8"
-        )
+        (BACKEND_ROOT / "firestore.indexes.json").read_text(encoding="utf-8")
     )
-    groups = {
-        index["collectionGroup"]
-        for index in manifest["indexes"]
-    }
+    groups = {index["collectionGroup"] for index in manifest["indexes"]}
 
     assert {
         "announcements",
@@ -53,10 +51,9 @@ def test_indexed_collection_groups_cover_real_query_collections():
 
 
 def test_outbox_indexes_cover_retry_and_stale_lease_queries():
+    """Verify outbox indexes cover retry and stale lease queries."""
     manifest = json.loads(
-        (BACKEND_ROOT / "firestore.indexes.json").read_text(
-            encoding="utf-8"
-        )
+        (BACKEND_ROOT / "firestore.indexes.json").read_text(encoding="utf-8")
     )
     index_fields = {
         tuple(
@@ -81,6 +78,7 @@ def test_outbox_indexes_cover_retry_and_stale_lease_queries():
 
 
 def test_emulator_environment_is_configured_before_initialization():
+    """Verify emulator environment is configured before initialization."""
     get_firebase_app.cache_clear()
     settings_values = Settings(
         APP_ENV="testing",

@@ -1,3 +1,5 @@
+"""Import Firestore export data into the PostgreSQL application models."""
+
 from __future__ import annotations
 
 import hashlib
@@ -16,7 +18,11 @@ from sqlalchemy.exc import DBAPIError, DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.device_tokens import DeviceTokenEncryptionError, decrypt_device_token, encrypt_device_token
+from app.core.device_tokens import (
+    DeviceTokenEncryptionError,
+    decrypt_device_token,
+    encrypt_device_token,
+)
 from app.models.audit import AuditLog, NotificationDelivery
 from app.models.campus import Campus
 from app.models.content import (
@@ -90,11 +96,7 @@ ENTITY_LEDGER_COLLECTIONS = {
     "lost_found_images": ("lostFoundImages",),
 }
 MIGRATION_COLLECTIONS = tuple(
-    dict.fromkeys(
-        name
-        for aliases in COLLECTION_ALIASES.values()
-        for name in aliases
-    )
+    dict.fromkeys(name for aliases in COLLECTION_ALIASES.values() for name in aliases)
 ) + (
     "eventRegistrations",
     "lostFoundImages",
@@ -103,16 +105,16 @@ MIGRATION_COLLECTIONS = tuple(
 )
 
 COLLECTION_CLASSIFICATIONS = {
-    name: "MIGRATED"
-    for aliases in COLLECTION_ALIASES.values()
-    for name in aliases
+    name: "MIGRATED" for aliases in COLLECTION_ALIASES.values() for name in aliases
 }
-COLLECTION_CLASSIFICATIONS.update({
-    "eventRegistrations": "MIGRATED",
-    "lostFoundImages": "DERIVED",
-    "campus_codes": "DERIVED",
-    "queue_active_entries": "DERIVED",
-})
+COLLECTION_CLASSIFICATIONS.update(
+    {
+        "eventRegistrations": "MIGRATED",
+        "lostFoundImages": "DERIVED",
+        "campus_codes": "DERIVED",
+        "queue_active_entries": "DERIVED",
+    }
+)
 
 ENTITY_MODELS = {
     "campuses": Campus,
@@ -142,6 +144,8 @@ ENTITY_MODELS = {
 
 
 class MigrationRecordError(ValueError):
+    """Report a migration validation failure identified by a stable code."""
+
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
@@ -149,6 +153,8 @@ class MigrationRecordError(ValueError):
 
 @dataclass(frozen=True)
 class SourceRecord:
+    """Represent one normalized source document and its migration metadata."""
+
     entity: str
     source_collection: str
     document_id: str
@@ -159,6 +165,8 @@ class SourceRecord:
 
 @dataclass
 class MigrationCounts:
+    """Track migrated, skipped, and failed records by entity type."""
+
     campuses: int = 0
     users: int = 0
     queues: int = 0
@@ -181,13 +189,12 @@ class MigrationCounts:
     errors: int = 0
 
     def as_dict(self) -> dict[str, int]:
-        return {
-            name: value
-            for name, value in vars(self).items()
-        }
+        """Perform the as dict operation."""
+        return {name: value for name, value in vars(self).items()}
 
 
 def _json_value(value: Any) -> Any:
+    """Perform the json value operation."""
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, dict):
@@ -200,10 +207,12 @@ def _json_value(value: Any) -> Any:
 
 
 def _json_document(value: Any) -> Any:
+    """Perform the json document operation."""
     return json.loads(json.dumps(_json_value(value), default=str))
 
 
 def _checksum(data: Any) -> str:
+    """Perform the checksum operation."""
     encoded = json.dumps(
         _json_value(data),
         sort_keys=True,
@@ -214,22 +223,30 @@ def _checksum(data: Any) -> str:
 
 
 def _source_checksum(record: SourceRecord) -> str:
-    if record.entity in {
-        "audit_logs",
-        "campus_assignment_audit",
-        "queue_audit_logs",
-        "lost_found_audit_logs",
-        "event_audit_logs",
-        "announcement_audit_logs",
-    } and record.source_update_time is not None:
-        return _checksum({
-            "data": record.data,
-            "source_update_time": record.source_update_time,
-        })
+    """Perform the source checksum operation."""
+    if (
+        record.entity
+        in {
+            "audit_logs",
+            "campus_assignment_audit",
+            "queue_audit_logs",
+            "lost_found_audit_logs",
+            "event_audit_logs",
+            "announcement_audit_logs",
+        }
+        and record.source_update_time is not None
+    ):
+        return _checksum(
+            {
+                "data": record.data,
+                "source_update_time": record.source_update_time,
+            }
+        )
     return _checksum(record.data)
 
 
 def _target_checksum(target: Any) -> str:
+    """Perform the target checksum operation."""
     values = {
         attribute.key: getattr(target, attribute.key)
         for attribute in target.__mapper__.column_attrs
@@ -238,11 +255,13 @@ def _target_checksum(target: Any) -> str:
 
 
 def _target_identifier(target: Any) -> str:
+    """Perform the target identifier operation."""
     primary_key = target.__mapper__.primary_key[0].key
     return str(getattr(target, primary_key))
 
 
 def _source_value(data: dict[str, Any], *names: str, default: Any = None) -> Any:
+    """Perform the source value operation."""
     for name in names:
         if name in data:
             return data[name]
@@ -250,6 +269,7 @@ def _source_value(data: dict[str, Any], *names: str, default: Any = None) -> Any
 
 
 def _required_value(data: dict[str, Any], field_name: str, *names: str) -> Any:
+    """Perform the required value operation."""
     value = _source_value(data, *names)
     if value is None or value == "":
         raise MigrationRecordError(f"MISSING_{field_name.upper()}")
@@ -257,6 +277,7 @@ def _required_value(data: dict[str, Any], field_name: str, *names: str) -> Any:
 
 
 def _parse_datetime(value: Any, field_name: str) -> datetime:
+    """Parse datetime."""
     if isinstance(value, datetime):
         parsed = value
     elif isinstance(value, str):
@@ -277,6 +298,7 @@ def _optional_datetime(
     *names: str,
     fallback: datetime | None = None,
 ) -> datetime | None:
+    """Perform the optional datetime operation."""
     value = _source_value(data, *names)
     if value is None:
         return fallback
@@ -290,6 +312,7 @@ def _timestamps(
     created_fallback: datetime | None = None,
     updated_fallback: datetime | None = None,
 ) -> tuple[datetime, datetime, list[str]]:
+    """Perform the timestamps operation."""
     transformations: list[str] = []
     created_value = _source_value(data, "createdAt", "created_at")
     if created_value is not None:
@@ -319,11 +342,13 @@ def _timestamps(
 
 
 def _source_datetime_or_none(data: dict[str, Any], *names: str) -> datetime | None:
+    """Perform the source datetime or none operation."""
     value = _source_value(data, *names)
     return None if value is None else _parse_datetime(value, names[0])
 
 
 def _integer(value: Any, field_name: str, *, minimum: int | None = None) -> int:
+    """Perform the integer operation."""
     if isinstance(value, bool):
         raise MigrationRecordError(f"INVALID_{field_name.upper()}")
     if isinstance(value, int):
@@ -338,12 +363,14 @@ def _integer(value: Any, field_name: str, *, minimum: int | None = None) -> int:
 
 
 def _boolean(value: Any, field_name: str) -> bool:
+    """Perform the boolean operation."""
     if not isinstance(value, bool):
         raise MigrationRecordError(f"INVALID_{field_name.upper()}")
     return value
 
 
 def _enum(enum_type: type[Enum], value: Any, field_name: str) -> Any:
+    """Perform the enum operation."""
     if isinstance(value, enum_type):
         return value
     try:
@@ -353,6 +380,7 @@ def _enum(enum_type: type[Enum], value: Any, field_name: str) -> Any:
 
 
 def _role_list(value: Any, field_name: str) -> list[str]:
+    """Perform the role list operation."""
     if not isinstance(value, list) or not value:
         raise MigrationRecordError(f"INVALID_{field_name.upper()}")
     allowed = {"STUDENT", "FACULTY", "STAFF"}
@@ -363,18 +391,21 @@ def _role_list(value: Any, field_name: str) -> list[str]:
 
 
 def _email(value: Any) -> str:
+    """Perform the email operation."""
     if not isinstance(value, str) or not value.strip() or "@" not in value:
         raise MigrationRecordError("INVALID_EMAIL")
     return value.strip().lower()
 
 
 def _email_if_valid(value: Any) -> str | None:
+    """Perform the email if valid operation."""
     if not isinstance(value, str) or not value.strip() or "@" not in value:
         return None
     return value.strip().lower()
 
 
 def _uuid(value: str | None) -> UUID | None:
+    """Perform the uuid operation."""
     if not value:
         return None
     try:
@@ -384,12 +415,17 @@ def _uuid(value: str | None) -> UUID | None:
 
 
 def _failure_code(exc: Exception) -> str:
+    """Perform the failure code operation."""
     if isinstance(exc, MigrationRecordError):
         return exc.code
     if isinstance(exc, IntegrityError):
         original = getattr(exc, "orig", None)
         constraint = getattr(getattr(original, "diag", None), "constraint_name", None)
-        return f"TARGET_CONSTRAINT_FAILURE:{constraint}" if constraint else "TARGET_CONSTRAINT_FAILURE"
+        return (
+            f"TARGET_CONSTRAINT_FAILURE:{constraint}"
+            if constraint
+            else "TARGET_CONSTRAINT_FAILURE"
+        )
     if isinstance(exc, DataError):
         return "TARGET_DATA_FAILURE"
     if isinstance(exc, DBAPIError):
@@ -403,15 +439,19 @@ def _failure_code(exc: Exception) -> str:
 
 
 def _database_sqlstate(exc: DBAPIError) -> str | None:
+    """Perform the database sqlstate operation."""
     original = getattr(exc, "orig", None)
     sqlstate = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
     return sqlstate if isinstance(sqlstate, str) else None
 
 
 def _simple_records(db: Any, entity: str) -> list[SourceRecord]:
+    """Perform the simple records operation."""
     records: list[SourceRecord] = []
     aliases = ENTITY_LEDGER_COLLECTIONS.get(entity, (entity,))
-    by_id: dict[str, list[tuple[str, dict[str, Any], datetime | None]]] = defaultdict(list)
+    by_id: dict[str, list[tuple[str, dict[str, Any], datetime | None]]] = defaultdict(
+        list
+    )
     for collection_name in aliases:
         for document in sorted(
             db.collection(collection_name).stream(),
@@ -445,6 +485,7 @@ def _simple_records(db: Any, entity: str) -> list[SourceRecord]:
 
 
 def _event_registration_records(db: Any) -> list[SourceRecord]:
+    """Perform the event registration records operation."""
     records: list[SourceRecord] = []
     events = sorted(db.collection("events").stream(), key=lambda item: str(item.id))
     for event in events:
@@ -472,6 +513,7 @@ def _event_registration_records(db: Any) -> list[SourceRecord]:
 
 
 def _image_records(db: Any) -> list[SourceRecord]:
+    """Perform the image records operation."""
     records: list[SourceRecord] = []
     for report in _simple_records(db, "lost_found_reports"):
         images = report.data.get("images", [])
@@ -501,25 +543,23 @@ def _image_records(db: Any) -> list[SourceRecord]:
                     source_collection="lostFoundImages",
                     document_id=f"{report.document_id}/{image_id}",
                     data=data,
-                    error_code=error_code or (
-                        "DUPLICATE_PARENT_REPORT_ALIAS" if report.error_code else None
-                    ),
+                    error_code=error_code
+                    or ("DUPLICATE_PARENT_REPORT_ALIAS" if report.error_code else None),
                 )
             )
     return records
 
 
 def source_records(db: Any) -> dict[str, list[SourceRecord]]:
-    records = {
-        entity: _simple_records(db, entity)
-        for entity in COLLECTION_ALIASES
-    }
+    """Perform the source records operation."""
+    records = {entity: _simple_records(db, entity) for entity in COLLECTION_ALIASES}
     records["event_registrations"] = _event_registration_records(db)
     records["lost_found_images"] = _image_records(db)
     return records
 
 
 async def inventory_firestore(db: Any) -> dict[str, int]:
+    """Perform the inventory firestore operation."""
     inventory: dict[str, int] = {}
     for collection_name in MIGRATION_COLLECTIONS:
         if collection_name == "eventRegistrations":
@@ -538,6 +578,7 @@ async def _migration_entry(
     source_collection: str,
     document_id: str,
 ) -> FirestoreMigrationDocument | None:
+    """Perform the migration entry operation."""
     return await session.scalar(
         select(FirestoreMigrationDocument).where(
             FirestoreMigrationDocument.source_collection == source_collection,
@@ -551,6 +592,7 @@ async def _target_for_entry(
     entry: FirestoreMigrationDocument | None,
     model: type,
 ) -> Any | None:
+    """Perform the target for entry operation."""
     if entry is None or not entry.target_id:
         return None
     target_id = _uuid(entry.target_id)
@@ -570,6 +612,7 @@ async def _record_migration(
     transformations: list[str] | None = None,
     previous: FirestoreMigrationDocument | None = None,
 ) -> None:
+    """Perform the record migration operation."""
     entry = previous or await _migration_entry(
         session,
         record.source_collection,
@@ -577,9 +620,13 @@ async def _record_migration(
     )
     values = {
         "target_table": target_table,
-        "target_id": _target_identifier(target) if target is not None else (entry.target_id if entry else ""),
+        "target_id": _target_identifier(target)
+        if target is not None
+        else (entry.target_id if entry else ""),
         "checksum": _source_checksum(record),
-        "target_checksum": _target_checksum(target) if target is not None else (entry.target_checksum if entry else None),
+        "target_checksum": _target_checksum(target)
+        if target is not None
+        else (entry.target_checksum if entry else None),
         "status": status,
         "error_message": error_code,
         "transformations": sorted(set(transformations or [])) or None,
@@ -610,6 +657,7 @@ async def _persist_record(
     counts: MigrationCounts,
     count_field: str,
 ) -> Any | None:
+    """Perform the persist record operation."""
     previous = await _migration_entry(
         session,
         record.source_collection,
@@ -671,6 +719,7 @@ async def _mapped_targets(
     entity: str,
     model: type,
 ) -> dict[str, Any]:
+    """Perform the mapped targets operation."""
     result: dict[str, Any] = {}
     aliases = COLLECTION_ALIASES.get(entity, (entity,))
     entries = await session.scalars(
@@ -687,6 +736,7 @@ async def _mapped_targets(
 
 
 async def reconcile_users(session: AsyncSession, db: Any) -> MigrationCounts:
+    """Perform the reconcile users operation."""
     counts = MigrationCounts()
     campus_records = _simple_records(db, "campuses")
     user_records = _simple_records(db, "users")
@@ -702,6 +752,7 @@ async def reconcile_users(session: AsyncSession, db: Any) -> MigrationCounts:
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[Campus, list[str]]:
+        """Perform the map campus operation."""
         data = record.data
         code = str(_required_value(data, "campus_code", "code")).strip()
         name = str(_required_value(data, "campus_name", "name")).strip()
@@ -766,6 +817,7 @@ async def reconcile_users(session: AsyncSession, db: Any) -> MigrationCounts:
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[User, list[str]]:
+        """Perform the map user operation."""
         data = record.data
         email = _email(_required_value(data, "email", "email"))
         if email_counts[email] > 1:
@@ -834,6 +886,7 @@ async def _parent_targets(
     entity: str,
     model: type,
 ) -> dict[str, Any]:
+    """Perform the parent targets operation."""
     return await _mapped_targets(session, db, entity, model)
 
 
@@ -842,6 +895,7 @@ def _mapped_source_reference(
     source_id: Any,
     field_name: str,
 ) -> Any:
+    """Perform the mapped source reference operation."""
     if not source_id:
         raise MigrationRecordError(f"MISSING_{field_name.upper()}")
     target = mapping.get(str(source_id))
@@ -855,6 +909,7 @@ async def _migrate_queues(
     db: Any,
     counts: MigrationCounts,
 ) -> tuple[dict[str, Queue], dict[str, Campus], dict[str, User]]:
+    """Perform the migrate queues operation."""
     campuses = await _parent_targets(session, db, "campuses", Campus)
     users = await _parent_targets(session, db, "users", User)
 
@@ -862,6 +917,7 @@ async def _migrate_queues(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[Queue, list[str]]:
+        """Perform the map queue operation."""
         data = record.data
         campus = _mapped_source_reference(
             campuses,
@@ -873,21 +929,33 @@ async def _migrate_queues(
         if target is None:
             target = Queue(campus_id=campus.id, name=name)
             session.add(target)
-        created_at, updated_at, transformations = _timestamps(data, existing=target if target.id else None)
+        created_at, updated_at, transformations = _timestamps(
+            data, existing=target if target.id else None
+        )
         estimated = _integer(
-            _source_value(data, "estimatedServiceMinutes", "estimated_service_minutes", default=5),
+            _source_value(
+                data, "estimatedServiceMinutes", "estimated_service_minutes", default=5
+            ),
             "estimated_service_minutes",
             minimum=1,
         )
         capacity_value = _source_value(data, "maxCapacity", "max_capacity")
-        capacity = None if capacity_value is None else _integer(capacity_value, "max_capacity", minimum=1)
+        capacity = (
+            None
+            if capacity_value is None
+            else _integer(capacity_value, "max_capacity", minimum=1)
+        )
         target.campus_id = campus.id
         target.name = name
         target.description = _source_value(data, "description")
         target.estimated_service_minutes = estimated
         target.max_capacity = capacity
-        target.is_active = _boolean(_source_value(data, "isActive", "is_active", default=True), "is_active")
-        target.is_paused = _boolean(_source_value(data, "isPaused", "is_paused", default=False), "is_paused")
+        target.is_active = _boolean(
+            _source_value(data, "isActive", "is_active", default=True), "is_active"
+        )
+        target.is_paused = _boolean(
+            _source_value(data, "isPaused", "is_paused", default=False), "is_paused"
+        )
         target.created_at = created_at
         target.updated_at = updated_at
         return target, transformations
@@ -914,6 +982,7 @@ async def _migrate_queue_entries(
     users: dict[str, User],
     counts: MigrationCounts,
 ) -> None:
+    """Perform the migrate queue entries operation."""
     seen_tokens: set[tuple[UUID, int]] = set()
     seen_active_users: set[tuple[UUID, UUID]] = set()
 
@@ -921,6 +990,7 @@ async def _migrate_queue_entries(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[QueueEntry, list[str]]:
+        """Perform the map entry operation."""
         data = record.data
         queue = _mapped_source_reference(
             queues,
@@ -937,20 +1007,33 @@ async def _migrate_queue_entries(
             campus = campuses.get(str(source_campus_id))
             if campus is None or campus.id != queue.campus_id:
                 raise MigrationRecordError("QUEUE_ENTRY_CAMPUS_MISMATCH")
-        token = _integer(_required_value(data, "token_number", "tokenNumber", "token_number"), "token_number", minimum=1)
-        status = _enum(QueueEntryStatus, _source_value(data, "status", default="WAITING"), "queue_entry_status")
+        token = _integer(
+            _required_value(data, "token_number", "tokenNumber", "token_number"),
+            "token_number",
+            minimum=1,
+        )
+        status = _enum(
+            QueueEntryStatus,
+            _source_value(data, "status", default="WAITING"),
+            "queue_entry_status",
+        )
         token_key = (queue.id, token)
         active_key = (queue.id, user.id)
         if token_key in seen_tokens:
             raise MigrationRecordError("DUPLICATE_QUEUE_TOKEN")
-        if status in {QueueEntryStatus.WAITING, QueueEntryStatus.SERVING} and active_key in seen_active_users:
+        if (
+            status in {QueueEntryStatus.WAITING, QueueEntryStatus.SERVING}
+            and active_key in seen_active_users
+        ):
             raise MigrationRecordError("DUPLICATE_ACTIVE_QUEUE_USER")
         joined_at = _parse_datetime(
             _required_value(data, "joined_at", "joinedAt", "joined_at"),
             "joined_at",
         )
         started_at = _optional_datetime(data, "started_at", "startedAt", "started_at")
-        completed_at = _optional_datetime(data, "completed_at", "completedAt", "completed_at")
+        completed_at = _optional_datetime(
+            data, "completed_at", "completedAt", "completed_at"
+        )
         default_updated = completed_at or started_at or joined_at
         created_at, updated_at, transformations = _timestamps(
             data,
@@ -959,7 +1042,9 @@ async def _migrate_queue_entries(
             updated_fallback=default_updated,
         )
         hour_value = _source_value(data, "joinedHourUtc", "joined_hour_utc")
-        weekday_value = _source_value(data, "joinedDayOfWeekUtc", "joined_day_of_week_utc")
+        weekday_value = _source_value(
+            data, "joinedDayOfWeekUtc", "joined_day_of_week_utc"
+        )
         if hour_value is None:
             hour_value = joined_at.hour
             transformations.append("JOINED_HOUR_DERIVED_FROM_JOINED_AT")
@@ -975,18 +1060,31 @@ async def _migrate_queue_entries(
         target.token_number = token
         target.status = status
         target.estimated_wait_minutes = _integer(
-            _source_value(data, "estimatedWaitMinutes", "estimated_wait_minutes", default=0),
+            _source_value(
+                data, "estimatedWaitMinutes", "estimated_wait_minutes", default=0
+            ),
             "estimated_wait_minutes",
             minimum=0,
         )
-        target.prediction_source = str(_source_value(data, "predictionSource", "prediction_source", default="fallback"))
+        target.prediction_source = str(
+            _source_value(
+                data, "predictionSource", "prediction_source", default="fallback"
+            )
+        )
         target.joined_at = joined_at
         target.started_at = started_at
         target.completed_at = completed_at
         target.service_duration_seconds = (
             None
-            if _source_value(data, "serviceDurationSeconds", "service_duration_seconds") is None
-            else _integer(_source_value(data, "serviceDurationSeconds", "service_duration_seconds"), "service_duration_seconds", minimum=0)
+            if _source_value(data, "serviceDurationSeconds", "service_duration_seconds")
+            is None
+            else _integer(
+                _source_value(
+                    data, "serviceDurationSeconds", "service_duration_seconds"
+                ),
+                "service_duration_seconds",
+                minimum=0,
+            )
         )
         target.queue_load_at_join = _integer(
             _source_value(data, "queueLoadAtJoin", "queue_load_at_join", default=0),
@@ -994,16 +1092,27 @@ async def _migrate_queue_entries(
             minimum=0,
         )
         target.estimated_service_minutes_at_join = _integer(
-            _source_value(data, "estimatedServiceMinutesAtJoin", "estimated_service_minutes_at_join", default=5),
+            _source_value(
+                data,
+                "estimatedServiceMinutesAtJoin",
+                "estimated_service_minutes_at_join",
+                default=5,
+            ),
             "estimated_service_minutes_at_join",
             minimum=1,
         )
         target.joined_hour_utc = _integer(hour_value, "joined_hour_utc", minimum=0)
-        target.joined_day_of_week_utc = _integer(weekday_value, "joined_day_of_week_utc", minimum=0)
+        target.joined_day_of_week_utc = _integer(
+            weekday_value, "joined_day_of_week_utc", minimum=0
+        )
         target.actual_wait_seconds = (
             None
             if _source_value(data, "actualWaitSeconds", "actual_wait_seconds") is None
-            else _integer(_source_value(data, "actualWaitSeconds", "actual_wait_seconds"), "actual_wait_seconds", minimum=0)
+            else _integer(
+                _source_value(data, "actualWaitSeconds", "actual_wait_seconds"),
+                "actual_wait_seconds",
+                minimum=0,
+            )
         )
         target.created_at = created_at
         target.updated_at = updated_at
@@ -1012,7 +1121,10 @@ async def _migrate_queue_entries(
             seen_active_users.add(active_key)
         return target, transformations
 
-    records = sorted(_simple_records(db, "queue_entries"), key=lambda item: (item.source_collection, item.document_id))
+    records = sorted(
+        _simple_records(db, "queue_entries"),
+        key=lambda item: (item.source_collection, item.document_id),
+    )
     for record in records:
         await _persist_record(
             session,
@@ -1031,6 +1143,7 @@ async def _migrate_queue_counters(
     queues: dict[str, Queue],
     counts: MigrationCounts,
 ) -> None:
+    """Perform the migrate queue counters operation."""
     entry_counts: dict[UUID, dict[str, int]] = {}
     for queue in queues.values():
         imported_entries = list(
@@ -1039,17 +1152,26 @@ async def _migrate_queue_counters(
             )
         )
         entry_counts[queue.id] = {
-            "waiting": sum(item.status == QueueEntryStatus.WAITING for item in imported_entries),
-            "serving": sum(item.status == QueueEntryStatus.SERVING for item in imported_entries),
-            "max_token": max((item.token_number for item in imported_entries), default=0),
+            "waiting": sum(
+                item.status == QueueEntryStatus.WAITING for item in imported_entries
+            ),
+            "serving": sum(
+                item.status == QueueEntryStatus.SERVING for item in imported_entries
+            ),
+            "max_token": max(
+                (item.token_number for item in imported_entries), default=0
+            ),
         }
 
     async def map_counter(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[QueueCounter, list[str]]:
+        """Perform the map counter operation."""
         data = record.data
-        queue_id = _source_value(data, "queueId", "queue_id", default=record.document_id)
+        queue_id = _source_value(
+            data, "queueId", "queue_id", default=record.document_id
+        )
         queue = _mapped_source_reference(queues, queue_id, "queue_counter_queue")
         source_last_token = _integer(
             _source_value(data, "lastTokenNumber", "last_token_number", default=0),
@@ -1069,7 +1191,9 @@ async def _migrate_queue_counters(
             target = QueueCounter(queue_id=queue.id)
             session.add(target)
         queue_updated = queue.updated_at
-        counter_updated = _optional_datetime(data, "updated_at", "updatedAt", "updated_at", fallback=queue_updated)
+        counter_updated = _optional_datetime(
+            data, "updated_at", "updatedAt", "updated_at", fallback=queue_updated
+        )
         existing_counter = await _target_for_entry(session, previous, QueueCounter)
         if existing_counter is None:
             existing_counter = await session.get(QueueCounter, queue.id)
@@ -1089,12 +1213,20 @@ async def _migrate_queue_counters(
         target.next_token = max_token + 1
         target.waiting_count = stats["waiting"]
         target.serving_count = stats["serving"]
-        target.version = max(1, _integer(_source_value(data, "version", default=1), "counter_version", minimum=1))
+        target.version = max(
+            1,
+            _integer(
+                _source_value(data, "version", default=1), "counter_version", minimum=1
+            ),
+        )
         target.created_at = created_at
         target.updated_at = updated_at
         return target, transformations
 
-    for record in sorted(_simple_records(db, "queue_counters"), key=lambda item: (item.source_collection, item.document_id)):
+    for record in sorted(
+        _simple_records(db, "queue_counters"),
+        key=lambda item: (item.source_collection, item.document_id),
+    ):
         await _persist_record(
             session,
             record,
@@ -1106,12 +1238,18 @@ async def _migrate_queue_counters(
         )
 
     source_queue_ids = {
-        str(_source_value(record.data, "queueId", "queue_id", default=record.document_id))
+        str(
+            _source_value(
+                record.data, "queueId", "queue_id", default=record.document_id
+            )
+        )
         for record in _simple_records(db, "queue_counters")
     }
     for source_queue_id, queue in sorted(queues.items()):
         stats = entry_counts[queue.id]
-        if source_queue_id in source_queue_ids or not (stats["waiting"] or stats["serving"] or stats["max_token"]):
+        if source_queue_id in source_queue_ids or not (
+            stats["waiting"] or stats["serving"] or stats["max_token"]
+        ):
             continue
         counter = await session.get(QueueCounter, queue.id)
         if counter is None:
@@ -1144,6 +1282,7 @@ async def _migrate_queue_counters(
 
 
 def _parse_date(value: Any, field_name: str) -> date:
+    """Parse date."""
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):
@@ -1157,6 +1296,7 @@ def _parse_date(value: Any, field_name: str) -> date:
 
 
 def _source_user_uid(data: dict[str, Any], *names: str) -> str:
+    """Perform the source user uid operation."""
     value = _required_value(data, "user_uid", *names)
     return str(value)
 
@@ -1168,12 +1308,17 @@ async def _migrate_reports_and_content(
     users: dict[str, User],
     counts: MigrationCounts,
 ) -> tuple[dict[str, LostFoundReport], dict[str, Event]]:
+    """Perform the migrate reports and content operation."""
+
     async def map_report(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[LostFoundReport, list[str]]:
+        """Perform the map report operation."""
         data = record.data
-        campus = _mapped_source_reference(campuses, _source_value(data, "campusId", "campus_id"), "report_campus")
+        campus = _mapped_source_reference(
+            campuses, _source_value(data, "campusId", "campus_id"), "report_campus"
+        )
         reporter = _mapped_source_reference(
             users,
             _source_value(data, "reporterUid", "reporterUserId", "reporter_user_id"),
@@ -1186,23 +1331,43 @@ async def _migrate_reports_and_content(
         if target is None:
             target = LostFoundReport(campus_id=campus.id, reporter_user_id=reporter.id)
             session.add(target)
-        created_at, updated_at, transformations = _timestamps(data, existing=target if target.id else None)
+        created_at, updated_at, transformations = _timestamps(
+            data, existing=target if target.id else None
+        )
         target.campus_id = campus.id
         target.reporter_user_id = reporter.id
-        target.report_type = _enum(ReportType, _source_value(data, "reportType", "report_type", default="LOST"), "report_type")
-        target.item_title = str(_required_value(data, "item_title", "itemTitle", "item_title")).strip()
-        target.description = str(_required_value(data, "description", "description")).strip()
-        target.category = _enum(ReportCategory, _source_value(data, "category", default="OTHER"), "report_category")
+        target.report_type = _enum(
+            ReportType,
+            _source_value(data, "reportType", "report_type", default="LOST"),
+            "report_type",
+        )
+        target.item_title = str(
+            _required_value(data, "item_title", "itemTitle", "item_title")
+        ).strip()
+        target.description = str(
+            _required_value(data, "description", "description")
+        ).strip()
+        target.category = _enum(
+            ReportCategory,
+            _source_value(data, "category", default="OTHER"),
+            "report_category",
+        )
         target.location = str(_required_value(data, "location", "location")).strip()
         target.lost_found_date = _parse_date(
-            _required_value(data, "lost_found_date", "lostFoundDate", "lost_found_date"),
+            _required_value(
+                data, "lost_found_date", "lostFoundDate", "lost_found_date"
+            ),
             "lost_found_date",
         )
-        characteristics = _source_value(data, "itemCharacteristics", "item_characteristics", default={})
+        characteristics = _source_value(
+            data, "itemCharacteristics", "item_characteristics", default={}
+        )
         if not isinstance(characteristics, dict):
             raise MigrationRecordError("INVALID_ITEM_CHARACTERISTICS")
         target.item_characteristics = characteristics
-        target.status = _enum(ReportStatus, _source_value(data, "status", default="OPEN"), "report_status")
+        target.status = _enum(
+            ReportStatus, _source_value(data, "status", default="OPEN"), "report_status"
+        )
         target.created_at = created_at
         target.updated_at = updated_at
         return target, transformations
@@ -1211,32 +1376,66 @@ async def _migrate_reports_and_content(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[Announcement, list[str]]:
+        """Perform the map announcement operation."""
         data = record.data
-        campus = _mapped_source_reference(campuses, _source_value(data, "campusId", "campus_id"), "announcement_campus")
+        campus = _mapped_source_reference(
+            campuses,
+            _source_value(data, "campusId", "campus_id"),
+            "announcement_campus",
+        )
         creator = _mapped_source_reference(
             users,
-            _source_value(data, "createdBy", "createdByUid", "createdByUserId", "created_by_user_id"),
+            _source_value(
+                data,
+                "createdBy",
+                "createdByUid",
+                "createdByUserId",
+                "created_by_user_id",
+            ),
             "announcement_creator",
         )
         target = await _target_for_entry(session, previous, Announcement)
         if target is None:
             target = Announcement(campus_id=campus.id, created_by_user_id=creator.id)
             session.add(target)
-        created_at, updated_at, transformations = _timestamps(data, existing=target if target.id else None)
+        created_at, updated_at, transformations = _timestamps(
+            data, existing=target if target.id else None
+        )
         target.campus_id = campus.id
         target.title = str(_required_value(data, "announcement_title", "title")).strip()
-        target.body = str(_required_value(data, "announcement_body", "body", "message")).strip()
-        target.category = _enum(AnnouncementCategory, _source_value(data, "category", default="GENERAL"), "announcement_category")
-        target.priority = _enum(AnnouncementPriority, _source_value(data, "priority", default="NORMAL"), "announcement_priority")
-        target.target_roles = _role_list(_source_value(data, "targetRoles", "target_roles", default=["STUDENT"]), "target_roles")
-        target.status = _enum(AnnouncementStatus, _source_value(data, "status", default="DRAFT"), "announcement_status")
+        target.body = str(
+            _required_value(data, "announcement_body", "body", "message")
+        ).strip()
+        target.category = _enum(
+            AnnouncementCategory,
+            _source_value(data, "category", default="GENERAL"),
+            "announcement_category",
+        )
+        target.priority = _enum(
+            AnnouncementPriority,
+            _source_value(data, "priority", default="NORMAL"),
+            "announcement_priority",
+        )
+        target.target_roles = _role_list(
+            _source_value(data, "targetRoles", "target_roles", default=["STUDENT"]),
+            "target_roles",
+        )
+        target.status = _enum(
+            AnnouncementStatus,
+            _source_value(data, "status", default="DRAFT"),
+            "announcement_status",
+        )
         target.created_by_user_id = creator.id
-        updated_by_uid = _source_value(data, "updatedBy", "updatedByUid", "updated_by_user_id")
+        updated_by_uid = _source_value(
+            data, "updatedBy", "updatedByUid", "updated_by_user_id"
+        )
         updated_by = users.get(str(updated_by_uid)) if updated_by_uid else None
         if updated_by_uid and updated_by is None:
             raise MigrationRecordError("ANNOUNCEMENT_EDITOR_MAPPING_MISSING")
         target.updated_by_user_id = updated_by.id if updated_by else None
-        target.published_at = _source_datetime_or_none(data, "publishedAt", "published_at")
+        target.published_at = _source_datetime_or_none(
+            data, "publishedAt", "published_at"
+        )
         target.expires_at = _source_datetime_or_none(data, "expiresAt", "expires_at")
         target.created_at = created_at
         target.updated_at = updated_at
@@ -1246,42 +1445,94 @@ async def _migrate_reports_and_content(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[Event, list[str]]:
+        """Perform the map event operation."""
         data = record.data
-        campus = _mapped_source_reference(campuses, _source_value(data, "campusId", "campus_id"), "event_campus")
+        campus = _mapped_source_reference(
+            campuses, _source_value(data, "campusId", "campus_id"), "event_campus"
+        )
         creator = _mapped_source_reference(
             users,
-            _source_value(data, "createdBy", "createdByUid", "createdByUserId", "created_by_user_id"),
+            _source_value(
+                data,
+                "createdBy",
+                "createdByUid",
+                "createdByUserId",
+                "created_by_user_id",
+            ),
             "event_creator",
         )
         target = await _target_for_entry(session, previous, Event)
         if target is None:
             target = Event(campus_id=campus.id, created_by_user_id=creator.id)
             session.add(target)
-        created_at, updated_at, transformations = _timestamps(data, existing=target if target.id else None)
+        created_at, updated_at, transformations = _timestamps(
+            data, existing=target if target.id else None
+        )
         target.campus_id = campus.id
         target.title = str(_required_value(data, "event_title", "title")).strip()
         target.description = str(_source_value(data, "description", default=""))
-        target.category = _enum(EventCategory, _source_value(data, "category", default="OTHER"), "event_category")
+        target.category = _enum(
+            EventCategory,
+            _source_value(data, "category", default="OTHER"),
+            "event_category",
+        )
         target.location = str(_source_value(data, "location", default=""))
-        target.starts_at = _parse_datetime(_required_value(data, "starts_at", "startsAt", "starts_at"), "starts_at")
-        target.ends_at = _parse_datetime(_required_value(data, "ends_at", "endsAt", "ends_at"), "ends_at")
-        target.registration_deadline = _source_datetime_or_none(data, "registrationDeadline", "registration_deadline")
+        target.starts_at = _parse_datetime(
+            _required_value(data, "starts_at", "startsAt", "starts_at"), "starts_at"
+        )
+        target.ends_at = _parse_datetime(
+            _required_value(data, "ends_at", "endsAt", "ends_at"), "ends_at"
+        )
+        target.registration_deadline = _source_datetime_or_none(
+            data, "registrationDeadline", "registration_deadline"
+        )
         capacity = _source_value(data, "capacity")
-        target.capacity = None if capacity is None else _integer(capacity, "event_capacity", minimum=1)
-        target.registered_count = _integer(_source_value(data, "registeredCount", "registered_count", default=0), "registered_count", minimum=0)
-        target.target_roles = _role_list(_source_value(data, "targetRoles", "target_roles", default=["STUDENT"]), "target_roles")
-        target.status = _enum(EventStatus, _source_value(data, "status", default="DRAFT"), "event_status")
+        target.capacity = (
+            None
+            if capacity is None
+            else _integer(capacity, "event_capacity", minimum=1)
+        )
+        target.registered_count = _integer(
+            _source_value(data, "registeredCount", "registered_count", default=0),
+            "registered_count",
+            minimum=0,
+        )
+        target.target_roles = _role_list(
+            _source_value(data, "targetRoles", "target_roles", default=["STUDENT"]),
+            "target_roles",
+        )
+        target.status = _enum(
+            EventStatus, _source_value(data, "status", default="DRAFT"), "event_status"
+        )
         target.created_by_user_id = creator.id
         target.created_at = created_at
         target.updated_at = updated_at
         return target, transformations
 
     for record in _simple_records(db, "lost_found_reports"):
-        await _persist_record(session, record, "lost_found_reports", LostFoundReport, map_report, counts, "lost_found")
+        await _persist_record(
+            session,
+            record,
+            "lost_found_reports",
+            LostFoundReport,
+            map_report,
+            counts,
+            "lost_found",
+        )
     for record in _simple_records(db, "announcements"):
-        await _persist_record(session, record, "announcements", Announcement, map_announcement, counts, "announcements")
+        await _persist_record(
+            session,
+            record,
+            "announcements",
+            Announcement,
+            map_announcement,
+            counts,
+            "announcements",
+        )
     for record in _simple_records(db, "events"):
-        await _persist_record(session, record, "events", Event, map_event, counts, "events")
+        await _persist_record(
+            session, record, "events", Event, map_event, counts, "events"
+        )
     reports = await _parent_targets(session, db, "lost_found_reports", LostFoundReport)
     events = await _parent_targets(session, db, "events", Event)
     return reports, events
@@ -1294,12 +1545,14 @@ async def _migrate_lost_found_children(
     users: dict[str, User],
     counts: MigrationCounts,
 ) -> None:
+    """Perform the migrate lost found children operation."""
     campuses = await _parent_targets(session, db, "campuses", Campus)
 
     async def map_claim(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[LostFoundClaim, list[str]]:
+        """Perform the map claim operation."""
         data = record.data
         report_id = str(_required_value(data, "report_id", "reportId", "report_id"))
         report = _mapped_source_reference(reports, report_id, "claim_report")
@@ -1308,18 +1561,26 @@ async def _migrate_lost_found_children(
             _source_value(data, "claimantUid", "claimantUserId", "claimant_user_id"),
             "claimant_user",
         )
-        campus = _mapped_source_reference(campuses, _source_value(data, "campusId", "campus_id"), "claim_campus")
+        campus = _mapped_source_reference(
+            campuses, _source_value(data, "campusId", "campus_id"), "claim_campus"
+        )
         if campus.id != report.campus_id:
             raise MigrationRecordError("CLAIM_CAMPUS_REPORT_MISMATCH")
         target = await _target_for_entry(session, previous, LostFoundClaim)
         if target is None:
-            target = LostFoundClaim(report_id=report.id, claimant_user_id=claimant.id, campus_id=campus.id)
+            target = LostFoundClaim(
+                report_id=report.id, claimant_user_id=claimant.id, campus_id=campus.id
+            )
             session.add(target)
-        created_at, updated_at, transformations = _timestamps(data, existing=target if target.id else None)
+        created_at, updated_at, transformations = _timestamps(
+            data, existing=target if target.id else None
+        )
         evidence = _source_value(data, "evidence", default={})
         if not isinstance(evidence, dict):
             raise MigrationRecordError("INVALID_CLAIM_EVIDENCE")
-        reviewer_uid = _source_value(data, "reviewerUid", "reviewerUserId", "reviewer_user_id")
+        reviewer_uid = _source_value(
+            data, "reviewerUid", "reviewerUserId", "reviewer_user_id"
+        )
         reviewer = users.get(str(reviewer_uid)) if reviewer_uid else None
         if reviewer_uid and reviewer is None:
             raise MigrationRecordError("CLAIM_REVIEWER_MAPPING_MISSING")
@@ -1328,7 +1589,11 @@ async def _migrate_lost_found_children(
         target.campus_id = campus.id
         target.message = str(_required_value(data, "claim_message", "message")).strip()
         target.evidence = evidence
-        target.status = _enum(ClaimStatus, _source_value(data, "status", default="PENDING"), "claim_status")
+        target.status = _enum(
+            ClaimStatus,
+            _source_value(data, "status", default="PENDING"),
+            "claim_status",
+        )
         target.reviewer_user_id = reviewer.id if reviewer else None
         target.review_note = _source_value(data, "reviewNote", "review_note")
         target.reviewed_at = _source_datetime_or_none(data, "reviewedAt", "reviewed_at")
@@ -1340,14 +1605,27 @@ async def _migrate_lost_found_children(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[LostFoundMatch, list[str]]:
+        """Perform the map match operation."""
         data = record.data
-        source_id = str(_required_value(data, "source_report_id", "sourceReportId", "source_report_id"))
-        candidate_id = str(_required_value(data, "candidate_report_id", "candidateReportId", "candidate_report_id"))
+        source_id = str(
+            _required_value(
+                data, "source_report_id", "sourceReportId", "source_report_id"
+            )
+        )
+        candidate_id = str(
+            _required_value(
+                data, "candidate_report_id", "candidateReportId", "candidate_report_id"
+            )
+        )
         source = _mapped_source_reference(reports, source_id, "match_source_report")
-        candidate = _mapped_source_reference(reports, candidate_id, "match_candidate_report")
+        candidate = _mapped_source_reference(
+            reports, candidate_id, "match_candidate_report"
+        )
         if source.id == candidate.id or source.campus_id != candidate.campus_id:
             raise MigrationRecordError("INVALID_LOST_FOUND_MATCH_REFERENCE")
-        matching_factors = _source_value(data, "matchingFactors", "matching_factors", default={})
+        matching_factors = _source_value(
+            data, "matchingFactors", "matching_factors", default={}
+        )
         if not isinstance(matching_factors, dict):
             raise MigrationRecordError("INVALID_MATCHING_FACTORS")
         score = _source_value(data, "similarityScore", "similarity_score")
@@ -1357,7 +1635,12 @@ async def _migrate_lost_found_children(
             confidence = float(confidence)
         except (TypeError, ValueError) as exc:
             raise MigrationRecordError("INVALID_MATCH_SCORE") from exc
-        if not math.isfinite(score) or not math.isfinite(confidence) or not 0 <= score <= 1 or not 0 <= confidence <= 1:
+        if (
+            not math.isfinite(score)
+            or not math.isfinite(confidence)
+            or not 0 <= score <= 1
+            or not 0 <= confidence <= 1
+        ):
             raise MigrationRecordError("INVALID_MATCH_SCORE")
         target = await _target_for_entry(session, previous, LostFoundMatch)
         if target is None:
@@ -1368,7 +1651,9 @@ async def _migrate_lost_found_children(
                 )
             )
         if target is None:
-            target = LostFoundMatch(source_report_id=source.id, candidate_report_id=candidate.id)
+            target = LostFoundMatch(
+                source_report_id=source.id, candidate_report_id=candidate.id
+            )
             session.add(target)
         target.source_report_id = source.id
         target.candidate_report_id = candidate.id
@@ -1376,7 +1661,9 @@ async def _migrate_lost_found_children(
         target.confidence_score = confidence
         target.matching_factors = matching_factors
         target.explanation = str(_source_value(data, "explanation", default=""))
-        created_at, updated_at, transformations = _timestamps(data, existing=target if target.id else None)
+        created_at, updated_at, transformations = _timestamps(
+            data, existing=target if target.id else None
+        )
         target.created_at = created_at
         target.updated_at = updated_at
         return target, transformations
@@ -1385,26 +1672,47 @@ async def _migrate_lost_found_children(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[LostFoundImage, list[str]]:
+        """Perform the map image operation."""
         data = record.data
-        report = _mapped_source_reference(reports, data.get("__report_id"), "image_report")
+        report = _mapped_source_reference(
+            reports, data.get("__report_id"), "image_report"
+        )
         file_id = str(_required_value(data, "provider_file_id", "file_id", "fileId"))
         mime_type = str(_required_value(data, "mime_type", "mime_type", "mimeType"))
-        file_size = _integer(_required_value(data, "file_size", "file_size", "fileSize"), "file_size", minimum=0)
+        file_size = _integer(
+            _required_value(data, "file_size", "file_size", "fileSize"),
+            "file_size",
+            minimum=0,
+        )
         uploader_uid = _source_value(data, "uploaded_by", "uploadedBy")
         uploader = users.get(str(uploader_uid)) if uploader_uid else None
         if uploader_uid and uploader is None:
             raise MigrationRecordError("IMAGE_UPLOADER_MAPPING_MISSING")
-        uploaded_at = _optional_datetime(data, "uploaded_at", "uploaded_at", "uploadedAt", fallback=report.created_at)
+        uploaded_at = _optional_datetime(
+            data, "uploaded_at", "uploaded_at", "uploadedAt", fallback=report.created_at
+        )
         target = await _target_for_entry(session, previous, LostFoundImage)
         if target is None:
             target = await session.scalar(
                 select(LostFoundImage).where(
                     LostFoundImage.report_id == report.id,
-                    LostFoundImage.source_image_id == str(_source_value(data, "image_id", default=record.document_id.rsplit("/", 1)[-1])),
+                    LostFoundImage.source_image_id
+                    == str(
+                        _source_value(
+                            data,
+                            "image_id",
+                            default=record.document_id.rsplit("/", 1)[-1],
+                        )
+                    ),
                 )
             )
         if target is None:
-            target = LostFoundImage(report_id=report.id, provider_file_id=file_id, mime_type=mime_type, file_size=file_size)
+            target = LostFoundImage(
+                report_id=report.id,
+                provider_file_id=file_id,
+                mime_type=mime_type,
+                file_size=file_size,
+            )
             session.add(target)
         source_url = _source_value(data, "url", "sourceUrl")
         transformations: list[str] = []
@@ -1413,14 +1721,20 @@ async def _migrate_lost_found_children(
                 raise MigrationRecordError("INVALID_IMAGE_URL")
             parsed_url = urlsplit(source_url)
             if parsed_url.query or parsed_url.fragment:
-                source_url = urlunsplit((parsed_url.scheme, parsed_url.netloc, parsed_url.path, "", ""))
+                source_url = urlunsplit(
+                    (parsed_url.scheme, parsed_url.netloc, parsed_url.path, "", "")
+                )
                 transformations.append("IMAGE_URL_QUERY_AND_FRAGMENT_REMOVED")
         target.report_id = report.id
         target.provider_file_id = file_id
         target.provider_file_path = _source_value(data, "file_path", "filePath")
         target.mime_type = mime_type
         target.file_size = file_size
-        target.source_image_id = str(_source_value(data, "image_id", default=record.document_id.rsplit("/", 1)[-1]))
+        target.source_image_id = str(
+            _source_value(
+                data, "image_id", default=record.document_id.rsplit("/", 1)[-1]
+            )
+        )
         target.source_file_name = _source_value(data, "file_name", "fileName")
         target.source_url = source_url
         target.uploaded_by_user_id = uploader.id if uploader else None
@@ -1432,11 +1746,35 @@ async def _migrate_lost_found_children(
         return target, transformations
 
     for record in _simple_records(db, "lost_found_claims"):
-        await _persist_record(session, record, "lost_found_claims", LostFoundClaim, map_claim, counts, "lost_found_claims")
+        await _persist_record(
+            session,
+            record,
+            "lost_found_claims",
+            LostFoundClaim,
+            map_claim,
+            counts,
+            "lost_found_claims",
+        )
     for record in _simple_records(db, "lost_found_matches"):
-        await _persist_record(session, record, "lost_found_matches", LostFoundMatch, map_match, counts, "lost_found_matches")
+        await _persist_record(
+            session,
+            record,
+            "lost_found_matches",
+            LostFoundMatch,
+            map_match,
+            counts,
+            "lost_found_matches",
+        )
     for record in _image_records(db):
-        await _persist_record(session, record, "lost_found_images", LostFoundImage, map_image, counts, "lost_found_images")
+        await _persist_record(
+            session,
+            record,
+            "lost_found_images",
+            LostFoundImage,
+            map_image,
+            counts,
+            "lost_found_images",
+        )
 
 
 async def _migrate_event_registrations(
@@ -1447,13 +1785,20 @@ async def _migrate_event_registrations(
     users: dict[str, User],
     counts: MigrationCounts,
 ) -> None:
+    """Perform the migrate event registrations operation."""
+
     async def map_registration(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[EventRegistration, list[str]]:
+        """Perform the map registration operation."""
         data = record.data
-        event = _mapped_source_reference(events, data.get("__event_id"), "registration_event")
-        user = _mapped_source_reference(users, data.get("__user_uid"), "registration_user")
+        event = _mapped_source_reference(
+            events, data.get("__event_id"), "registration_event"
+        )
+        user = _mapped_source_reference(
+            users, data.get("__user_uid"), "registration_user"
+        )
         source_campus = _source_value(data, "campusId", "campus_id")
         if source_campus is not None:
             source_campus_obj = campuses.get(str(source_campus))
@@ -1463,7 +1808,9 @@ async def _migrate_event_registrations(
             _required_value(data, "registered_at", "registeredAt", "registered_at"),
             "registered_at",
         )
-        cancelled_at = _optional_datetime(data, "cancelled_at", "cancelledAt", "cancelled_at")
+        cancelled_at = _optional_datetime(
+            data, "cancelled_at", "cancelledAt", "cancelled_at"
+        )
         status = str(_source_value(data, "status", default="ACTIVE")).upper()
         if status in {"CANCELLED", "CANCELED"} and cancelled_at is None:
             raise MigrationRecordError("CANCELLED_REGISTRATION_MISSING_TIMESTAMP")
@@ -1476,7 +1823,9 @@ async def _migrate_event_registrations(
                 )
             )
         if target is None:
-            target = EventRegistration(event_id=event.id, user_id=user.id, registered_at=registered_at)
+            target = EventRegistration(
+                event_id=event.id, user_id=user.id, registered_at=registered_at
+            )
             session.add(target)
         created_at, updated_at, transformations = _timestamps(
             data,
@@ -1526,15 +1875,22 @@ async def _migrate_notifications(
     db: Any,
     users: dict[str, User],
     counts: MigrationCounts,
-) -> tuple[dict[str, Notification], dict[str, NotificationOutbox], dict[str, UserDevice]]:
+) -> tuple[
+    dict[str, Notification], dict[str, NotificationOutbox], dict[str, UserDevice]
+]:
+    """Perform the migrate notifications operation."""
+
     async def map_notification(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[Notification, list[str]]:
+        """Perform the map notification operation."""
         data = record.data
         user = _mapped_source_reference(
             users,
-            _source_value(data, "userUid", "userId", "user_id", default=record.document_id),
+            _source_value(
+                data, "userUid", "userId", "user_id", default=record.document_id
+            ),
             "notification_user",
         )
         payload = _source_value(data, "data", default={})
@@ -1550,12 +1906,21 @@ async def _migrate_notifications(
             target = Notification(user_id=user.id, event_key="pending")
             session.add(target)
         target.user_id = user.id
-        target.type = _enum(NotificationType, _source_value(data, "type", default="SYSTEM"), "notification_type")
+        target.type = _enum(
+            NotificationType,
+            _source_value(data, "type", default="SYSTEM"),
+            "notification_type",
+        )
         target.title = str(_required_value(data, "notification_title", "title"))
         target.body = str(_source_value(data, "body", default=""))
-        target.event_key = f"firestore-migration:{_checksum([record.source_collection, record.document_id])}"
+        target.event_key = (
+            "firestore-migration:"
+            f"{_checksum([record.source_collection, record.document_id])}"
+        )
         target.data = payload
-        target.is_read = _boolean(_source_value(data, "isRead", "is_read", default=False), "is_read")
+        target.is_read = _boolean(
+            _source_value(data, "isRead", "is_read", default=False), "is_read"
+        )
         target.read_at = _source_datetime_or_none(data, "readAt", "read_at")
         target.created_at = created_at
         target.updated_at = updated_at
@@ -1567,14 +1932,19 @@ async def _migrate_notifications(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[NotificationPreferences, list[str]]:
+        """Perform the map preferences operation."""
         data = record.data
         user = _mapped_source_reference(
             users,
-            _source_value(data, "userId", "userUid", "user_id", default=record.document_id),
+            _source_value(
+                data, "userId", "userUid", "user_id", default=record.document_id
+            ),
             "preferences_user",
         )
         enabled_types = _source_value(data, "enabledTypes", "enabled_types", default={})
-        if not isinstance(enabled_types, dict) or any(not isinstance(value, bool) for value in enabled_types.values()):
+        if not isinstance(enabled_types, dict) or any(
+            not isinstance(value, bool) for value in enabled_types.values()
+        ):
             raise MigrationRecordError("INVALID_NOTIFICATION_PREFERENCES")
         updated_at = _parse_datetime(
             _required_value(data, "preferences_updated_at", "updatedAt", "updated_at"),
@@ -1583,15 +1953,22 @@ async def _migrate_notifications(
         target = await _target_for_entry(session, previous, NotificationPreferences)
         if target is None:
             target = await session.scalar(
-                select(NotificationPreferences).where(NotificationPreferences.user_id == user.id)
+                select(NotificationPreferences).where(
+                    NotificationPreferences.user_id == user.id
+                )
             )
         if target is None:
             target = NotificationPreferences(user_id=user.id)
             session.add(target)
         target.user_id = user.id
-        target.push_enabled = _boolean(_source_value(data, "pushEnabled", "push_enabled", default=True), "push_enabled")
+        target.push_enabled = _boolean(
+            _source_value(data, "pushEnabled", "push_enabled", default=True),
+            "push_enabled",
+        )
         target.enabled_types = enabled_types
-        target.created_at = _optional_datetime(data, "created_at", "createdAt", "created_at", fallback=updated_at)
+        target.created_at = _optional_datetime(
+            data, "created_at", "createdAt", "created_at", fallback=updated_at
+        )
         target.updated_at = updated_at
         transformations = []
         if _source_value(data, "createdAt", "created_at") is None:
@@ -1602,6 +1979,7 @@ async def _migrate_notifications(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[UserDevice, list[str]]:
+        """Perform the map device operation."""
         data = record.data
         user = _mapped_source_reference(
             users,
@@ -1613,27 +1991,48 @@ async def _migrate_notifications(
         if raw_token is None and encrypted_source is None:
             raise MigrationRecordError("DEVICE_TOKEN_MISSING")
         try:
-            token = raw_token if raw_token is not None else decrypt_device_token(str(encrypted_source))
+            token = (
+                raw_token
+                if raw_token is not None
+                else decrypt_device_token(str(encrypted_source))
+            )
             encrypted = encrypt_device_token(token)
         except DeviceTokenEncryptionError as exc:
-            raise MigrationRecordError("DEVICE_TOKEN_ENCRYPTION_UNAVAILABLE_OR_INVALID") from exc
+            raise MigrationRecordError(
+                "DEVICE_TOKEN_ENCRYPTION_UNAVAILABLE_OR_INVALID"
+            ) from exc
         token_hash = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()
         source_hash = _source_value(data, "tokenHash", "token_hash")
         if source_hash and source_hash != token_hash:
             raise MigrationRecordError("DEVICE_TOKEN_HASH_MISMATCH")
         target = await _target_for_entry(session, previous, UserDevice)
         if target is None:
-            target = await session.scalar(select(UserDevice).where(UserDevice.token_hash == token_hash))
+            target = await session.scalar(
+                select(UserDevice).where(UserDevice.token_hash == token_hash)
+            )
         if target is None:
-            target = UserDevice(user_id=user.id, token_hash=token_hash, platform=DevicePlatform.WEB)
+            target = UserDevice(
+                user_id=user.id, token_hash=token_hash, platform=DevicePlatform.WEB
+            )
             session.add(target)
-        created_at, updated_at, transformations = _timestamps(data, existing=target if target.id else None)
+        created_at, updated_at, transformations = _timestamps(
+            data, existing=target if target.id else None
+        )
         target.user_id = user.id
         target.token_hash = token_hash
         target.encrypted_token = encrypted
-        target.platform = _enum(DevicePlatform, _source_value(data, "platform", default="WEB"), "device_platform")
-        target.is_active = _boolean(_source_value(data, "isActive", "is_active", default=True), "device_is_active")
-        target.last_seen_at = _optional_datetime(data, "last_seen_at", "lastSeenAt", "last_seen_at", fallback=updated_at)
+        target.platform = _enum(
+            DevicePlatform,
+            _source_value(data, "platform", default="WEB"),
+            "device_platform",
+        )
+        target.is_active = _boolean(
+            _source_value(data, "isActive", "is_active", default=True),
+            "device_is_active",
+        )
+        target.last_seen_at = _optional_datetime(
+            data, "last_seen_at", "lastSeenAt", "last_seen_at", fallback=updated_at
+        )
         target.created_at = created_at
         target.updated_at = updated_at
         if raw_token is not None:
@@ -1643,11 +2042,35 @@ async def _migrate_notifications(
         return target, transformations
 
     for record in _simple_records(db, "notifications"):
-        await _persist_record(session, record, "notifications", Notification, map_notification, counts, "notifications")
+        await _persist_record(
+            session,
+            record,
+            "notifications",
+            Notification,
+            map_notification,
+            counts,
+            "notifications",
+        )
     for record in _simple_records(db, "notification_preferences"):
-        await _persist_record(session, record, "notification_preferences", NotificationPreferences, map_preferences, counts, "notification_preferences")
+        await _persist_record(
+            session,
+            record,
+            "notification_preferences",
+            NotificationPreferences,
+            map_preferences,
+            counts,
+            "notification_preferences",
+        )
     for record in _simple_records(db, "user_devices"):
-        await _persist_record(session, record, "user_devices", UserDevice, map_device, counts, "user_devices")
+        await _persist_record(
+            session,
+            record,
+            "user_devices",
+            UserDevice,
+            map_device,
+            counts,
+            "user_devices",
+        )
 
     notifications = await _parent_targets(session, db, "notifications", Notification)
     devices = await _parent_targets(session, db, "user_devices", UserDevice)
@@ -1656,22 +2079,42 @@ async def _migrate_notifications(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[NotificationOutbox, list[str]]:
+        """Perform the map outbox operation."""
         data = record.data
-        source_notification_id = _source_value(data, "notificationId", "notification_id", default=record.document_id)
-        notification = _mapped_source_reference(notifications, source_notification_id, "outbox_notification")
+        source_notification_id = _source_value(
+            data, "notificationId", "notification_id", default=record.document_id
+        )
+        notification = _mapped_source_reference(
+            notifications, source_notification_id, "outbox_notification"
+        )
         source_status = str(_source_value(data, "status", default="PENDING")).upper()
-        if source_status not in {"PENDING", "PROCESSING", "SENT", "FAILED", "SUPPRESSED"}:
+        if source_status not in {
+            "PENDING",
+            "PROCESSING",
+            "SENT",
+            "FAILED",
+            "SUPPRESSED",
+        }:
             raise MigrationRecordError("INVALID_OUTBOX_STATUS")
         status = source_status
-        created_at, updated_at, transformations = _timestamps(data, existing=await _target_for_entry(session, previous, NotificationOutbox))
-        next_attempt = _source_datetime_or_none(data, "nextAttemptAt", "next_attempt_at")
+        created_at, updated_at, transformations = _timestamps(
+            data,
+            existing=await _target_for_entry(session, previous, NotificationOutbox),
+        )
+        next_attempt = _source_datetime_or_none(
+            data, "nextAttemptAt", "next_attempt_at"
+        )
         if next_attempt is None:
             next_attempt = created_at
             transformations.append("NEXT_ATTEMPT_AT_DERIVED_FROM_CREATED_AT")
         claimed_at = _source_datetime_or_none(data, "claimedAt", "claimed_at")
         sent_at = _source_datetime_or_none(data, "sentAt", "sent_at")
         claimed_by = None
-        fence_token = _integer(_source_value(data, "fenceToken", "fence_token", default=0), "fence_token", minimum=0)
+        fence_token = _integer(
+            _source_value(data, "fenceToken", "fence_token", default=0),
+            "fence_token",
+            minimum=0,
+        )
         if status == "PROCESSING":
             status = "PENDING"
             claimed_at = None
@@ -1688,16 +2131,27 @@ async def _migrate_notifications(
         target = await _target_for_entry(session, previous, NotificationOutbox)
         if target is None:
             target = await session.scalar(
-                select(NotificationOutbox).where(NotificationOutbox.notification_id == notification.id)
+                select(NotificationOutbox).where(
+                    NotificationOutbox.notification_id == notification.id
+                )
             )
         if target is None:
-            target = NotificationOutbox(notification_id=notification.id, next_attempt_at=next_attempt)
+            target = NotificationOutbox(
+                notification_id=notification.id, next_attempt_at=next_attempt
+            )
             session.add(target)
         target.notification_id = notification.id
         target.status = status
-        target.attempts = _integer(_source_value(data, "attempts", default=0), "outbox_attempts", minimum=0)
+        target.attempts = _integer(
+            _source_value(data, "attempts", default=0), "outbox_attempts", minimum=0
+        )
         target.max_attempts = _integer(
-            _source_value(data, "maxAttempts", "max_attempts", default=get_settings().NOTIFICATION_OUTBOX_MAX_ATTEMPTS),
+            _source_value(
+                data,
+                "maxAttempts",
+                "max_attempts",
+                default=get_settings().NOTIFICATION_OUTBOX_MAX_ATTEMPTS,
+            ),
             "outbox_max_attempts",
             minimum=1,
         )
@@ -1705,16 +2159,28 @@ async def _migrate_notifications(
         target.claimed_at = claimed_at
         target.claimed_by = claimed_by
         target.fence_token = fence_token
-        target.last_error_code = _source_value(data, "lastErrorCode", "failureCode", "last_error_code")
+        target.last_error_code = _source_value(
+            data, "lastErrorCode", "failureCode", "last_error_code"
+        )
         target.sent_at = sent_at
         target.created_at = created_at
         target.updated_at = updated_at
         return target, transformations
 
     for record in _simple_records(db, "notification_outbox"):
-        await _persist_record(session, record, "notification_outbox", NotificationOutbox, map_outbox, counts, "notification_outbox")
+        await _persist_record(
+            session,
+            record,
+            "notification_outbox",
+            NotificationOutbox,
+            map_outbox,
+            counts,
+            "notification_outbox",
+        )
 
-    outboxes = await _parent_targets(session, db, "notification_outbox", NotificationOutbox)
+    outboxes = await _parent_targets(
+        session, db, "notification_outbox", NotificationOutbox
+    )
     device_ids = {
         record.document_id: devices.get(record.document_id)
         for record in _simple_records(db, "user_devices")
@@ -1724,12 +2190,17 @@ async def _migrate_notifications(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[NotificationDelivery, list[str]]:
+        """Perform the map delivery operation."""
         data = record.data
-        source_notification_id = _required_value(data, "delivery_notification_id", "notificationId", "notification_id")
+        source_notification_id = _required_value(
+            data, "delivery_notification_id", "notificationId", "notification_id"
+        )
         outbox = outboxes.get(str(source_notification_id))
         if outbox is None:
             raise MigrationRecordError("DELIVERY_OUTBOX_MAPPING_MISSING")
-        source_device_id = _required_value(data, "delivery_device_id", "deviceId", "device_id")
+        source_device_id = _required_value(
+            data, "delivery_device_id", "deviceId", "device_id"
+        )
         device = device_ids.get(str(source_device_id))
         if device is None:
             raise MigrationRecordError("DELIVERY_DEVICE_MAPPING_MISSING")
@@ -1742,10 +2213,20 @@ async def _migrate_notifications(
                 )
             )
         if target is None:
-            target = NotificationDelivery(outbox_id=outbox.id, status="ATTEMPTED", attempted_at=datetime.now(timezone.utc))
+            target = NotificationDelivery(
+                outbox_id=outbox.id,
+                status="ATTEMPTED",
+                attempted_at=datetime.now(timezone.utc),
+            )
             session.add(target)
         status = str(_required_value(data, "delivery_status", "status")).upper()
-        attempted_at = _optional_datetime(data, "attempted_at", "attemptedAt", "attempted_at", fallback=_source_datetime_or_none(data, "updatedAt", "updated_at"))
+        attempted_at = _optional_datetime(
+            data,
+            "attempted_at",
+            "attemptedAt",
+            "attempted_at",
+            fallback=_source_datetime_or_none(data, "updatedAt", "updated_at"),
+        )
         if attempted_at is None:
             raise MigrationRecordError("DELIVERY_ATTEMPT_TIMESTAMP_MISSING")
         created_at, updated_at, transformations = _timestamps(
@@ -1757,10 +2238,18 @@ async def _migrate_notifications(
         target.outbox_id = outbox.id
         target.device_id = device.id
         target.status = status
-        target.provider_status = _source_value(data, "providerStatus", "provider_status")
-        target.provider_message_id = _source_value(data, "providerMessageId", "provider_message_id")
-        target.notification_type = _source_value(data, "notificationType", "notification_type")
-        target.error_code = _source_value(data, "failureCode", "errorCode", "error_code")
+        target.provider_status = _source_value(
+            data, "providerStatus", "provider_status"
+        )
+        target.provider_message_id = _source_value(
+            data, "providerMessageId", "provider_message_id"
+        )
+        target.notification_type = _source_value(
+            data, "notificationType", "notification_type"
+        )
+        target.error_code = _source_value(
+            data, "failureCode", "errorCode", "error_code"
+        )
         target.attempted_at = attempted_at
         target.sent_at = _source_datetime_or_none(data, "sentAt", "sent_at")
         target.created_at = created_at
@@ -1768,13 +2257,22 @@ async def _migrate_notifications(
         return target, transformations
 
     for record in _simple_records(db, "notification_deliveries"):
-        await _persist_record(session, record, "notification_deliveries", NotificationDelivery, map_delivery, counts, "notification_deliveries")
+        await _persist_record(
+            session,
+            record,
+            "notification_deliveries",
+            NotificationDelivery,
+            map_delivery,
+            counts,
+            "notification_deliveries",
+        )
 
 
 def _audit_entity_reference(
     entity: str,
     data: dict[str, Any],
 ) -> tuple[str, str, str]:
+    """Perform the audit entity reference operation."""
     if entity in {"audit_logs", "campus_assignment_audit"}:
         return (
             "users",
@@ -1805,7 +2303,11 @@ def _audit_entity_reference(
     if entity == "announcement_audit_logs":
         return (
             "announcements",
-            str(_required_value(data, "audit_announcement_id", "announcementId", "announcement_id")),
+            str(
+                _required_value(
+                    data, "audit_announcement_id", "announcementId", "announcement_id"
+                )
+            ),
             "announcement",
         )
     raise MigrationRecordError("UNSUPPORTED_AUDIT_COLLECTION")
@@ -1816,13 +2318,20 @@ async def _migrate_audit_logs(
     db: Any,
     counts: MigrationCounts,
 ) -> None:
+    """Perform the migrate audit logs operation."""
     mappings = {
         "campuses": await _parent_targets(session, db, "campuses", Campus),
         "users": await _parent_targets(session, db, "users", User),
         "queues": await _parent_targets(session, db, "queues", Queue),
-        "lost_found_reports": await _parent_targets(session, db, "lost_found_reports", LostFoundReport),
-        "lost_found_claims": await _parent_targets(session, db, "lost_found_claims", LostFoundClaim),
-        "announcements": await _parent_targets(session, db, "announcements", Announcement),
+        "lost_found_reports": await _parent_targets(
+            session, db, "lost_found_reports", LostFoundReport
+        ),
+        "lost_found_claims": await _parent_targets(
+            session, db, "lost_found_claims", LostFoundClaim
+        ),
+        "announcements": await _parent_targets(
+            session, db, "announcements", Announcement
+        ),
         "events": await _parent_targets(session, db, "events", Event),
     }
 
@@ -1830,6 +2339,7 @@ async def _migrate_audit_logs(
         record: SourceRecord,
         previous: FirestoreMigrationDocument | None,
     ) -> tuple[AuditLog, list[str]]:
+        """Perform the map audit log operation."""
         data = record.data
         relation_entity, source_entity_id, entity_type = _audit_entity_reference(
             record.entity,
@@ -1856,11 +2366,14 @@ async def _migrate_audit_logs(
             _required_value(data, "audit_created_at", "createdAt", "created_at"),
             "audit_created_at",
         )
-        source_updated_at = _source_datetime_or_none(
-            data,
-            "updatedAt",
-            "updated_at",
-        ) or record.source_update_time
+        source_updated_at = (
+            _source_datetime_or_none(
+                data,
+                "updatedAt",
+                "updated_at",
+            )
+            or record.source_update_time
+        )
         transformations: list[str] = []
         if source_updated_at is None:
             updated_at = created_at
@@ -1927,13 +2440,16 @@ async def reconcile_domain_documents(
     session: AsyncSession,
     db: Any,
 ) -> MigrationCounts:
+    """Perform the reconcile domain documents operation."""
     counts = MigrationCounts()
     queues, campuses, users = await _migrate_queues(session, db, counts)
     campuses = await _parent_targets(session, db, "campuses", Campus)
     await _migrate_queue_entries(session, db, queues, campuses, users, counts)
     await _migrate_queue_counters(session, db, queues, counts)
 
-    reports, events = await _migrate_reports_and_content(session, db, campuses, users, counts)
+    reports, events = await _migrate_reports_and_content(
+        session, db, campuses, users, counts
+    )
     await _migrate_lost_found_children(session, db, reports, users, counts)
     await _migrate_event_registrations(session, db, events, campuses, users, counts)
 
@@ -1944,10 +2460,12 @@ async def reconcile_domain_documents(
 
 
 def _redacted_id(value: str) -> str:
+    """Perform the redacted id operation."""
     return hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
 
 
 def _duplicate_source_keys(entity: str, record: SourceRecord) -> list[tuple[str, str]]:
+    """Perform the duplicate source keys operation."""
     data = record.data
     if entity == "campuses":
         value = _source_value(data, "code")
@@ -1966,37 +2484,86 @@ def _duplicate_source_keys(entity: str, record: SourceRecord) -> list[tuple[str,
             keys.append(("queue_token", f"{queue_id}:{token}"))
         status = str(_source_value(data, "status", default="WAITING")).upper()
         user_id = _source_value(data, "studentUid", "userUid", "userId", "user_id")
-        if queue_id is not None and user_id is not None and status in {"WAITING", "SERVING"}:
+        if (
+            queue_id is not None
+            and user_id is not None
+            and status in {"WAITING", "SERVING"}
+        ):
             keys.append(("active_queue_user", f"{queue_id}:{user_id}"))
         return keys
     if entity == "lost_found_claims":
         status = str(_source_value(data, "status", default="PENDING")).upper()
         if status in {"PENDING", "DISPUTED"}:
-            return [("active_claim", f"{_source_value(data, 'reportId')}:{_source_value(data, 'claimantUid')}")]
+            return [
+                (
+                    "active_claim",
+                    f"{_source_value(data, 'reportId')}:{_source_value(data, 'claimantUid')}",
+                )
+            ]
     if entity == "lost_found_matches":
-        return [("match_pair", f"{_source_value(data, 'sourceReportId')}:{_source_value(data, 'candidateReportId')}")]
+        return [
+            (
+                "match_pair",
+                (
+                    f"{_source_value(data, 'sourceReportId')}:"
+                    f"{_source_value(data, 'candidateReportId')}"
+                ),
+            )
+        ]
     if entity == "lost_found_images":
         file_id = _source_value(data, "file_id", "fileId")
         return [("provider_file_id", str(file_id))] if file_id else []
     if entity == "event_registrations":
         return [("event_user", record.document_id)]
     if entity == "notification_preferences":
-        return [("preferences_user", str(_source_value(data, "userId", "user_id", default=record.document_id)))]
+        return [
+            (
+                "preferences_user",
+                str(
+                    _source_value(data, "userId", "user_id", default=record.document_id)
+                ),
+            )
+        ]
     if entity == "user_devices":
-        token_hash = _source_value(data, "tokenHash", "token_hash", default=record.document_id)
+        token_hash = _source_value(
+            data, "tokenHash", "token_hash", default=record.document_id
+        )
         return [("device_token_hash", str(token_hash))]
     if entity == "notification_outbox":
-        return [("outbox_notification", str(_source_value(data, "notificationId", "notification_id", default=record.document_id)))]
+        return [
+            (
+                "outbox_notification",
+                str(
+                    _source_value(
+                        data,
+                        "notificationId",
+                        "notification_id",
+                        default=record.document_id,
+                    )
+                ),
+            )
+        ]
     if entity == "notification_deliveries":
-        return [(
-            "delivery_pair",
-            f"{_source_value(data, 'notificationId')}:{_source_value(data, 'deviceId')}",
-        )]
+        return [
+            (
+                "delivery_pair",
+                f"{_source_value(data, 'notificationId')}:{_source_value(data, 'deviceId')}",
+            )
+        ]
     return []
 
 
 def _timestamp_mismatches(entity: str, record: SourceRecord, target: Any) -> list[str]:
-    if entity in {"campuses", "users", "queues", "lost_found_reports", "announcements", "events", "notifications"}:
+    """Perform the timestamp mismatches operation."""
+    if entity in {
+        "campuses",
+        "users",
+        "queues",
+        "lost_found_reports",
+        "announcements",
+        "events",
+        "notifications",
+    }:
         timestamp_fields = [
             (("createdAt", "created_at"), "created_at"),
             (("updatedAt", "updated_at"), "updated_at"),
@@ -2047,7 +2614,10 @@ def _timestamp_mismatches(entity: str, record: SourceRecord, target: Any) -> lis
         timestamp_fields = [
             (("createdAt", "created_at"), "created_at"),
         ]
-        if _source_value(record.data, "updatedAt", "updated_at") is not None or record.source_update_time is not None:
+        if (
+            _source_value(record.data, "updatedAt", "updated_at") is not None
+            or record.source_update_time is not None
+        ):
             timestamp_fields.append((("updatedAt", "updated_at"), "updated_at"))
     else:
         timestamp_fields = []
@@ -2065,7 +2635,9 @@ def _timestamp_mismatches(entity: str, record: SourceRecord, target: Any) -> lis
             continue
         actual = getattr(target, target_name, None)
         if actual is None or _parse_datetime(actual, target_name) != expected:
-            source_status = str(_source_value(record.data, "status", default="PENDING")).upper()
+            source_status = str(
+                _source_value(record.data, "status", default="PENDING")
+            ).upper()
             if (
                 entity == "notification_outbox"
                 and target_name == "claimed_at"
@@ -2075,7 +2647,8 @@ def _timestamp_mismatches(entity: str, record: SourceRecord, target: Any) -> lis
                     or (
                         source_status == "PENDING"
                         and (
-                            _source_value(record.data, "claimedAt", "claimed_at") is not None
+                            _source_value(record.data, "claimedAt", "claimed_at")
+                            is not None
                             or _source_value(record.data, "claimToken", "claim_token")
                         )
                     )
@@ -2094,7 +2667,10 @@ def _timestamp_mismatches(entity: str, record: SourceRecord, target: Any) -> lis
             except MigrationRecordError:
                 mismatches.append("read_at")
             else:
-                if target.read_at is None or _parse_datetime(target.read_at, "read_at") != expected_read_at:
+                if (
+                    target.read_at is None
+                    or _parse_datetime(target.read_at, "read_at") != expected_read_at
+                ):
                     mismatches.append("read_at")
     return mismatches
 
@@ -2105,6 +2681,7 @@ def _relationship_mismatches(
     target: Any,
     mappings: dict[str, dict[str, Any]],
 ) -> list[str]:
+    """Perform the relationship mismatches operation."""
     data = record.data
     refs: list[tuple[str, str, Any]] = []
     mismatches: list[str] = []
@@ -2113,72 +2690,219 @@ def _relationship_mismatches(
         if campus_id is not None:
             refs.append(("campuses", str(campus_id), target.campus_id))
     elif entity == "queues":
-        refs.append(("campuses", str(_source_value(data, "campusId", "campus_id")), target.campus_id))
+        refs.append(
+            (
+                "campuses",
+                str(_source_value(data, "campusId", "campus_id")),
+                target.campus_id,
+            )
+        )
     elif entity == "queue_entries":
-        refs.extend([
-            ("queues", str(_source_value(data, "queueId", "queue_id")), target.queue_id),
-            ("users", str(_source_value(data, "studentUid", "userUid", "userId", "user_id")), target.user_id),
-        ])
+        refs.extend(
+            [
+                (
+                    "queues",
+                    str(_source_value(data, "queueId", "queue_id")),
+                    target.queue_id,
+                ),
+                (
+                    "users",
+                    str(
+                        _source_value(
+                            data, "studentUid", "userUid", "userId", "user_id"
+                        )
+                    ),
+                    target.user_id,
+                ),
+            ]
+        )
         campus_id = _source_value(data, "campusId", "campus_id")
         if campus_id is not None:
             source_campus = mappings.get("campuses", {}).get(str(campus_id))
             source_queue = mappings.get("queues", {}).get(
                 str(_source_value(data, "queueId", "queue_id"))
             )
-            if source_campus is None or source_queue is None or source_campus.id != source_queue.campus_id:
+            if (
+                source_campus is None
+                or source_queue is None
+                or source_campus.id != source_queue.campus_id
+            ):
                 mismatches.append("queue_entry_campus_reference")
     elif entity == "queue_counters":
-        queue_id = str(_source_value(data, "queueId", "queue_id", default=record.document_id))
+        queue_id = str(
+            _source_value(data, "queueId", "queue_id", default=record.document_id)
+        )
         refs.append(("queues", queue_id, target.queue_id))
     elif entity == "lost_found_reports":
-        refs.extend([
-            ("campuses", str(_source_value(data, "campusId", "campus_id")), target.campus_id),
-            ("users", str(_source_value(data, "reporterUid", "reporterUserId", "reporter_user_id")), target.reporter_user_id),
-        ])
+        refs.extend(
+            [
+                (
+                    "campuses",
+                    str(_source_value(data, "campusId", "campus_id")),
+                    target.campus_id,
+                ),
+                (
+                    "users",
+                    str(
+                        _source_value(
+                            data, "reporterUid", "reporterUserId", "reporter_user_id"
+                        )
+                    ),
+                    target.reporter_user_id,
+                ),
+            ]
+        )
     elif entity == "lost_found_images":
-        refs.append(("lost_found_reports", str(data.get("__report_id")), target.report_id))
+        refs.append(
+            ("lost_found_reports", str(data.get("__report_id")), target.report_id)
+        )
         uploader = _source_value(data, "uploaded_by", "uploadedBy")
         if uploader:
             refs.append(("users", str(uploader), target.uploaded_by_user_id))
     elif entity == "lost_found_claims":
-        refs.extend([
-            ("lost_found_reports", str(_source_value(data, "reportId", "report_id")), target.report_id),
-            ("users", str(_source_value(data, "claimantUid", "claimantUserId", "claimant_user_id")), target.claimant_user_id),
-            ("campuses", str(_source_value(data, "campusId", "campus_id")), target.campus_id),
-        ])
-        reviewer = _source_value(data, "reviewerUid", "reviewerUserId", "reviewer_user_id")
+        refs.extend(
+            [
+                (
+                    "lost_found_reports",
+                    str(_source_value(data, "reportId", "report_id")),
+                    target.report_id,
+                ),
+                (
+                    "users",
+                    str(
+                        _source_value(
+                            data, "claimantUid", "claimantUserId", "claimant_user_id"
+                        )
+                    ),
+                    target.claimant_user_id,
+                ),
+                (
+                    "campuses",
+                    str(_source_value(data, "campusId", "campus_id")),
+                    target.campus_id,
+                ),
+            ]
+        )
+        reviewer = _source_value(
+            data, "reviewerUid", "reviewerUserId", "reviewer_user_id"
+        )
         if reviewer:
             refs.append(("users", str(reviewer), target.reviewer_user_id))
     elif entity == "lost_found_matches":
-        refs.extend([
-            ("lost_found_reports", str(_source_value(data, "sourceReportId", "source_report_id")), target.source_report_id),
-            ("lost_found_reports", str(_source_value(data, "candidateReportId", "candidate_report_id")), target.candidate_report_id),
-        ])
+        refs.extend(
+            [
+                (
+                    "lost_found_reports",
+                    str(_source_value(data, "sourceReportId", "source_report_id")),
+                    target.source_report_id,
+                ),
+                (
+                    "lost_found_reports",
+                    str(
+                        _source_value(data, "candidateReportId", "candidate_report_id")
+                    ),
+                    target.candidate_report_id,
+                ),
+            ]
+        )
     elif entity in {"announcements", "events"}:
-        refs.extend([
-            ("campuses", str(_source_value(data, "campusId", "campus_id")), target.campus_id),
-            ("users", str(_source_value(data, "createdBy", "createdByUid", "createdByUserId", "created_by_user_id")), target.created_by_user_id),
-        ])
+        refs.extend(
+            [
+                (
+                    "campuses",
+                    str(_source_value(data, "campusId", "campus_id")),
+                    target.campus_id,
+                ),
+                (
+                    "users",
+                    str(
+                        _source_value(
+                            data,
+                            "createdBy",
+                            "createdByUid",
+                            "createdByUserId",
+                            "created_by_user_id",
+                        )
+                    ),
+                    target.created_by_user_id,
+                ),
+            ]
+        )
         if entity == "announcements":
-            updated_by = _source_value(data, "updatedBy", "updatedByUid", "updated_by_user_id")
+            updated_by = _source_value(
+                data, "updatedBy", "updatedByUid", "updated_by_user_id"
+            )
             if updated_by:
                 refs.append(("users", str(updated_by), target.updated_by_user_id))
     elif entity == "event_registrations":
-        refs.extend([
-            ("events", str(data.get("__event_id")), target.event_id),
-            ("users", str(data.get("__user_uid")), target.user_id),
-        ])
+        refs.extend(
+            [
+                ("events", str(data.get("__event_id")), target.event_id),
+                ("users", str(data.get("__user_uid")), target.user_id),
+            ]
+        )
     elif entity == "notifications":
-        refs.append(("users", str(_source_value(data, "userUid", "userId", "user_id", default=record.document_id)), target.user_id))
+        refs.append(
+            (
+                "users",
+                str(
+                    _source_value(
+                        data, "userUid", "userId", "user_id", default=record.document_id
+                    )
+                ),
+                target.user_id,
+            )
+        )
     elif entity == "notification_preferences":
-        refs.append(("users", str(_source_value(data, "userId", "userUid", "user_id", default=record.document_id)), target.user_id))
+        refs.append(
+            (
+                "users",
+                str(
+                    _source_value(
+                        data, "userId", "userUid", "user_id", default=record.document_id
+                    )
+                ),
+                target.user_id,
+            )
+        )
     elif entity == "user_devices":
-        refs.append(("users", str(_source_value(data, "userId", "userUid", "user_id")), target.user_id))
+        refs.append(
+            (
+                "users",
+                str(_source_value(data, "userId", "userUid", "user_id")),
+                target.user_id,
+            )
+        )
     elif entity == "notification_outbox":
-        refs.append(("notifications", str(_source_value(data, "notificationId", "notification_id", default=record.document_id)), target.notification_id))
+        refs.append(
+            (
+                "notifications",
+                str(
+                    _source_value(
+                        data,
+                        "notificationId",
+                        "notification_id",
+                        default=record.document_id,
+                    )
+                ),
+                target.notification_id,
+            )
+        )
     elif entity == "notification_deliveries":
-        refs.append(("notification_outbox", str(_source_value(data, "notificationId", "notification_id")), target.outbox_id))
-        refs.append(("user_devices", str(_source_value(data, "deviceId", "device_id")), target.device_id))
+        refs.append(
+            (
+                "notification_outbox",
+                str(_source_value(data, "notificationId", "notification_id")),
+                target.outbox_id,
+            )
+        )
+        refs.append(
+            (
+                "user_devices",
+                str(_source_value(data, "deviceId", "device_id")),
+                target.device_id,
+            )
+        )
     elif entity in AUDIT_LOG_ENTITIES:
         try:
             related_entity, source_entity_id, _ = _audit_entity_reference(entity, data)
@@ -2248,6 +2972,7 @@ async def _reconcile_derived_collections(
     db: Any,
     target_maps: dict[str, dict[str, Any]],
 ) -> dict[str, dict[str, Any]]:
+    """Perform the reconcile derived collections operation."""
     reports: dict[str, dict[str, Any]] = {}
 
     campus_code_records = _simple_records(db, "campus_codes")
@@ -2259,16 +2984,22 @@ async def _reconcile_derived_collections(
     campus_code_relationship_mismatches = 0
     campus_code_missing = 0
     campus_code_failed = 0
-    source_codes: Counter[str] = Counter(record.document_id for record in campus_code_records)
+    source_codes: Counter[str] = Counter(
+        record.document_id for record in campus_code_records
+    )
     for code, count in source_codes.items():
         if count > 1:
             for record in [
-                candidate for candidate in campus_code_records if candidate.document_id == code
+                candidate
+                for candidate in campus_code_records
+                if candidate.document_id == code
             ][1:]:
-                campus_code_duplicates.append({
-                    "record_id_hash": _redacted_id(record.document_id),
-                    "reason": "DUPLICATE_CAMPUS_CODE_DOCUMENT",
-                })
+                campus_code_duplicates.append(
+                    {
+                        "record_id_hash": _redacted_id(record.document_id),
+                        "reason": "DUPLICATE_CAMPUS_CODE_DOCUMENT",
+                    }
+                )
 
     for record in campus_code_records:
         source_campus_id = _source_value(record.data, "campus_id", "campusId")
@@ -2292,12 +3023,16 @@ async def _reconcile_derived_collections(
         else:
             campus_code_matched_ids.add(str(target_campus.id))
         if mismatch_fields:
-            campus_code_details.append({
-                "record_id_hash": _redacted_id(record.document_id),
-                "relationship_fields": sorted(set(mismatch_fields)),
-            })
+            campus_code_details.append(
+                {
+                    "record_id_hash": _redacted_id(record.document_id),
+                    "relationship_fields": sorted(set(mismatch_fields)),
+                }
+            )
 
-    campus_code_unexpected = set(map(str, (campus.id for campus in campuses))) - campus_code_matched_ids
+    campus_code_unexpected = (
+        set(map(str, (campus.id for campus in campuses))) - campus_code_matched_ids
+    )
     reports["campus_codes"] = {
         "source_count": len(campus_code_records),
         "target_count": len(campuses),
@@ -2313,22 +3048,24 @@ async def _reconcile_derived_collections(
             "duplicates": campus_code_duplicates[:100],
             "mismatches": campus_code_details[:100],
             "unexpected_target_id_hashes": [
-                _redacted_id(value)
-                for value in sorted(campus_code_unexpected)[:100]
+                _redacted_id(value) for value in sorted(campus_code_unexpected)[:100]
             ],
         },
     }
 
     active_records = _simple_records(db, "queue_active_entries")
     source_entries = {
-        record.document_id: record
-        for record in _simple_records(db, "queue_entries")
+        record.document_id: record for record in _simple_records(db, "queue_entries")
     }
-    active_targets = list(await session.scalars(
-        select(QueueEntry).where(
-            QueueEntry.status.in_([QueueEntryStatus.WAITING, QueueEntryStatus.SERVING])
+    active_targets = list(
+        await session.scalars(
+            select(QueueEntry).where(
+                QueueEntry.status.in_(
+                    [QueueEntryStatus.WAITING, QueueEntryStatus.SERVING]
+                )
+            )
         )
-    ))
+    )
     queue_details: list[dict[str, Any]] = []
     queue_duplicates: list[dict[str, str]] = []
     active_source_target_ids: set[str] = set()
@@ -2344,10 +3081,21 @@ async def _reconcile_derived_collections(
         entry_id = _source_value(data, "entryId", "entry_id")
         status = str(_source_value(data, "status", default="")).upper()
         mismatch_fields: list[str] = []
-        if not queue_id or not student_uid or not entry_id or status not in {
-            item.value for item in (QueueEntryStatus.WAITING, QueueEntryStatus.SERVING,
-                                    QueueEntryStatus.COMPLETED, QueueEntryStatus.CANCELLED)
-        }:
+        if (
+            not queue_id
+            or not student_uid
+            or not entry_id
+            or status
+            not in {
+                item.value
+                for item in (
+                    QueueEntryStatus.WAITING,
+                    QueueEntryStatus.SERVING,
+                    QueueEntryStatus.COMPLETED,
+                    QueueEntryStatus.CANCELLED,
+                )
+            }
+        ):
             queue_failed += 1
             mismatch_fields.append("malformed_active_entry")
         if queue_id and student_uid:
@@ -2357,37 +3105,55 @@ async def _reconcile_derived_collections(
             if record.document_id != expected_document_id:
                 mismatch_fields.append("active_entry_document_key")
         if record.document_id in seen_active_keys:
-            queue_duplicates.append({
-                "record_id_hash": _redacted_id(record.document_id),
-                "reason": "DUPLICATE_ACTIVE_ENTRY_DOCUMENT",
-            })
+            queue_duplicates.append(
+                {
+                    "record_id_hash": _redacted_id(record.document_id),
+                    "reason": "DUPLICATE_ACTIVE_ENTRY_DOCUMENT",
+                }
+            )
         seen_active_keys.add(record.document_id)
 
         source_entry = source_entries.get(str(entry_id)) if entry_id else None
-        target_entry = target_maps.get("queue_entries", {}).get(str(entry_id)) if entry_id else None
+        target_entry = (
+            target_maps.get("queue_entries", {}).get(str(entry_id))
+            if entry_id
+            else None
+        )
         if source_entry is None or target_entry is None:
-            if status in {QueueEntryStatus.WAITING.value, QueueEntryStatus.SERVING.value}:
+            if status in {
+                QueueEntryStatus.WAITING.value,
+                QueueEntryStatus.SERVING.value,
+            }:
                 queue_missing += 1
             mismatch_fields.append("queue_entry_reference")
         else:
             if (
                 _source_value(source_entry.data, "queueId", "queue_id") != queue_id
-                or _source_value(source_entry.data, "studentUid", "userUid", "userId", "user_id") != student_uid
-                or str(_source_value(source_entry.data, "status", default="")).upper() != status
+                or _source_value(
+                    source_entry.data, "studentUid", "userUid", "userId", "user_id"
+                )
+                != student_uid
+                or str(_source_value(source_entry.data, "status", default="")).upper()
+                != status
                 or getattr(target_entry.status, "value", target_entry.status) != status
             ):
                 mismatch_fields.append("queue_entry_state_reference")
-            if status in {QueueEntryStatus.WAITING.value, QueueEntryStatus.SERVING.value}:
+            if status in {
+                QueueEntryStatus.WAITING.value,
+                QueueEntryStatus.SERVING.value,
+            }:
                 active_source_target_ids.add(str(target_entry.id))
                 queue_matched += int(not mismatch_fields)
         if mismatch_fields:
             queue_reference_mismatches += int(
                 any(field != "malformed_active_entry" for field in mismatch_fields)
             )
-            queue_details.append({
-                "record_id_hash": _redacted_id(record.document_id),
-                "relationship_fields": sorted(set(mismatch_fields)),
-            })
+            queue_details.append(
+                {
+                    "record_id_hash": _redacted_id(record.document_id),
+                    "relationship_fields": sorted(set(mismatch_fields)),
+                }
+            )
 
     target_active_ids = {str(entry.id) for entry in active_targets}
     unexpected_active_ids = target_active_ids - active_source_target_ids
@@ -2411,8 +3177,7 @@ async def _reconcile_derived_collections(
             "duplicates": queue_duplicates[:100],
             "mismatches": queue_details[:100],
             "unexpected_target_id_hashes": [
-                _redacted_id(value)
-                for value in sorted(unexpected_active_ids)[:100]
+                _redacted_id(value) for value in sorted(unexpected_active_ids)[:100]
             ],
         },
     }
@@ -2466,24 +3231,32 @@ async def reconcile_firestore(session: AsyncSession, db: Any) -> dict[str, Any]:
         data_mismatch_count = 0
         duplicate_details: list[dict[str, str]] = []
         mismatch_details: list[dict[str, Any]] = []
-        source_key_buckets: dict[tuple[str, str], list[SourceRecord]] = defaultdict(list)
+        source_key_buckets: dict[tuple[str, str], list[SourceRecord]] = defaultdict(
+            list
+        )
         for record in records:
             for key in _duplicate_source_keys(entity, record):
                 source_key_buckets[key].append(record)
             if record.error_code:
-                duplicate_details.append({
-                    "record_id_hash": _redacted_id(record.document_id),
-                    "reason": record.error_code,
-                })
+                duplicate_details.append(
+                    {
+                        "record_id_hash": _redacted_id(record.document_id),
+                        "reason": record.error_code,
+                    }
+                )
 
         for (kind, _), duplicates in source_key_buckets.items():
             if len(duplicates) < 2:
                 continue
-            for duplicate in sorted(duplicates, key=lambda item: (item.source_collection, item.document_id))[1:]:
-                duplicate_details.append({
-                    "record_id_hash": _redacted_id(duplicate.document_id),
-                    "reason": f"DUPLICATE_{kind.upper()}",
-                })
+            for duplicate in sorted(
+                duplicates, key=lambda item: (item.source_collection, item.document_id)
+            )[1:]:
+                duplicate_details.append(
+                    {
+                        "record_id_hash": _redacted_id(duplicate.document_id),
+                        "reason": f"DUPLICATE_{kind.upper()}",
+                    }
+                )
 
         for record in records:
             entry = ledger_by_key.get((record.source_collection, record.document_id))
@@ -2496,10 +3269,14 @@ async def reconcile_firestore(session: AsyncSession, db: Any) -> dict[str, Any]:
             if entry is None or entry.status != "MIGRATED" or target is None:
                 missing_target += 1
                 could_not_migrate += 1
-                mismatch_details.append({
-                    "record_id_hash": _redacted_id(record.document_id),
-                    "reason": entry.error_message if entry and entry.error_message else "MISSING_MIGRATED_TARGET",
-                })
+                mismatch_details.append(
+                    {
+                        "record_id_hash": _redacted_id(record.document_id),
+                        "reason": entry.error_message
+                        if entry and entry.error_message
+                        else "MISSING_MIGRATED_TARGET",
+                    }
+                )
                 continue
 
             source_changed = entry.checksum != _source_checksum(record)
@@ -2515,15 +3292,23 @@ async def reconcile_firestore(session: AsyncSession, db: Any) -> dict[str, Any]:
                 timestamp_mismatch_count += 1
             if source_changed or target_changed:
                 data_mismatch_count += 1
-            if source_changed or target_changed or relations or timestamps or record.error_code:
-                mismatch_details.append({
-                    "record_id_hash": _redacted_id(record.document_id),
-                    "reason": "RECONCILIATION_MISMATCH",
-                    "source_changed": source_changed,
-                    "target_changed": target_changed,
-                    "relationship_fields": sorted(set(relations)),
-                    "timestamp_or_read_state_fields": sorted(set(timestamps)),
-                })
+            if (
+                source_changed
+                or target_changed
+                or relations
+                or timestamps
+                or record.error_code
+            ):
+                mismatch_details.append(
+                    {
+                        "record_id_hash": _redacted_id(record.document_id),
+                        "reason": "RECONCILIATION_MISMATCH",
+                        "source_changed": source_changed,
+                        "target_changed": target_changed,
+                        "relationship_fields": sorted(set(relations)),
+                        "timestamp_or_read_state_fields": sorted(set(timestamps)),
+                    }
+                )
             else:
                 matched += 1
 
@@ -2559,7 +3344,9 @@ async def reconcile_firestore(session: AsyncSession, db: Any) -> dict[str, Any]:
                 key = (row.user_id,)
             if key is not None:
                 duplicate_target_keys[key] += 1
-        target_duplicate_count = sum(count - 1 for count in duplicate_target_keys.values() if count > 1)
+        target_duplicate_count = sum(
+            count - 1 for count in duplicate_target_keys.values() if count > 1
+        )
 
         report["entities"][entity] = {
             "source_count": len(records),
@@ -2577,8 +3364,7 @@ async def reconcile_firestore(session: AsyncSession, db: Any) -> dict[str, Any]:
                 "duplicates": duplicate_details[:100],
                 "mismatches": mismatch_details[:100],
                 "unexpected_target_id_hashes": [
-                    _redacted_id(value)
-                    for value in sorted(unexpected_ids)[:100]
+                    _redacted_id(value) for value in sorted(unexpected_ids)[:100]
                 ],
             },
         }

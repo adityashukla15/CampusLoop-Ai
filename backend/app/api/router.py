@@ -1,3 +1,5 @@
+"""Provide router application functionality."""
+
 from fastapi import APIRouter
 
 from app.api.v1.health import router as health_router

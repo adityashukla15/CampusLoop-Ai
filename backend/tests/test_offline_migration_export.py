@@ -1,3 +1,5 @@
+"""Provide test offline migration export functionality and tests."""
+
 import asyncio
 import json
 from datetime import datetime, timezone
@@ -9,6 +11,7 @@ from app.migration import offline_export
 
 
 def _write_export(path, documents, collection_counts=None, document_count=None):
+    """Perform the write export operation."""
     observed = {}
     rows = []
     for collection, document_id, fields, update_time in documents:
@@ -33,29 +36,29 @@ def _write_export(path, documents, collection_counts=None, document_count=None):
         "collection_counts": observed,
     }
     path.write_text(
-        "\n".join(
-            json.dumps(row, sort_keys=True)
-            for row in [manifest, *rows]
-        ) + "\n",
+        "\n".join(json.dumps(row, sort_keys=True) for row in [manifest, *rows]) + "\n",
         encoding="utf-8",
     )
     return path
 
 
 def _complete_inventory_counts():
+    """Perform the complete inventory counts operation."""
     counts = {
-        aliases[0]: 0
-        for aliases in offline_export.importer.COLLECTION_ALIASES.values()
+        aliases[0]: 0 for aliases in offline_export.importer.COLLECTION_ALIASES.values()
     }
-    counts.update({
-        "eventRegistrations": 0,
-        "campus_codes": 0,
-        "queue_active_entries": 0,
-    })
+    counts.update(
+        {
+            "eventRegistrations": 0,
+            "campus_codes": 0,
+            "queue_active_entries": 0,
+        }
+    )
     return counts
 
 
 def test_jsonl_export_preserves_nested_identity_unknown_and_empty_collections(tmp_path):
+    """Verify jsonl export preserves nested identity unknown and empty collections."""
     path = _write_export(
         tmp_path / "source.jsonl",
         [
@@ -91,6 +94,7 @@ def test_jsonl_export_preserves_nested_identity_unknown_and_empty_collections(tm
 
 
 def test_jsonl_allows_duplicate_document_ids_in_distinct_collection_scopes(tmp_path):
+    """Verify jsonl allows duplicate document ids in distinct collection scopes."""
     path = _write_export(
         tmp_path / "scoped-ids.jsonl",
         [
@@ -140,16 +144,21 @@ def test_jsonl_allows_duplicate_document_ids_in_distinct_collection_scopes(tmp_p
 def test_jsonl_export_rejects_duplicate_incomplete_and_orphan_records(
     tmp_path, documents, counts, expected_code
 ):
+    """Verify jsonl export rejects duplicate incomplete and orphan records."""
     path = _write_export(tmp_path / "invalid.jsonl", documents, counts)
 
     with pytest.raises(offline_export.OfflineExportError) as error:
         offline_export.load_jsonl_export(path)
 
     assert error.value.code == expected_code
-    assert error.value.line is not None or expected_code == "INCOMPLETE_EXPORT_COLLECTION_COUNTS"
+    assert (
+        error.value.line is not None
+        or expected_code == "INCOMPLETE_EXPORT_COLLECTION_COUNTS"
+    )
 
 
 def test_jsonl_export_rejects_malformed_rows_and_duplicate_json_keys(tmp_path):
+    """Verify jsonl export rejects malformed rows and duplicate json keys."""
     duplicate_key_path = tmp_path / "duplicate-key.jsonl"
     duplicate_key_path.write_text(
         '{"record_type":"manifest","record_type":"document"}\n',
@@ -175,7 +184,8 @@ def test_jsonl_export_rejects_malformed_rows_and_duplicate_json_keys(tmp_path):
         "collection_counts": {"users": 1},
     }
     nonfinite_path.write_text(
-        json.dumps(manifest) + '\n'
+        json.dumps(manifest)
+        + "\n"
         + '{"record_type":"document","collection":"users","document_id":"one","fields":{"bad":1e999}}\n',
         encoding="utf-8",
     )
@@ -199,7 +209,10 @@ def test_jsonl_export_rejects_malformed_rows_and_duplicate_json_keys(tmp_path):
 def test_jsonl_export_rejects_invalid_timestamp_and_firestore_type_values(
     tmp_path, fields, expected_code
 ):
-    path = _write_export(tmp_path / "invalid-value.jsonl", [("users", "u1", fields, None)])
+    """Verify jsonl export rejects invalid timestamp and firestore type values."""
+    path = _write_export(
+        tmp_path / "invalid-value.jsonl", [("users", "u1", fields, None)]
+    )
 
     with pytest.raises(offline_export.OfflineExportError) as error:
         offline_export.load_jsonl_export(path)
@@ -208,6 +221,7 @@ def test_jsonl_export_rejects_invalid_timestamp_and_firestore_type_values(
 
 
 def test_jsonl_export_rejects_non_file_input_and_truncated_utf8(tmp_path):
+    """Verify jsonl export rejects non file input and truncated utf8."""
     with pytest.raises(offline_export.OfflineExportError) as directory_error:
         offline_export.load_jsonl_export(tmp_path)
     assert directory_error.value.code == "EXPORT_PATH_MUST_BE_A_REGULAR_FILE"
@@ -220,6 +234,7 @@ def test_jsonl_export_rejects_non_file_input_and_truncated_utf8(tmp_path):
 
 
 def test_jsonl_export_rejects_truncated_document_row(tmp_path):
+    """Verify jsonl export rejects truncated document row."""
     path = tmp_path / "truncated.jsonl"
     manifest = {
         "record_type": "manifest",
@@ -230,7 +245,8 @@ def test_jsonl_export_rejects_truncated_document_row(tmp_path):
         "collection_counts": {"users": 1},
     }
     path.write_text(
-        json.dumps(manifest) + '\n'
+        json.dumps(manifest)
+        + "\n"
         + '{"record_type":"document","collection":"users","document_id":"u1","fields":',
         encoding="utf-8",
     )
@@ -242,6 +258,7 @@ def test_jsonl_export_rejects_truncated_document_row(tmp_path):
 
 
 def test_jsonl_export_rejects_missing_parent_for_empty_nested_inventory(tmp_path):
+    """Verify jsonl export rejects missing parent for empty nested inventory."""
     path = _write_export(
         tmp_path / "orphan-inventory.jsonl",
         [],
@@ -255,9 +272,17 @@ def test_jsonl_export_rejects_missing_parent_for_empty_nested_inventory(tmp_path
 
 
 def test_validation_report_hashes_source_and_flags_inventory_gaps(tmp_path):
+    """Verify validation report hashes source and flags inventory gaps."""
     path = _write_export(
         tmp_path / "inventory.jsonl",
-        [("unrecognized_collection", "private-document-id", {"value": "private"}, None)],
+        [
+            (
+                "unrecognized_collection",
+                "private-document-id",
+                {"value": "private"},
+                None,
+            )
+        ],
         collection_counts={
             **_complete_inventory_counts(),
             "unrecognized_collection": 1,
@@ -290,6 +315,7 @@ def test_validation_report_hashes_source_and_flags_inventory_gaps(tmp_path):
 
 
 def test_validation_report_is_ready_only_with_complete_mapped_inventory(tmp_path):
+    """Verify validation report is ready only with complete mapped inventory."""
     collection_counts = _complete_inventory_counts()
     collection_counts["users"] = 1
     path = _write_export(
@@ -306,6 +332,7 @@ def test_validation_report_is_ready_only_with_complete_mapped_inventory(tmp_path
 
 
 def test_validation_report_requires_zero_counts_for_missing_known_collections(tmp_path):
+    """Verify validation report requires zero counts for missing known collections."""
     path = _write_export(
         tmp_path / "incomplete-inventory.jsonl",
         [],
@@ -327,6 +354,7 @@ def test_validation_report_requires_zero_counts_for_missing_known_collections(tm
 
 
 def test_value_comparison_normalizes_timestamps_and_signed_urls():
+    """Verify value comparison normalizes timestamps and signed urls."""
     expected, actual, transforms = offline_export._normalized_pair(
         "lost_found_images",
         "url",
@@ -349,22 +377,29 @@ def test_value_comparison_normalizes_timestamps_and_signed_urls():
 
 
 def test_sensitive_values_are_redacted_from_mismatch_values():
+    """Verify sensitive values are redacted from mismatch values."""
     assert offline_export._display_value("passwordHash", "private-hash") == "[redacted]"
     assert offline_export._display_value("deviceToken", "private-token") == "[redacted]"
     assert offline_export._display_value("email", "person@example.test") == "[redacted]"
     assert offline_export._display_value("unknownField", "ALICE") == "[redacted]"
     assert offline_export._display_value("status", "PROCESSING") == "PROCESSING"
-    assert offline_export.TRANSFORMATION_POLICY[
-        "AUTH_PASSWORD_RECOVERY_REQUIRED"
-    ]["status"] == "user_action_required"
+    assert (
+        offline_export.TRANSFORMATION_POLICY["AUTH_PASSWORD_RECOVERY_REQUIRED"][
+            "status"
+        ]
+        == "user_action_required"
+    )
 
 
 def test_offline_cli_branch_never_requests_a_firestore_client(monkeypatch, tmp_path):
+    """Verify offline cli branch never requests a firestore client."""
     from scripts import migrate_firestore_to_postgres as cli
 
     factory_calls = []
 
     class SessionContext:
+        """Represent SessionContext data and behavior."""
+
         async def __aenter__(self):
             return object()
 
@@ -385,14 +420,15 @@ def test_offline_cli_branch_never_requests_a_firestore_client(monkeypatch, tmp_p
         lambda _url: factory_calls.append(_url) or SessionContext,
     )
     inventory = {
-        aliases[0]: 0
-        for aliases in offline_export.importer.COLLECTION_ALIASES.values()
+        aliases[0]: 0 for aliases in offline_export.importer.COLLECTION_ALIASES.values()
     }
-    inventory.update({
-        "eventRegistrations": 0,
-        "campus_codes": 0,
-        "queue_active_entries": 0,
-    })
+    inventory.update(
+        {
+            "eventRegistrations": 0,
+            "campus_codes": 0,
+            "queue_active_entries": 0,
+        }
+    )
     monkeypatch.setattr(
         cli,
         "load_jsonl_export",
@@ -402,6 +438,7 @@ def test_offline_cli_branch_never_requests_a_firestore_client(monkeypatch, tmp_p
     )
 
     async def reconcile(_session, _export):
+        """Perform the reconcile operation."""
         return {"field_mismatches": []}
 
     monkeypatch.setattr(cli, "reconcile_jsonl_export", reconcile)

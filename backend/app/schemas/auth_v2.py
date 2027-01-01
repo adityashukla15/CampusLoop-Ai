@@ -1,11 +1,22 @@
+"""Provide auth v2 application functionality."""
+
 from datetime import datetime
 from enum import Enum
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 
 class AuthV2Role(str, Enum):
+    """Represent AuthV2Role data and behavior."""
+
     STUDENT = "STUDENT"
     FACULTY = "FACULTY"
     STAFF = "STAFF"
@@ -13,11 +24,15 @@ class AuthV2Role(str, Enum):
 
 
 class AuthV2Status(str, Enum):
+    """Represent AuthV2Status data and behavior."""
+
     ACTIVE = "ACTIVE"
     SUSPENDED = "SUSPENDED"
 
 
 class RegistrationRequest(BaseModel):
+    """Represent RegistrationRequest data and behavior."""
+
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=2, max_length=100)
@@ -28,6 +43,7 @@ class RegistrationRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def normalize_name(cls, value: str) -> str:
+        """Perform the normalize name operation."""
         normalized = value.strip()
         if len(normalized) < 2:
             raise ValueError("Name must contain at least two characters.")
@@ -36,16 +52,20 @@ class RegistrationRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: EmailStr) -> str:
+        """Perform the normalize email operation."""
         return str(value).strip().lower()
 
     @model_validator(mode="after")
     def validate_password_confirmation(self):
+        """Validate password confirmation."""
         if self.password != self.password_confirmation:
             raise ValueError("Password confirmation does not match.")
         return self
 
 
 class LoginRequest(BaseModel):
+    """Represent LoginRequest data and behavior."""
+
     model_config = ConfigDict(extra="forbid")
 
     email: EmailStr
@@ -54,10 +74,13 @@ class LoginRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: EmailStr) -> str:
+        """Perform the normalize email operation."""
         return str(value).strip().lower()
 
 
 class ProfileUpdateRequest(BaseModel):
+    """Represent ProfileUpdateRequest data and behavior."""
+
     model_config = ConfigDict(extra="forbid")
 
     display_name: str | None = Field(default=None, min_length=1, max_length=100)
@@ -67,6 +90,8 @@ class ProfileUpdateRequest(BaseModel):
 
 
 class PasswordResetRequest(BaseModel):
+    """Represent PasswordResetRequest data and behavior."""
+
     model_config = ConfigDict(extra="forbid")
 
     email: EmailStr
@@ -74,10 +99,13 @@ class PasswordResetRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: EmailStr) -> str:
+        """Perform the normalize email operation."""
         return str(value).strip().lower()
 
 
 class PasswordResetConfirmRequest(BaseModel):
+    """Represent PasswordResetConfirmRequest data and behavior."""
+
     model_config = ConfigDict(extra="forbid")
 
     token: str = Field(min_length=20, max_length=4096)
@@ -86,12 +114,15 @@ class PasswordResetConfirmRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_password_confirmation(self):
+        """Validate password confirmation."""
         if self.password != self.password_confirmation:
             raise ValueError("Password confirmation does not match.")
         return self
 
 
 class AuthProfileResponse(BaseModel):
+    """Represent AuthProfileResponse data and behavior."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
@@ -109,6 +140,8 @@ class AuthProfileResponse(BaseModel):
 
 
 class AuthV2TokenResponse(BaseModel):
+    """Represent AuthV2TokenResponse data and behavior."""
+
     access_token: str
     token_type: str = "bearer"
     expires_in: int

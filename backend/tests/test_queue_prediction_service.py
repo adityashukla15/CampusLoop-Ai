@@ -1,3 +1,5 @@
+"""Provide test queue prediction service functionality and tests."""
+
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -11,6 +13,7 @@ from app.modules.queues.service import (
 
 
 def make_snapshot(exists=True, data=None, document_id="queue-123"):
+    """Perform the make snapshot operation."""
     snapshot = MagicMock()
     snapshot.exists = exists
     snapshot.id = document_id
@@ -20,6 +23,7 @@ def make_snapshot(exists=True, data=None, document_id="queue-123"):
 
 @pytest.fixture
 def mock_prediction_firestore():
+    """Perform the mock prediction firestore operation."""
     db = MagicMock()
 
     queue_collection = MagicMock()
@@ -29,6 +33,7 @@ def mock_prediction_firestore():
     queue_collection.document.return_value = queue_ref
 
     def get_collection(name):
+        """Return collection."""
         if name == "queues":
             return queue_collection
         if name == "queue_entries":
@@ -59,6 +64,7 @@ def mock_prediction_firestore():
 def test_get_queue_status_with_waiting_and_serving_entries(
     mock_prediction_firestore,
 ):
+    """Verify get queue status with waiting and serving entries."""
     _, _, entries_collection = mock_prediction_firestore
 
     waiting_query = MagicMock()
@@ -96,6 +102,7 @@ def test_get_queue_status_with_waiting_and_serving_entries(
 def test_get_queue_status_with_empty_queue(
     mock_prediction_firestore,
 ):
+    """Verify get queue status with empty queue."""
     result = get_queue_status("queue-123", "campus-123")
 
     assert result["waiting_count"] == 0
@@ -107,6 +114,7 @@ def test_get_queue_status_with_empty_queue(
 def test_get_queue_status_rejects_missing_queue(
     mock_prediction_firestore,
 ):
+    """Verify get queue status rejects missing queue."""
     _, queue_ref, _ = mock_prediction_firestore
     queue_ref.get.return_value = make_snapshot(exists=False)
 
@@ -117,6 +125,7 @@ def test_get_queue_status_rejects_missing_queue(
 def test_get_queue_status_rejects_different_campus(
     mock_prediction_firestore,
 ):
+    """Verify get queue status rejects different campus."""
     with pytest.raises(QueueCampusMismatchError):
         get_queue_status("queue-123", "another-campus")
 
@@ -124,6 +133,7 @@ def test_get_queue_status_rejects_different_campus(
 def test_get_queue_status_allows_admin_without_campus_filter(
     mock_prediction_firestore,
 ):
+    """Verify get queue status allows admin without campus filter."""
     result = get_queue_status("queue-123", campus_id=None)
 
     assert result["queue_id"] == "queue-123"
@@ -132,6 +142,7 @@ def test_get_queue_status_allows_admin_without_campus_filter(
 def test_get_queue_status_uses_default_service_time(
     mock_prediction_firestore,
 ):
+    """Verify get queue status uses default service time."""
     _, queue_ref, _ = mock_prediction_firestore
     queue_ref.get.return_value = make_snapshot(
         data={
@@ -146,11 +157,13 @@ def test_get_queue_status_uses_default_service_time(
     assert result["estimated_wait_minutes"] == 0
     assert result["is_paused"] is True
 
+
 @patch("app.modules.queues.prediction_service._predict_with_approved_model")
 def test_get_queue_status_uses_ml_prediction(
     mock_ml_prediction,
     mock_prediction_firestore,
 ):
+    """Verify get queue status uses ml prediction."""
     mock_ml_prediction.return_value = 3
 
     result = get_queue_status("queue-123", "campus-123")
@@ -169,6 +182,7 @@ def test_get_queue_status_falls_back_when_ml_unavailable(
     mock_ml_prediction,
     mock_prediction_firestore,
 ):
+    """Verify get queue status falls back when ml unavailable."""
     mock_ml_prediction.return_value = None
 
     result = get_queue_status("queue-123", "campus-123")
@@ -182,6 +196,7 @@ def test_get_queue_status_uses_ml_with_active_queue_entries(
     mock_ml_prediction,
     mock_prediction_firestore,
 ):
+    """Verify get queue status uses ml with active queue entries."""
     _, _, entries_collection = mock_prediction_firestore
 
     waiting_query = MagicMock()

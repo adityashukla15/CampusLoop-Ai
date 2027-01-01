@@ -1,4 +1,6 @@
-﻿from unittest.mock import MagicMock, patch
+"""Provide test fcm service functionality and tests."""
+
+from unittest.mock import MagicMock, patch
 
 import pytest
 from firebase_admin import messaging
@@ -10,6 +12,7 @@ from app.modules.notifications.service import send_push_notification
 
 
 def make_device(device_id, token):
+    """Perform the make device operation."""
     device = MagicMock()
     device.id = device_id
     device.to_dict.return_value = {"token": token}
@@ -18,11 +21,13 @@ def make_device(device_id, token):
 
 @pytest.fixture(autouse=True)
 def enable_fcm(monkeypatch):
+    """Perform the enable fcm operation."""
     monkeypatch.setattr(settings, "FCM_ENABLED", True)
 
 
 @pytest.fixture
 def mock_fcm_firestore():
+    """Perform the mock fcm firestore operation."""
     db = MagicMock()
     collection = MagicMock()
     query = MagicMock()
@@ -42,17 +47,21 @@ def mock_fcm_firestore():
 
 
 def test_delivery_tracking_success_records_attempted_and_sent(mock_fcm_firestore):
+    """Verify delivery tracking success records attempted and sent."""
     _, _, query, document_ref = mock_fcm_firestore
     query.stream.return_value = [
         make_device("device-1", "token-1"),
     ]
 
-    with patch(
-        "app.modules.notifications.service.get_firebase_app",
-        return_value="firebase-app",
-    ), patch(
-        "app.modules.notifications.service.messaging.send",
-        return_value="message-id",
+    with (
+        patch(
+            "app.modules.notifications.service.get_firebase_app",
+            return_value="firebase-app",
+        ),
+        patch(
+            "app.modules.notifications.service.messaging.send",
+            return_value="message-id",
+        ),
     ):
         result = send_push_notification(
             "student-123",
@@ -64,10 +73,7 @@ def test_delivery_tracking_success_records_attempted_and_sent(mock_fcm_firestore
 
     assert result["sent"] == 1
     assert document_ref.set.call_count >= 2
-    statuses = [
-        call.args[0]["status"]
-        for call in document_ref.set.call_args_list
-    ]
+    statuses = [call.args[0]["status"] for call in document_ref.set.call_args_list]
     assert statuses == ["ATTEMPTED", "SENT"]
     for call in document_ref.set.call_args_list:
         assert "token-1" not in str(call.args[0])
@@ -76,19 +82,23 @@ def test_delivery_tracking_success_records_attempted_and_sent(mock_fcm_firestore
 def test_delivery_tracking_failure_records_stable_failure_code(
     mock_fcm_firestore,
 ):
+    """Verify delivery tracking failure records stable failure code."""
     _, _, query, document_ref = mock_fcm_firestore
     query.stream.return_value = [
         make_device("device-1", "secret-token"),
     ]
 
-    with patch(
-        "app.modules.notifications.service.get_firebase_app",
-        return_value="firebase-app",
-    ), patch(
-        "app.modules.notifications.service.messaging.send",
-        side_effect=FirebaseError(
-            "internal",
-            "Sensitive diagnostic text",
+    with (
+        patch(
+            "app.modules.notifications.service.get_firebase_app",
+            return_value="firebase-app",
+        ),
+        patch(
+            "app.modules.notifications.service.messaging.send",
+            side_effect=FirebaseError(
+                "internal",
+                "Sensitive diagnostic text",
+            ),
         ),
     ):
         result = send_push_notification(
@@ -105,10 +115,7 @@ def test_delivery_tracking_failure_records_stable_failure_code(
         "failed": 1,
         "deactivated": 0,
     }
-    records = [
-        call.args[0]
-        for call in document_ref.set.call_args_list
-    ]
+    records = [call.args[0] for call in document_ref.set.call_args_list]
     assert [record["status"] for record in records] == [
         "ATTEMPTED",
         "FAILED",
@@ -121,22 +128,25 @@ def test_delivery_tracking_failure_records_stable_failure_code(
 def test_delivery_tracking_failure_does_not_interrupt_fcm_delivery(
     mock_fcm_firestore,
 ):
+    """Verify delivery tracking failure does not interrupt fcm delivery."""
     _, _, query, document_ref = mock_fcm_firestore
     query.stream.return_value = [
         make_device("device-1", "token-1"),
     ]
-    document_ref.set.side_effect = RuntimeError(
-        "Tracking storage unavailable"
-    )
+    document_ref.set.side_effect = RuntimeError("Tracking storage unavailable")
 
-    with patch(
-        "app.modules.notifications.service.get_firebase_app",
-        return_value="firebase-app",
-    ), patch(
-        "app.modules.notifications.service.messaging.send",
-        return_value="message-id",
-    ) as mock_send, patch(
-        "app.modules.notifications.service.logger.exception",
+    with (
+        patch(
+            "app.modules.notifications.service.get_firebase_app",
+            return_value="firebase-app",
+        ),
+        patch(
+            "app.modules.notifications.service.messaging.send",
+            return_value="message-id",
+        ) as mock_send,
+        patch(
+            "app.modules.notifications.service.logger.exception",
+        ),
     ):
         result = send_push_notification(
             "student-123",
@@ -156,18 +166,22 @@ def test_delivery_tracking_failure_does_not_interrupt_fcm_delivery(
 
 
 def test_send_push_notification_success(mock_fcm_firestore):
+    """Verify send push notification success."""
     _, _, query, _ = mock_fcm_firestore
     query.stream.return_value = [
         make_device("device-1", "token-1"),
     ]
 
-    with patch(
-        "app.modules.notifications.service.get_firebase_app",
-        return_value="firebase-app",
-    ), patch(
-        "app.modules.notifications.service.messaging.send",
-        return_value="message-id",
-    ) as mock_send:
+    with (
+        patch(
+            "app.modules.notifications.service.get_firebase_app",
+            return_value="firebase-app",
+        ),
+        patch(
+            "app.modules.notifications.service.messaging.send",
+            return_value="message-id",
+        ) as mock_send,
+    ):
         result = send_push_notification(
             "student-123",
             "Queue Update",
@@ -196,14 +210,22 @@ def test_send_push_notification_success(mock_fcm_firestore):
 def test_fcm_disabled_does_not_query_devices_or_initialize_provider(
     monkeypatch,
 ):
+    """Verify fcm disabled does not query devices or initialize provider."""
     monkeypatch.setattr(settings, "FCM_ENABLED", False)
-    with patch(
-        "app.modules.notifications.service.get_firestore_client",
-        side_effect=AssertionError("FCM-disabled delivery must not access Firestore."),
-    ) as firestore_client, patch(
-        "app.modules.notifications.service.get_firebase_app",
-        side_effect=AssertionError("FCM-disabled delivery must not initialize Firebase."),
-    ) as firebase_app:
+    with (
+        patch(
+            "app.modules.notifications.service.get_firestore_client",
+            side_effect=AssertionError(
+                "FCM-disabled delivery must not access Firestore."
+            ),
+        ) as firestore_client,
+        patch(
+            "app.modules.notifications.service.get_firebase_app",
+            side_effect=AssertionError(
+                "FCM-disabled delivery must not initialize Firebase."
+            ),
+        ) as firebase_app,
+    ):
         result = send_push_notification(
             "student-123",
             "Queue Update",
@@ -224,6 +246,7 @@ def test_send_push_notification_decrypts_stored_device_token(
     mock_fcm_firestore,
     monkeypatch,
 ):
+    """Verify send push notification decrypts stored device token."""
     _, _, query, _ = mock_fcm_firestore
     raw_token = "encrypted-fcm-test-token"
     monkeypatch.setattr(
@@ -237,13 +260,16 @@ def test_send_push_notification_decrypts_stored_device_token(
     }
     query.stream.return_value = [device]
 
-    with patch(
-        "app.modules.notifications.service.get_firebase_app",
-        return_value="firebase-app",
-    ), patch(
-        "app.modules.notifications.service.messaging.send",
-        return_value="message-id",
-    ) as mock_send:
+    with (
+        patch(
+            "app.modules.notifications.service.get_firebase_app",
+            return_value="firebase-app",
+        ),
+        patch(
+            "app.modules.notifications.service.messaging.send",
+            return_value="message-id",
+        ) as mock_send,
+    ):
         result = send_push_notification(
             "student-123",
             "Queue Update",
@@ -255,17 +281,21 @@ def test_send_push_notification_decrypts_stored_device_token(
 
 
 def test_retry_skips_device_already_marked_sent(mock_fcm_firestore):
+    """Verify retry skips device already marked sent."""
     _, _, query, _ = mock_fcm_firestore
     query.stream.return_value = [
         make_device("device-1", "private-token"),
     ]
 
-    with patch(
-        "app.modules.notifications.service._delivery_was_sent",
-        return_value=True,
-    ), patch(
-        "app.modules.notifications.service.messaging.send",
-    ) as mock_send:
+    with (
+        patch(
+            "app.modules.notifications.service._delivery_was_sent",
+            return_value=True,
+        ),
+        patch(
+            "app.modules.notifications.service.messaging.send",
+        ) as mock_send,
+    ):
         result = send_push_notification(
             "student-123",
             "Queue Update",
@@ -283,19 +313,23 @@ def test_retry_skips_device_already_marked_sent(mock_fcm_firestore):
 
 
 def test_send_push_notification_multiple_devices(mock_fcm_firestore):
+    """Verify send push notification multiple devices."""
     _, _, query, _ = mock_fcm_firestore
     query.stream.return_value = [
         make_device("device-1", "token-1"),
         make_device("device-2", "token-2"),
     ]
 
-    with patch(
-        "app.modules.notifications.service.get_firebase_app",
-        return_value="firebase-app",
-    ), patch(
-        "app.modules.notifications.service.messaging.send",
-        side_effect=["message-1", Exception("Delivery failed")],
-    ) as mock_send:
+    with (
+        patch(
+            "app.modules.notifications.service.get_firebase_app",
+            return_value="firebase-app",
+        ),
+        patch(
+            "app.modules.notifications.service.messaging.send",
+            side_effect=["message-1", Exception("Delivery failed")],
+        ) as mock_send,
+    ):
         result = send_push_notification(
             "student-123",
             "Queue Update",
@@ -312,17 +346,21 @@ def test_send_push_notification_multiple_devices(mock_fcm_firestore):
 
 
 def test_invalid_token_is_deactivated(mock_fcm_firestore):
+    """Verify invalid token is deactivated."""
     _, collection, query, document_ref = mock_fcm_firestore
     query.stream.return_value = [
         make_device("device-1", "invalid-token"),
     ]
 
-    with patch(
-        "app.modules.notifications.service.get_firebase_app",
-        return_value="firebase-app",
-    ), patch(
-        "app.modules.notifications.service.messaging.send",
-        side_effect=messaging.UnregisteredError("Token is unregistered"),
+    with (
+        patch(
+            "app.modules.notifications.service.get_firebase_app",
+            return_value="firebase-app",
+        ),
+        patch(
+            "app.modules.notifications.service.messaging.send",
+            side_effect=messaging.UnregisteredError("Token is unregistered"),
+        ),
     ):
         result = send_push_notification(
             "student-123",
@@ -342,10 +380,7 @@ def test_invalid_token_is_deactivated(mock_fcm_firestore):
     collection.document.assert_any_call("device-1")
     document_ref.update.assert_called_once()
     assert document_ref.update.call_args.args[0]["isActive"] is False
-    records = [
-        call.args[0]
-        for call in document_ref.set.call_args_list
-    ]
+    records = [call.args[0] for call in document_ref.set.call_args_list]
     assert [record["status"] for record in records] == [
         "ATTEMPTED",
         "FAILED",
@@ -355,17 +390,21 @@ def test_invalid_token_is_deactivated(mock_fcm_firestore):
 
 
 def test_firebase_error_does_not_break_delivery(mock_fcm_firestore):
+    """Verify firebase error does not break delivery."""
     _, _, query, _ = mock_fcm_firestore
     query.stream.return_value = [
         make_device("device-1", "token-1"),
     ]
 
-    with patch(
-        "app.modules.notifications.service.get_firebase_app",
-        return_value="firebase-app",
-    ), patch(
-        "app.modules.notifications.service.messaging.send",
-        side_effect=FirebaseError("internal", "Temporary Firebase failure"),
+    with (
+        patch(
+            "app.modules.notifications.service.get_firebase_app",
+            return_value="firebase-app",
+        ),
+        patch(
+            "app.modules.notifications.service.messaging.send",
+            side_effect=FirebaseError("internal", "Temporary Firebase failure"),
+        ),
     ):
         result = send_push_notification(
             "student-123",
@@ -382,6 +421,7 @@ def test_firebase_error_does_not_break_delivery(mock_fcm_firestore):
 
 
 def test_firestore_lookup_failure_returns_zero_counts():
+    """Verify firestore lookup failure returns zero counts."""
     with patch(
         "app.modules.notifications.service.get_firestore_client",
         side_effect=RuntimeError("Firestore unavailable"),
@@ -401,6 +441,7 @@ def test_firestore_lookup_failure_returns_zero_counts():
 
 
 def test_device_without_token_is_skipped(mock_fcm_firestore):
+    """Verify device without token is skipped."""
     _, _, query, _ = mock_fcm_firestore
 
     device = MagicMock()
@@ -409,9 +450,7 @@ def test_device_without_token_is_skipped(mock_fcm_firestore):
 
     query.stream.return_value = [device]
 
-    with patch(
-        "app.modules.notifications.service.messaging.send"
-    ) as mock_send:
+    with patch("app.modules.notifications.service.messaging.send") as mock_send:
         result = send_push_notification(
             "student-123",
             "Queue Update",

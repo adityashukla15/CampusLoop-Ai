@@ -1,4 +1,6 @@
-﻿from datetime import datetime, timezone
+"""Provide prediction service application functionality."""
+
+from datetime import datetime, timezone
 from math import ceil, isfinite
 
 from app.core.observability import process_metrics
@@ -10,6 +12,7 @@ QUEUE_ENTRIES_COLLECTION = "queue_entries"
 
 
 def get_firestore_client():
+    """Return firestore client."""
     from app.database.firestore import get_firestore_client as get_client
 
     return get_client()
@@ -86,36 +89,23 @@ def get_queue_status(
 
     db = get_firestore_client()
 
-    queue_snapshot = (
-        db.collection(QUEUES_COLLECTION)
-        .document(queue_id)
-        .get()
-    )
+    queue_snapshot = db.collection(QUEUES_COLLECTION).document(queue_id).get()
 
     if not queue_snapshot.exists:
         raise QueueNotFoundError("Queue does not exist.")
 
     queue_data = queue_snapshot.to_dict()
 
-    if (
-        campus_id is not None
-        and queue_data.get("campusId") != campus_id
-    ):
-        raise QueueCampusMismatchError(
-            "Queue belongs to another campus."
-        )
+    if campus_id is not None and queue_data.get("campusId") != campus_id:
+        raise QueueCampusMismatchError("Queue belongs to another campus.")
 
     entries_query = db.collection(QUEUE_ENTRIES_COLLECTION).where(
         "queueId", "==", queue_id
     )
 
-    waiting_entries = entries_query.where(
-        "status", "==", "WAITING"
-    ).stream()
+    waiting_entries = entries_query.where("status", "==", "WAITING").stream()
 
-    serving_entries = entries_query.where(
-        "status", "==", "SERVING"
-    ).stream()
+    serving_entries = entries_query.where("status", "==", "SERVING").stream()
 
     waiting_count = sum(1 for _ in waiting_entries)
 
@@ -125,15 +115,11 @@ def get_queue_status(
         if entry.to_dict().get("tokenNumber") is not None
     ]
 
-    serving_token_number = (
-        min(serving_tokens) if serving_tokens else None
-    )
+    serving_token_number = min(serving_tokens) if serving_tokens else None
 
     serving_count = len(serving_tokens)
 
-    estimated_service_minutes = queue_data.get(
-        "estimatedServiceMinutes", 5
-    )
+    estimated_service_minutes = queue_data.get("estimatedServiceMinutes", 5)
 
     baseline_wait_minutes = predict_wait_time(
         waiting_count=waiting_count,
@@ -150,9 +136,7 @@ def get_queue_status(
     )
 
     estimated_wait_minutes = (
-        ml_wait_minutes
-        if ml_wait_minutes is not None
-        else baseline_wait_minutes
+        ml_wait_minutes if ml_wait_minutes is not None else baseline_wait_minutes
     )
     prediction_source = (
         PredictionSource.ML

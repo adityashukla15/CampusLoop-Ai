@@ -1,3 +1,5 @@
+"""Provide test events service functionality and tests."""
+
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
@@ -13,6 +15,7 @@ NOW = datetime.now(timezone.utc)
 
 
 def event_document(**overrides):
+    """Perform the event document operation."""
     data = {
         "campusId": "campus-1",
         "title": "AI Workshop",
@@ -35,6 +38,7 @@ def event_document(**overrides):
 
 
 def event_payload(**overrides):
+    """Perform the event payload operation."""
     data = {
         "title": "AI Workshop",
         "description": "A practical AI workshop for students.",
@@ -50,6 +54,7 @@ def event_payload(**overrides):
 
 
 def campus_user(uid="faculty-1", role="FACULTY", campus_id="campus-1"):
+    """Perform the campus user operation."""
     return {
         "firebase_user": {"uid": uid},
         "profile": {
@@ -62,6 +67,7 @@ def campus_user(uid="faculty-1", role="FACULTY", campus_id="campus-1"):
 
 
 def snapshot(data=None, document_id="event-1", exists=True):
+    """Perform the snapshot operation."""
     item = MagicMock()
     item.exists = exists
     item.id = document_id
@@ -70,6 +76,7 @@ def snapshot(data=None, document_id="event-1", exists=True):
 
 
 def setup_firestore(event_ref=None, audit_ref=None):
+    """Perform the setup firestore operation."""
     db = MagicMock()
     events = MagicMock()
     audit = MagicMock()
@@ -84,11 +91,13 @@ def setup_firestore(event_ref=None, audit_ref=None):
 
 
 def transactional_identity(function):
+    """Perform the transactional identity operation."""
     return function
 
 
 @pytest.fixture(autouse=True)
 def patch_firestore():
+    """Perform the patch firestore operation."""
     with (
         patch(
             "app.modules.events.service.firestore.transactional",
@@ -106,6 +115,7 @@ def patch_firestore():
 
 
 def test_create_event_uses_authenticated_fields_and_writes_audit():
+    """Verify create event uses authenticated fields and writes audit."""
     db, event_ref, _, _, _ = setup_firestore()
     event_ref.id = "new-event"
     event_ref.get.return_value = snapshot(
@@ -139,14 +149,17 @@ def test_create_event_uses_authenticated_fields_and_writes_audit():
 
 
 def test_create_event_rejects_student_without_firestore_access():
-    with patch(
-        "app.modules.events.service.get_firestore_client"
-    ) as get_db, pytest.raises(service.EventPermissionError):
+    """Verify create event rejects student without firestore access."""
+    with (
+        patch("app.modules.events.service.get_firestore_client") as get_db,
+        pytest.raises(service.EventPermissionError),
+    ):
         service.create_event(campus_user(role="STUDENT"), event_payload())
     get_db.assert_not_called()
 
 
 def test_create_event_rejects_client_owned_fields():
+    """Verify create event rejects client owned fields."""
     with pytest.raises(ValidationError):
         EventCreate.model_validate(
             event_payload(campus_id="campus-attacker", created_by="attacker")
@@ -154,28 +167,35 @@ def test_create_event_rejects_client_owned_fields():
 
 
 def test_get_event_enforces_campus_isolation():
+    """Verify get event enforces campus isolation."""
     db, event_ref, _, _, _ = setup_firestore()
-    event_ref.get.return_value = snapshot(
-        event_document(campusId="another-campus")
-    )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventCampusMismatchError):
+    event_ref.get.return_value = snapshot(event_document(campusId="another-campus"))
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventCampusMismatchError),
+    ):
         service.get_event("event-1", campus_user())
 
 
 def test_get_event_reports_missing_event():
+    """Verify get event reports missing event."""
     db, event_ref, _, _, _ = setup_firestore()
     event_ref.get.return_value = snapshot(exists=False)
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventNotFoundError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventNotFoundError),
+    ):
         service.get_event("missing-event", campus_user())
 
 
 def test_list_events_filters_by_campus_published_end_time_and_role():
+    """Verify list events filters by campus published end time and role."""
     db = MagicMock()
     events = db.collection.return_value
     query = MagicMock()
@@ -212,6 +232,7 @@ def test_list_events_filters_by_campus_published_end_time_and_role():
 
 
 def test_admin_event_feed_does_not_filter_audience_role():
+    """Verify admin event feed does not filter audience role."""
     db = MagicMock()
     query = db.collection.return_value
     query.where.return_value = query
@@ -231,6 +252,7 @@ def test_admin_event_feed_does_not_filter_audience_role():
 
 
 def test_list_events_uses_cursor_for_next_page():
+    """Verify list events uses cursor for next page."""
     db = MagicMock()
     events = db.collection.return_value
     query = MagicMock()
@@ -256,6 +278,7 @@ def test_list_events_uses_cursor_for_next_page():
 
 
 def test_list_events_resolves_visible_cursor_id():
+    """Verify list events resolves visible cursor id."""
     db = MagicMock()
     collection = db.collection.return_value
     query = MagicMock()
@@ -288,6 +311,7 @@ def test_list_events_resolves_visible_cursor_id():
 
 
 def test_list_events_rejects_cursor_from_another_campus():
+    """Verify list events rejects cursor from another campus."""
     db = MagicMock()
     collection = db.collection.return_value
     query = MagicMock()
@@ -304,10 +328,13 @@ def test_list_events_rejects_cursor_from_another_campus():
         document_id="other-campus-event",
     )
 
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventNotFoundError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventNotFoundError),
+    ):
         service.list_events(
             campus_user(role="STUDENT"),
             start_after="other-campus-event",
@@ -315,6 +342,7 @@ def test_list_events_rejects_cursor_from_another_campus():
 
 
 def test_list_events_rejects_unbounded_or_invalid_limit():
+    """Verify list events rejects unbounded or invalid limit."""
     with pytest.raises(ValueError):
         service.list_events(campus_user(), limit=0)
     with pytest.raises(ValueError):
@@ -322,6 +350,7 @@ def test_list_events_rejects_unbounded_or_invalid_limit():
 
 
 def test_update_event_merges_current_state_and_audits_fields():
+    """Verify update event merges current state and audits fields."""
     db, event_ref, _, _, _ = setup_firestore()
     event_ref.get.side_effect = [
         snapshot(event_document()),
@@ -371,13 +400,17 @@ def test_update_event_rejects_invalid_merged_state_without_writes(
     current_overrides,
     update_data,
 ):
+    """Verify update event rejects invalid merged state without writes."""
     db, event_ref, _, _, _ = setup_firestore()
     event_ref.get.return_value = snapshot(event_document(**current_overrides))
 
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventStateError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventStateError),
+    ):
         service.update_event(
             "event-1",
             campus_user(),
@@ -394,18 +427,23 @@ def test_update_event_rejects_invalid_merged_state_without_writes(
     ["registered_count", "campus_id", "created_by", "status"],
 )
 def test_update_event_rejects_server_owned_fields(protected_field):
+    """Verify update event rejects server owned fields."""
     with pytest.raises(ValidationError):
         service.EventUpdate.model_validate({protected_field: "modified"})
 
 
 def test_update_event_rejects_another_creators_event():
+    """Verify update event rejects another creators event."""
     db, event_ref, _, _, _ = setup_firestore()
     event_ref.get.return_value = snapshot(event_document(createdBy="other"))
 
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventPermissionError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventPermissionError),
+    ):
         service.update_event(
             "event-1",
             campus_user(),
@@ -417,14 +455,16 @@ def test_update_event_rejects_another_creators_event():
 
 
 def test_update_event_only_edits_drafts():
+    """Verify update event only edits drafts."""
     db, event_ref, _, _, _ = setup_firestore()
-    event_ref.get.return_value = snapshot(
-        event_document(status="PUBLISHED")
-    )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventStateError):
+    event_ref.get.return_value = snapshot(event_document(status="PUBLISHED"))
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventStateError),
+    ):
         service.update_event(
             "event-1",
             campus_user(),
@@ -433,6 +473,7 @@ def test_update_event_only_edits_drafts():
 
 
 def test_publish_event_changes_state_and_audits():
+    """Verify publish event changes state and audits."""
     db, event_ref, _, _, _ = setup_firestore()
     event_ref.get.side_effect = [
         snapshot(event_document(status="DRAFT")),
@@ -452,6 +493,7 @@ def test_publish_event_changes_state_and_audits():
 
 
 def test_cancel_event_allows_published_event():
+    """Verify cancel event allows published event."""
     db, event_ref, _, _, _ = setup_firestore()
     event_ref.get.side_effect = [
         snapshot(event_document(status="PUBLISHED")),
@@ -468,15 +510,17 @@ def test_cancel_event_allows_published_event():
 
 
 def test_complete_event_rejects_event_that_has_not_ended():
+    """Verify complete event rejects event that has not ended."""
     db, event_ref, _, _, _ = setup_firestore()
-    event_ref.get.return_value = snapshot(
-        event_document(status="PUBLISHED")
-    )
+    event_ref.get.return_value = snapshot(event_document(status="PUBLISHED"))
 
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventStateError, match="before it has ended"):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventStateError, match="before it has ended"),
+    ):
         service.complete_event("event-1", campus_user())
 
     transaction = db.transaction.return_value
@@ -485,6 +529,7 @@ def test_complete_event_rejects_event_that_has_not_ended():
 
 
 def test_complete_event_succeeds_after_end():
+    """Verify complete event succeeds after end."""
     db, event_ref, _, _, _ = setup_firestore()
     ended = NOW - timedelta(days=1)
     event_ref.get.side_effect = [
@@ -516,15 +561,17 @@ def test_complete_event_succeeds_after_end():
 
 
 def test_invalid_transition_does_not_write_audit():
+    """Verify invalid transition does not write audit."""
     db, event_ref, _, _, _ = setup_firestore()
-    event_ref.get.return_value = snapshot(
-        event_document(status="COMPLETED")
-    )
+    event_ref.get.return_value = snapshot(event_document(status="COMPLETED"))
 
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventStateError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventStateError),
+    ):
         service.publish_event("event-1", campus_user())
 
     transaction = db.transaction.return_value
@@ -533,6 +580,7 @@ def test_invalid_transition_does_not_write_audit():
 
 
 def test_serializer_normalizes_naive_datetime_and_keeps_optional_values():
+    """Verify serializer normalizes naive datetime and keeps optional values."""
     data = event_document(
         registrationDeadline=None,
         capacity=None,
@@ -549,6 +597,7 @@ def setup_registration_firestore(
     registration_exists=False,
     registration_data=None,
 ):
+    """Perform the setup registration firestore operation."""
     db, event_ref, audit_ref, events, audit = setup_firestore()
     registrations = MagicMock()
     registration_ref = MagicMock()
@@ -572,6 +621,7 @@ def setup_registration_firestore(
 
 
 def published_event(**overrides):
+    """Perform the published event operation."""
     data = {
         "status": "PUBLISHED",
         "startsAt": NOW + timedelta(days=1),
@@ -583,6 +633,7 @@ def published_event(**overrides):
 
 
 def test_register_event_creates_uid_registration_updates_count_and_audits():
+    """Verify register event creates uid registration updates count and audits."""
     (
         db,
         event_ref,
@@ -630,14 +681,18 @@ def test_register_event_creates_uid_registration_updates_count_and_audits():
 
 
 def test_register_event_rejects_duplicate_registration():
+    """Verify register event rejects duplicate registration."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(),
         registration_exists=True,
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.DuplicateRegistrationError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.DuplicateRegistrationError),
+    ):
         service.register_for_event(
             "event-1",
             campus_user(uid="student-1", role="STUDENT"),
@@ -648,13 +703,17 @@ def test_register_event_rejects_duplicate_registration():
 
 
 def test_register_event_requires_published_event():
+    """Verify register event requires published event."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(status="DRAFT"),
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.InvalidEventStateError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.InvalidEventStateError),
+    ):
         service.register_for_event(
             "event-1",
             campus_user(uid="student-1", role="STUDENT"),
@@ -664,13 +723,17 @@ def test_register_event_requires_published_event():
 
 
 def test_register_event_rejects_full_capacity():
+    """Verify register event rejects full capacity."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(capacity=1, registeredCount=1),
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventCapacityReachedError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventCapacityReachedError),
+    ):
         service.register_for_event(
             "event-1",
             campus_user(uid="student-1", role="STUDENT"),
@@ -681,15 +744,19 @@ def test_register_event_rejects_full_capacity():
 
 
 def test_register_event_rejects_passed_deadline():
+    """Verify register event rejects passed deadline."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(
             registrationDeadline=NOW - timedelta(seconds=1),
         ),
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.RegistrationClosedError, match="deadline"):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.RegistrationClosedError, match="deadline"),
+    ):
         service.register_for_event(
             "event-1",
             campus_user(uid="student-1", role="STUDENT"),
@@ -697,16 +764,20 @@ def test_register_event_rejects_passed_deadline():
 
 
 def test_register_event_rejects_event_that_has_started():
+    """Verify register event rejects event that has started."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(
             startsAt=NOW - timedelta(seconds=1),
             endsAt=NOW + timedelta(hours=1),
         ),
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.RegistrationClosedError, match="started"):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.RegistrationClosedError, match="started"),
+    ):
         service.register_for_event(
             "event-1",
             campus_user(uid="student-1", role="STUDENT"),
@@ -714,13 +785,17 @@ def test_register_event_rejects_event_that_has_started():
 
 
 def test_register_event_rejects_wrong_campus():
+    """Verify register event rejects wrong campus."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(campusId="another-campus"),
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventCampusMismatchError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventCampusMismatchError),
+    ):
         service.register_for_event(
             "event-1",
             campus_user(uid="student-1", role="STUDENT"),
@@ -728,13 +803,17 @@ def test_register_event_rejects_wrong_campus():
 
 
 def test_register_event_rejects_role_outside_audience():
+    """Verify register event rejects role outside audience."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(targetRoles=["FACULTY"]),
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventPermissionError, match="audience"):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventPermissionError, match="audience"),
+    ):
         service.register_for_event(
             "event-1",
             campus_user(uid="student-1", role="STUDENT"),
@@ -742,21 +821,22 @@ def test_register_event_rejects_role_outside_audience():
 
 
 def test_register_event_requires_active_campus_user():
+    """Verify register event requires active campus user."""
     user = campus_user(uid="student-1", role="STUDENT")
     user["profile"]["status"] = "SUSPENDED"
-    with patch(
-        "app.modules.events.service.get_firestore_client"
-    ) as get_db, pytest.raises(service.EventPermissionError, match="active"):
+    with (
+        patch("app.modules.events.service.get_firestore_client") as get_db,
+        pytest.raises(service.EventPermissionError, match="active"),
+    ):
         service.register_for_event("event-1", user)
     get_db.assert_not_called()
 
 
 def test_cancel_registration_deletes_record_decrements_count_and_audits():
-    db, event_ref, _, _, _, _, registration_ref = (
-        setup_registration_firestore(
-            event_data=published_event(registeredCount=1),
-            registration_exists=True,
-        )
+    """Verify cancel registration deletes record decrements count and audits."""
+    db, event_ref, _, _, _, _, registration_ref = setup_registration_firestore(
+        event_data=published_event(registeredCount=1),
+        registration_exists=True,
     )
     with patch(
         "app.modules.events.service.get_firestore_client",
@@ -784,14 +864,18 @@ def test_cancel_registration_deletes_record_decrements_count_and_audits():
 
 
 def test_cancel_registration_rejects_double_cancellation():
+    """Verify cancel registration rejects double cancellation."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(registeredCount=0),
         registration_exists=False,
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.RegistrationNotFoundError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.RegistrationNotFoundError),
+    ):
         service.cancel_event_registration(
             "event-1",
             campus_user(uid="student-1", role="STUDENT"),
@@ -803,14 +887,18 @@ def test_cancel_registration_rejects_double_cancellation():
 
 
 def test_cancel_registration_never_decrements_count_below_zero():
+    """Verify cancel registration never decrements count below zero."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(registeredCount=0),
         registration_exists=True,
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.InvalidEventStateError, match="inconsistent"):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.InvalidEventStateError, match="inconsistent"),
+    ):
         service.cancel_event_registration(
             "event-1",
             campus_user(uid="student-1", role="STUDENT"),
@@ -822,6 +910,7 @@ def test_cancel_registration_never_decrements_count_below_zero():
 
 
 def test_cancel_registration_rejects_after_registration_closes():
+    """Verify cancel registration rejects after registration closes."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(
             registrationDeadline=NOW - timedelta(seconds=1),
@@ -829,10 +918,13 @@ def test_cancel_registration_rejects_after_registration_closes():
         ),
         registration_exists=True,
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.RegistrationClosedError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.RegistrationClosedError),
+    ):
         service.cancel_event_registration(
             "event-1",
             campus_user(uid="student-1", role="STUDENT"),
@@ -841,6 +933,7 @@ def test_cancel_registration_rejects_after_registration_closes():
 
 
 def test_cancel_registration_rejects_after_event_starts():
+    """Verify cancel registration rejects after event starts."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(
             startsAt=NOW - timedelta(seconds=1),
@@ -849,10 +942,13 @@ def test_cancel_registration_rejects_after_event_starts():
         ),
         registration_exists=True,
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.RegistrationClosedError, match="started"):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.RegistrationClosedError, match="started"),
+    ):
         service.cancel_event_registration(
             "event-1",
             campus_user(uid="student-1", role="STUDENT"),
@@ -861,6 +957,7 @@ def test_cancel_registration_rejects_after_event_starts():
 
 
 def test_registration_status_is_scoped_and_uses_authenticated_uid():
+    """Verify registration status is scoped and uses authenticated uid."""
     db, event_ref, _, _, _, registrations, registration_ref = (
         setup_registration_firestore(event_data=published_event())
     )
@@ -882,13 +979,17 @@ def test_registration_status_is_scoped_and_uses_authenticated_uid():
 
 
 def test_registration_status_rejects_wrong_campus():
+    """Verify registration status rejects wrong campus."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(campusId="another-campus"),
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventCampusMismatchError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventCampusMismatchError),
+    ):
         service.get_event_registration_status(
             "event-1",
             campus_user(uid="student-1", role="STUDENT"),
@@ -896,13 +997,17 @@ def test_registration_status_rejects_wrong_campus():
 
 
 def test_attendee_listing_denies_non_creator_staff():
+    """Verify attendee listing denies non creator staff."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(createdBy="another-faculty"),
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventPermissionError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventPermissionError),
+    ):
         service.list_event_attendees(
             "event-1",
             campus_user(uid="staff-1", role="STAFF"),
@@ -910,13 +1015,17 @@ def test_attendee_listing_denies_non_creator_staff():
 
 
 def test_attendee_listing_rejects_different_campus():
+    """Verify attendee listing rejects different campus."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(campusId="another-campus"),
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventCampusMismatchError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventCampusMismatchError),
+    ):
         service.list_event_attendees(
             "event-1",
             campus_user(),
@@ -924,9 +1033,11 @@ def test_attendee_listing_rejects_different_campus():
 
 
 def test_attendee_listing_requires_management_role():
-    with patch(
-        "app.modules.events.service.get_firestore_client"
-    ) as get_db, pytest.raises(service.EventPermissionError):
+    """Verify attendee listing requires management role."""
+    with (
+        patch("app.modules.events.service.get_firestore_client") as get_db,
+        pytest.raises(service.EventPermissionError),
+    ):
         service.list_event_attendees(
             "event-1",
             campus_user(uid="student-1", role="STUDENT"),
@@ -935,6 +1046,7 @@ def test_attendee_listing_requires_management_role():
 
 
 def test_attendee_listing_returns_only_uid_and_registration_time():
+    """Verify attendee listing returns only uid and registration time."""
     (
         db,
         event_ref,
@@ -980,6 +1092,7 @@ def test_attendee_listing_returns_only_uid_and_registration_time():
 
 
 def test_attendee_listing_resolves_cursor_id():
+    """Verify attendee listing resolves cursor id."""
     (
         db,
         _,
@@ -1017,6 +1130,7 @@ def test_attendee_listing_resolves_cursor_id():
 
 
 def test_registration_transaction_reads_both_documents_before_writes():
+    """Verify registration transaction reads both documents before writes."""
     db, event_ref, _, _, _, _, registration_ref = setup_registration_firestore(
         event_data=published_event(capacity=2, registeredCount=1),
     )
@@ -1034,25 +1148,25 @@ def test_registration_transaction_reads_both_documents_before_writes():
         )
 
     transaction = db.transaction.return_value
-    assert event_ref.get.call_args.kwargs == {
-        "transaction": transaction
-    }
-    assert registration_ref.get.call_args_list[0].kwargs == {
-        "transaction": transaction
-    }
+    assert event_ref.get.call_args.kwargs == {"transaction": transaction}
+    assert registration_ref.get.call_args_list[0].kwargs == {"transaction": transaction}
     assert registration_ref.get.call_args_list[1].kwargs == {}
     assert transaction.set.call_count == 2
     assert transaction.update.call_args.args[1]["registeredCount"] == 2
 
 
 def test_capacity_is_checked_against_transactional_event_snapshot():
+    """Verify capacity is checked against transactional event snapshot."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(capacity=2, registeredCount=2),
     )
-    with patch(
-        "app.modules.events.service.get_firestore_client",
-        return_value=db,
-    ), pytest.raises(service.EventCapacityReachedError):
+    with (
+        patch(
+            "app.modules.events.service.get_firestore_client",
+            return_value=db,
+        ),
+        pytest.raises(service.EventCapacityReachedError),
+    ):
         service.register_for_event(
             "event-1",
             campus_user(uid="concurrent-student", role="STUDENT"),
@@ -1066,6 +1180,7 @@ def test_capacity_is_checked_against_transactional_event_snapshot():
 def test_registration_notifies_creator_with_stable_private_minimal_payload(
     patch_firestore,
 ):
+    """Verify registration notifies creator with stable private minimal payload."""
     db, _, _, _, _, _, registration_ref = setup_registration_firestore(
         event_data=published_event(createdBy="faculty-owner"),
     )
@@ -1096,6 +1211,7 @@ def test_registration_notifies_creator_with_stable_private_minimal_payload(
 
 
 def test_creator_registration_does_not_notify_creator(patch_firestore):
+    """Verify creator registration does not notify creator."""
     db, _, _, _, _, _, registration_ref = setup_registration_firestore(
         event_data=published_event(createdBy="faculty-1"),
     )
@@ -1117,6 +1233,7 @@ def test_creator_registration_does_not_notify_creator(patch_firestore):
 
 
 def test_registration_notification_failure_does_not_fail_registration():
+    """Verify registration notification failure does not fail registration."""
     db, _, _, _, _, _, registration_ref = setup_registration_firestore(
         event_data=published_event(),
     )
@@ -1149,12 +1266,14 @@ def test_registration_notification_failure_does_not_fail_registration():
 def test_registration_notifications_are_not_sent_on_transaction_failure(
     patch_firestore,
 ):
+    """Verify registration notifications are not sent on transaction failure."""
     db, event_ref, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(),
     )
     transaction = db.transaction.return_value
 
     def fail_transactional_read(transaction=None):
+        """Perform the fail transactional read operation."""
         if transaction is not None:
             raise RuntimeError("transaction read failed")
         raise AssertionError("verification read should not occur")
@@ -1178,16 +1297,19 @@ def test_registration_notifications_are_not_sent_on_transaction_failure(
 def test_registration_notification_precedes_failed_verification_read(
     patch_firestore,
 ):
+    """Verify registration notification precedes failed verification read."""
     db, event_ref, _, _, _, _, registration_ref = setup_registration_firestore(
         event_data=published_event(createdBy="faculty-owner"),
     )
     transaction = db.transaction.return_value
 
     def event_get(transaction=None):
+        """Perform the event get operation."""
         assert transaction is db.transaction.return_value
         return snapshot(published_event(createdBy="faculty-owner"))
 
     def registration_get(transaction=None):
+        """Perform the registration get operation."""
         if transaction is db.transaction.return_value:
             return snapshot(exists=False, document_id="student-1")
         raise RuntimeError("registration verification read failed")
@@ -1218,6 +1340,7 @@ def test_registration_notification_precedes_failed_verification_read(
 
 
 def test_registration_notification_idempotency_key_is_stable(patch_firestore):
+    """Verify registration notification idempotency key is stable."""
     db, _, _, _, _, _, registration_ref = setup_registration_firestore(
         event_data=published_event(),
     )
@@ -1239,6 +1362,7 @@ def test_registration_notification_idempotency_key_is_stable(patch_firestore):
 
 
 def test_registration_cancellation_notifies_creator(patch_firestore):
+    """Verify registration cancellation notifies creator."""
     db, _, _, _, _, _, _ = setup_registration_firestore(
         event_data=published_event(
             createdBy="faculty-owner",
@@ -1258,15 +1382,14 @@ def test_registration_cancellation_notifies_creator(patch_firestore):
     notification = patch_firestore.call_args.args[0]
     assert notification.user_id == "faculty-owner"
     assert notification.type.value == "SYSTEM"
-    assert notification.event_key == (
-        "event-registration-cancelled:event-1:student-1"
-    )
+    assert notification.event_key == ("event-registration-cancelled:event-1:student-1")
     assert notification.data["action"] == "EVENT_REGISTRATION_CANCELLED"
 
 
 def test_event_cancellation_notifies_registrants_after_commit(
     patch_firestore,
 ):
+    """Verify event cancellation notifies registrants after commit."""
     db, event_ref, _, _, _ = setup_firestore()
     event_ref.get.side_effect = [
         snapshot(event_document(status="PUBLISHED")),
@@ -1311,10 +1434,12 @@ def test_event_cancellation_notifies_registrants_after_commit(
 def test_event_cancellation_notifications_precede_failed_verification_read(
     patch_firestore,
 ):
+    """Verify event cancellation notifications precede failed verification read."""
     db, event_ref, _, _, _ = setup_firestore()
     transaction = db.transaction.return_value
 
     def event_get(transaction=None):
+        """Perform the event get operation."""
         if transaction is transaction_ref:
             return snapshot(
                 event_document(status="PUBLISHED", title="Cancelled workshop")
@@ -1350,12 +1475,13 @@ def test_event_cancellation_notifications_precede_failed_verification_read(
     assert notification.body == "Cancelled workshop has been cancelled."
 
 
-def test_event_cancellation_notifications_are_not_attempted_on_transaction_failure(
-):
+def test_event_cancellation_notifications_are_not_attempted_on_transaction_failure():
+    """Verify event cancellation notifications are not attempted on transaction failure."""
     db, event_ref, _, _, _ = setup_firestore()
     transaction = db.transaction.return_value
 
     def fail_transactional_read(transaction=None):
+        """Perform the fail transactional read operation."""
         if transaction is not None:
             raise RuntimeError("transaction read failed")
         raise AssertionError("verification read should not occur")
@@ -1379,6 +1505,7 @@ def test_event_cancellation_notifications_are_not_attempted_on_transaction_failu
 
 
 def test_event_cancellation_notification_failure_does_not_fail_cancellation():
+    """Verify event cancellation notification failure does not fail cancellation."""
     db, event_ref, _, _, _ = setup_firestore()
     event_ref.get.side_effect = [
         snapshot(event_document(status="PUBLISHED")),
@@ -1408,6 +1535,7 @@ def test_event_cancellation_notification_failure_does_not_fail_cancellation():
 def test_event_cancellation_delivery_failure_does_not_fail_cancellation(
     patch_firestore,
 ):
+    """Verify event cancellation delivery failure does not fail cancellation."""
     db, event_ref, _, _, _ = setup_firestore()
     event_ref.get.side_effect = [
         snapshot(event_document(status="PUBLISHED")),
@@ -1439,6 +1567,7 @@ def test_event_cancellation_delivery_failure_does_not_fail_cancellation(
 
 
 def test_publish_event_does_not_send_unbounded_notifications(patch_firestore):
+    """Verify publish event does not send unbounded notifications."""
     db, event_ref, _, _, _ = setup_firestore()
     event_ref.get.side_effect = [
         snapshot(event_document(status="DRAFT")),

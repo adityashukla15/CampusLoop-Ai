@@ -1,4 +1,6 @@
-﻿from datetime import datetime, timezone
+"""Provide test queue analytics service functionality and tests."""
+
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,6 +16,7 @@ NOW = datetime(2026, 11, 29, 10, 0, tzinfo=timezone.utc)
 
 
 def make_snapshot(exists=True, data=None):
+    """Perform the make snapshot operation."""
     snapshot = MagicMock()
     snapshot.exists = exists
     snapshot.to_dict.return_value = data or {}
@@ -22,6 +25,7 @@ def make_snapshot(exists=True, data=None):
 
 @pytest.fixture
 def mock_analytics_firestore():
+    """Perform the mock analytics firestore operation."""
     db = MagicMock()
     queue_collection = MagicMock()
     entries_collection = MagicMock()
@@ -30,6 +34,7 @@ def mock_analytics_firestore():
     queue_collection.document.return_value = queue_ref
 
     def get_collection(name):
+        """Return collection."""
         if name == "queues":
             return queue_collection
         if name == "queue_entries":
@@ -38,24 +43,24 @@ def mock_analytics_firestore():
 
     db.collection.side_effect = get_collection
 
-    queue_ref.get.return_value = make_snapshot(
-        data={"campusId": "campus-123"}
-    )
+    queue_ref.get.return_value = make_snapshot(data={"campusId": "campus-123"})
 
     entries_collection.where.return_value = entries_collection
     entries_collection.stream.return_value = [
-        make_snapshot(data={
-            "joinedAt": NOW,
-            "startedAt": datetime(
-                2026, 11, 29, 10, 5, tzinfo=timezone.utc
-            ),
-            "status": "COMPLETED",
-            "serviceDurationSeconds": 300,
-        }),
-        make_snapshot(data={
-            "joinedAt": NOW,
-            "status": "WAITING",
-        }),
+        make_snapshot(
+            data={
+                "joinedAt": NOW,
+                "startedAt": datetime(2026, 11, 29, 10, 5, tzinfo=timezone.utc),
+                "status": "COMPLETED",
+                "serviceDurationSeconds": 300,
+            }
+        ),
+        make_snapshot(
+            data={
+                "joinedAt": NOW,
+                "status": "WAITING",
+            }
+        ),
     ]
 
     with patch(
@@ -68,6 +73,7 @@ def mock_analytics_firestore():
 def test_get_queue_analytics_returns_campus_history(
     mock_analytics_firestore,
 ):
+    """Verify get queue analytics returns campus history."""
     _, _, entries_collection = mock_analytics_firestore
 
     result = get_queue_analytics(
@@ -86,14 +92,13 @@ def test_get_queue_analytics_returns_campus_history(
     assert result["average_wait_seconds"] == 300
     assert result["average_service_seconds"] == 300
 
-    entries_collection.where.assert_called_once_with(
-        "queueId", "==", "queue-123"
-    )
+    entries_collection.where.assert_called_once_with("queueId", "==", "queue-123")
 
 
 def test_get_queue_analytics_rejects_missing_queue(
     mock_analytics_firestore,
 ):
+    """Verify get queue analytics rejects missing queue."""
     _, queue_ref, entries_collection = mock_analytics_firestore
     queue_ref.get.return_value = make_snapshot(exists=False)
 
@@ -106,6 +111,7 @@ def test_get_queue_analytics_rejects_missing_queue(
 def test_get_queue_analytics_rejects_different_campus(
     mock_analytics_firestore,
 ):
+    """Verify get queue analytics rejects different campus."""
     _, _, entries_collection = mock_analytics_firestore
 
     with pytest.raises(QueueCampusMismatchError):
@@ -117,6 +123,7 @@ def test_get_queue_analytics_rejects_different_campus(
 def test_admin_can_get_queue_analytics_without_campus_filter(
     mock_analytics_firestore,
 ):
+    """Verify admin can get queue analytics without campus filter."""
     result = get_queue_analytics(
         queue_id="queue-123",
         campus_id=None,
@@ -134,5 +141,6 @@ def test_get_queue_analytics_rejects_invalid_period(
     mock_analytics_firestore,
     days,
 ):
+    """Verify get queue analytics rejects invalid period."""
     with pytest.raises(ValueError):
         get_queue_analytics("queue-123", "campus-123", days=days)

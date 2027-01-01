@@ -1,3 +1,5 @@
+"""Provide test queue service functionality and tests."""
+
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
@@ -27,6 +29,7 @@ VALID_QUEUE = {
 
 
 def make_queue_document():
+    """Perform the make queue document operation."""
     return {
         "campusId": "campus-123",
         "name": "Library Queue",
@@ -41,6 +44,7 @@ def make_queue_document():
 
 
 def make_snapshot(exists=True, data=None, document_id="queue-123"):
+    """Perform the make snapshot operation."""
     snapshot = MagicMock()
     snapshot.exists = exists
     snapshot.id = document_id
@@ -50,6 +54,7 @@ def make_snapshot(exists=True, data=None, document_id="queue-123"):
 
 @pytest.fixture
 def mock_firestore():
+    """Perform the mock firestore operation."""
     db = MagicMock()
 
     queue_collection = MagicMock()
@@ -64,6 +69,7 @@ def mock_firestore():
     campus_collection.document.return_value = campus_ref
 
     def get_collection(name):
+        """Return collection."""
         if name == "queues":
             return queue_collection
         if name == "campuses":
@@ -86,6 +92,7 @@ def mock_firestore():
 
 
 def test_create_queue_successfully(mock_firestore):
+    """Verify create queue successfully."""
     db, _, _, queue_ref, campus_ref = mock_firestore
 
     campus_ref.get.return_value = make_snapshot(
@@ -105,6 +112,7 @@ def test_create_queue_successfully(mock_firestore):
 
 
 def test_create_queue_rejects_missing_campus(mock_firestore):
+    """Verify create queue rejects missing campus."""
     _, _, _, _, campus_ref = mock_firestore
     campus_ref.get.return_value = make_snapshot(exists=False)
 
@@ -113,6 +121,7 @@ def test_create_queue_rejects_missing_campus(mock_firestore):
 
 
 def test_create_queue_rejects_inactive_campus(mock_firestore):
+    """Verify create queue rejects inactive campus."""
     _, _, _, _, campus_ref = mock_firestore
     campus_ref.get.return_value = make_snapshot(
         data={"name": "Inactive Campus", "isActive": False}
@@ -123,6 +132,7 @@ def test_create_queue_rejects_inactive_campus(mock_firestore):
 
 
 def test_get_existing_queue(mock_firestore):
+    """Verify get existing queue."""
     _, _, _, queue_ref, _ = mock_firestore
     queue_ref.get.return_value = make_snapshot()
 
@@ -133,6 +143,7 @@ def test_get_existing_queue(mock_firestore):
 
 
 def test_get_missing_queue(mock_firestore):
+    """Verify get missing queue."""
     _, _, _, queue_ref, _ = mock_firestore
     queue_ref.get.return_value = make_snapshot(exists=False)
 
@@ -140,30 +151,26 @@ def test_get_missing_queue(mock_firestore):
 
 
 def test_list_queues_filters_by_campus(mock_firestore):
+    """Verify list queues filters by campus."""
     _, queue_collection, _, _, _ = mock_firestore
 
     queue_collection.where.return_value = queue_collection
     queue_collection.order_by.return_value = queue_collection
     queue_collection.limit.return_value = queue_collection
 
-    queue_collection.stream.return_value = [
-        make_snapshot()
-    ]
+    queue_collection.stream.return_value = [make_snapshot()]
 
     result = list_queues(campus_id="campus-123", limit=10)
 
     assert len(result) == 1
     assert result[0]["campus_id"] == "campus-123"
 
-    queue_collection.where.assert_any_call(
-        "campusId", "==", "campus-123"
-    )
-    queue_collection.where.assert_any_call(
-        "isActive", "==", True
-    )
+    queue_collection.where.assert_any_call("campusId", "==", "campus-123")
+    queue_collection.where.assert_any_call("isActive", "==", True)
 
 
 def test_update_queue_successfully(mock_firestore):
+    """Verify update queue successfully."""
     db, _, _, queue_ref, _ = mock_firestore
 
     updated_data = make_queue_document()
@@ -187,6 +194,7 @@ def test_update_queue_successfully(mock_firestore):
 
 
 def test_update_queue_rejects_different_campus(mock_firestore):
+    """Verify update queue rejects different campus."""
     db, _, _, queue_ref, _ = mock_firestore
 
     queue_ref.get.return_value = make_snapshot()
@@ -203,6 +211,7 @@ def test_update_queue_rejects_different_campus(mock_firestore):
 
 
 def test_update_queue_rejects_missing_queue(mock_firestore):
+    """Verify update queue rejects missing queue."""
     _, _, _, queue_ref, _ = mock_firestore
 
     queue_ref.get.return_value = make_snapshot(exists=False)
@@ -215,6 +224,7 @@ def test_update_queue_rejects_missing_queue(mock_firestore):
 
 
 def test_pause_queue_successfully(mock_firestore):
+    """Verify pause queue successfully."""
     db, _, _, queue_ref, _ = mock_firestore
 
     updated_data = make_queue_document()
@@ -238,6 +248,7 @@ def test_pause_queue_successfully(mock_firestore):
 
 
 def test_pause_queue_rejects_different_campus(mock_firestore):
+    """Verify pause queue rejects different campus."""
     db, _, _, queue_ref, _ = mock_firestore
 
     queue_ref.get.return_value = make_snapshot()
@@ -252,6 +263,8 @@ def test_pause_queue_rejects_different_campus(mock_firestore):
     transaction = db.transaction.return_value
     transaction.update.assert_not_called()
 
+
 def test_list_queues_rejects_unbounded_limit():
+    """Verify list queues rejects unbounded limit."""
     with pytest.raises(ValueError, match="between 1 and 100"):
         list_queues(campus_id="campus-123", limit=None)

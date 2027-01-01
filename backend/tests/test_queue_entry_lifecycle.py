@@ -1,3 +1,5 @@
+"""Provide test queue entry lifecycle functionality and tests."""
+
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
@@ -23,6 +25,7 @@ def make_snapshot(
     data=None,
     document_id="entry-123",
 ):
+    """Perform the make snapshot operation."""
     snapshot = MagicMock()
     snapshot.exists = exists
     snapshot.id = document_id
@@ -31,6 +34,7 @@ def make_snapshot(
 
 
 def configure_approaching_query(collection, snapshots):
+    """Perform the configure approaching query operation."""
     queue_query = MagicMock()
     status_query = MagicMock()
     ordered_query = MagicMock()
@@ -50,6 +54,7 @@ def make_waiting_entry_snapshot(
     student_uid,
     token_number,
 ):
+    """Perform the make waiting entry snapshot operation."""
     return make_snapshot(
         data={
             "queueId": "queue-123",
@@ -66,6 +71,7 @@ def make_waiting_entry_snapshot(
 
 @pytest.fixture
 def mock_lifecycle_firestore():
+    """Perform the mock lifecycle firestore operation."""
     db = MagicMock()
 
     collections = {
@@ -75,10 +81,7 @@ def mock_lifecycle_firestore():
         "queue_active_entries": MagicMock(),
     }
 
-    references = {
-        name: MagicMock()
-        for name in collections
-    }
+    references = {name: MagicMock() for name in collections}
 
     for name, collection in collections.items():
         collection.document.return_value = references[name]
@@ -95,9 +98,7 @@ def mock_lifecycle_firestore():
         "joinedAt": NOW,
     }
 
-    references["queue_entries"].get.return_value = (
-        make_snapshot(data=entry_data)
-    )
+    references["queue_entries"].get.return_value = make_snapshot(data=entry_data)
 
     references["queues"].get.return_value = make_snapshot(
         data={
@@ -107,24 +108,20 @@ def mock_lifecycle_firestore():
         document_id="queue-123",
     )
 
-    references["queue_counters"].get.return_value = (
-        make_snapshot(
-            data={
-                "lastTokenNumber": 7,
-                "activeCount": 1,
-            }
-        )
+    references["queue_counters"].get.return_value = make_snapshot(
+        data={
+            "lastTokenNumber": 7,
+            "activeCount": 1,
+        }
     )
 
-    references["queue_active_entries"].get.return_value = (
-        make_snapshot(
-            data={
-                "queueId": "queue-123",
-                "studentUid": "student-123",
-                "entryId": "entry-123",
-                "status": "WAITING",
-            }
-        )
+    references["queue_active_entries"].get.return_value = make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "studentUid": "student-123",
+            "entryId": "entry-123",
+            "status": "WAITING",
+        }
     )
 
     with (
@@ -147,6 +144,7 @@ def mock_lifecycle_firestore():
 def test_start_serving_transitions_waiting_entry(
     mock_lifecycle_firestore,
 ):
+    """Verify start serving transitions waiting entry."""
     db, _, _ = mock_lifecycle_firestore
 
     result = start_serving(
@@ -170,6 +168,7 @@ def test_start_serving_transitions_waiting_entry(
 def test_cancel_queue_entry_decrements_active_count(
     mock_lifecycle_firestore,
 ):
+    """Verify cancel queue entry decrements active count."""
     db, _, _ = mock_lifecycle_firestore
 
     result = cancel_queue_entry(
@@ -191,31 +190,28 @@ def test_cancel_queue_entry_decrements_active_count(
 def test_complete_queue_entry_decrements_active_count(
     mock_lifecycle_firestore,
 ):
+    """Verify complete queue entry decrements active count."""
     db, _, references = mock_lifecycle_firestore
 
-    references["queue_entries"].get.return_value = (
-        make_snapshot(
-            data={
-                "queueId": "queue-123",
-                "campusId": "campus-123",
-                "studentUid": "student-123",
-                "tokenNumber": 7,
-                "status": "SERVING",
-                "estimatedWaitMinutes": 10,
-                "joinedAt": NOW,
-            }
-        )
+    references["queue_entries"].get.return_value = make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "campusId": "campus-123",
+            "studentUid": "student-123",
+            "tokenNumber": 7,
+            "status": "SERVING",
+            "estimatedWaitMinutes": 10,
+            "joinedAt": NOW,
+        }
     )
 
-    references["queue_active_entries"].get.return_value = (
-        make_snapshot(
-            data={
-                "queueId": "queue-123",
-                "studentUid": "student-123",
-                "entryId": "entry-123",
-                "status": "SERVING",
-            }
-        )
+    references["queue_active_entries"].get.return_value = make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "studentUid": "student-123",
+            "entryId": "entry-123",
+            "status": "SERVING",
+        }
     )
 
     result = complete_queue_entry(
@@ -237,6 +233,7 @@ def test_complete_queue_entry_decrements_active_count(
 def test_cancel_rejects_another_students_entry(
     mock_lifecycle_firestore,
 ):
+    """Verify cancel rejects another students entry."""
     db, _, _ = mock_lifecycle_firestore
 
     with pytest.raises(QueueEntryOwnershipError):
@@ -251,6 +248,7 @@ def test_cancel_rejects_another_students_entry(
 def test_staff_cannot_manage_another_campus_entry(
     mock_lifecycle_firestore,
 ):
+    """Verify staff cannot manage another campus entry."""
     db, _, _ = mock_lifecycle_firestore
 
     with pytest.raises(QueueEntryCampusMismatchError):
@@ -265,20 +263,19 @@ def test_staff_cannot_manage_another_campus_entry(
 def test_cannot_cancel_entry_that_is_already_serving(
     mock_lifecycle_firestore,
 ):
+    """Verify cannot cancel entry that is already serving."""
     db, _, references = mock_lifecycle_firestore
 
-    references["queue_entries"].get.return_value = (
-        make_snapshot(
-            data={
-                "queueId": "queue-123",
-                "campusId": "campus-123",
-                "studentUid": "student-123",
-                "tokenNumber": 7,
-                "status": "SERVING",
-                "estimatedWaitMinutes": 10,
-                "joinedAt": NOW,
-            }
-        )
+    references["queue_entries"].get.return_value = make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "campusId": "campus-123",
+            "studentUid": "student-123",
+            "tokenNumber": 7,
+            "status": "SERVING",
+            "estimatedWaitMinutes": 10,
+            "joinedAt": NOW,
+        }
     )
 
     with pytest.raises(QueueEntryStateError):
@@ -293,6 +290,7 @@ def test_cannot_cancel_entry_that_is_already_serving(
 def test_cannot_complete_waiting_entry(
     mock_lifecycle_firestore,
 ):
+    """Verify cannot complete waiting entry."""
     db, _, _ = mock_lifecycle_firestore
 
     with pytest.raises(QueueEntryStateError):
@@ -307,11 +305,10 @@ def test_cannot_complete_waiting_entry(
 def test_rejects_missing_queue_entry(
     mock_lifecycle_firestore,
 ):
+    """Verify rejects missing queue entry."""
     db, _, references = mock_lifecycle_firestore
 
-    references["queue_entries"].get.return_value = (
-        make_snapshot(exists=False)
-    )
+    references["queue_entries"].get.return_value = make_snapshot(exists=False)
 
     with pytest.raises(QueueEntryNotFoundError):
         cancel_queue_entry(
@@ -325,17 +322,16 @@ def test_rejects_missing_queue_entry(
 def test_rejects_inconsistent_active_entry_mapping(
     mock_lifecycle_firestore,
 ):
+    """Verify rejects inconsistent active entry mapping."""
     db, _, references = mock_lifecycle_firestore
 
-    references["queue_active_entries"].get.return_value = (
-        make_snapshot(
-            data={
-                "queueId": "queue-123",
-                "studentUid": "student-123",
-                "entryId": "different-entry",
-                "status": "WAITING",
-            }
-        )
+    references["queue_active_entries"].get.return_value = make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "studentUid": "student-123",
+            "entryId": "different-entry",
+            "status": "WAITING",
+        }
     )
 
     with pytest.raises(QueueEntryStateError):
@@ -348,6 +344,7 @@ def test_rejects_inconsistent_active_entry_mapping(
 
 
 def test_list_my_active_entries(mock_lifecycle_firestore):
+    """Verify list my active entries."""
     _, collections, _ = mock_lifecycle_firestore
 
     snapshot = make_snapshot(
@@ -381,6 +378,7 @@ def test_list_my_active_entries(mock_lifecycle_firestore):
 
 
 def test_start_serving_records_started_at(mock_lifecycle_firestore):
+    """Verify start serving records started at."""
     db, _, _ = mock_lifecycle_firestore
 
     result = start_serving("entry-123", "campus-123")
@@ -394,6 +392,7 @@ def test_start_serving_records_started_at(mock_lifecycle_firestore):
 
 
 def test_complete_records_service_duration(mock_lifecycle_firestore):
+    """Verify complete records service duration."""
     db, _, references = mock_lifecycle_firestore
 
     references["queue_entries"].get.return_value = make_snapshot(
@@ -425,9 +424,7 @@ def test_complete_records_service_duration(mock_lifecycle_firestore):
     assert result["service_duration_seconds"] is not None
     assert result["service_duration_seconds"] >= 0
 
-    expected_duration = int(
-        (result["completed_at"] - NOW).total_seconds()
-    )
+    expected_duration = int((result["completed_at"] - NOW).total_seconds())
     assert result["service_duration_seconds"] == expected_duration
 
     entry_updates = db.transaction.return_value.update.call_args_list[0].args[1]
@@ -438,6 +435,7 @@ def test_complete_records_service_duration(mock_lifecycle_firestore):
 def test_complete_legacy_entry_without_started_at_has_no_duration(
     mock_lifecycle_firestore,
 ):
+    """Verify complete legacy entry without started at has no duration."""
     _, _, references = mock_lifecycle_firestore
 
     references["queue_entries"].get.return_value = make_snapshot(
@@ -471,6 +469,7 @@ def test_complete_legacy_entry_without_started_at_has_no_duration(
 def test_cancel_does_not_record_service_completion_metrics(
     mock_lifecycle_firestore,
 ):
+    """Verify cancel does not record service completion metrics."""
     db, _, _ = mock_lifecycle_firestore
 
     result = cancel_queue_entry("entry-123", "student-123")
@@ -484,7 +483,9 @@ def test_cancel_does_not_record_service_completion_metrics(
     assert "completedAt" not in entry_updates
     assert "serviceDurationSeconds" not in entry_updates
 
+
 def test_start_serving_creates_notification(mock_lifecycle_firestore):
+    """Verify start serving creates notification."""
     with patch(
         "app.modules.queues.entry_service.create_notification_safely"
     ) as mock_notify:
@@ -499,6 +500,7 @@ def test_start_serving_creates_notification(mock_lifecycle_firestore):
 
 
 def test_cancel_creates_notification(mock_lifecycle_firestore):
+    """Verify cancel creates notification."""
     with patch(
         "app.modules.queues.entry_service.create_notification_safely"
     ) as mock_notify:
@@ -513,6 +515,7 @@ def test_cancel_creates_notification(mock_lifecycle_firestore):
 
 
 def test_complete_creates_notification(mock_lifecycle_firestore):
+    """Verify complete creates notification."""
     _, _, references = mock_lifecycle_firestore
 
     references["queue_entries"].get.return_value = make_snapshot(
@@ -552,6 +555,7 @@ def test_complete_creates_notification(mock_lifecycle_firestore):
 def test_failed_transition_does_not_create_notification(
     mock_lifecycle_firestore,
 ):
+    """Verify failed transition does not create notification."""
     with patch(
         "app.modules.queues.entry_service.create_notification_safely"
     ) as mock_notify:
@@ -564,6 +568,7 @@ def test_failed_transition_does_not_create_notification(
 def test_start_serving_notifies_only_next_waiting_student(
     mock_lifecycle_firestore,
 ):
+    """Verify start serving notifies only next waiting student."""
     _, collections, _ = mock_lifecycle_firestore
     queue_query, status_query, ordered_query, limited_query = (
         configure_approaching_query(
@@ -602,10 +607,7 @@ def test_start_serving_notifies_only_next_waiting_student(
     status_query.order_by.assert_called_once_with("tokenNumber")
     ordered_query.limit.assert_called_once_with(1)
 
-    notifications = [
-        call.args[0]
-        for call in mock_notify.call_args_list
-    ]
+    notifications = [call.args[0] for call in mock_notify.call_args_list]
     approaching_notifications = [
         notification
         for notification in notifications
@@ -625,6 +627,7 @@ def test_start_serving_notifies_only_next_waiting_student(
 def test_start_serving_does_not_notify_when_no_student_is_waiting(
     mock_lifecycle_firestore,
 ):
+    """Verify start serving does not notify when no student is waiting."""
     _, collections, _ = mock_lifecycle_firestore
     _, _, _, limited_query = configure_approaching_query(
         collections["queue_entries"],
@@ -638,23 +641,21 @@ def test_start_serving_does_not_notify_when_no_student_is_waiting(
 
     assert result["status"] == "SERVING"
     limited_query.stream.assert_called_once_with()
-    assert [
-        call.args[0].type.value
-        for call in mock_notify.call_args_list
-    ] == ["QUEUE_SERVING"]
+    assert [call.args[0].type.value for call in mock_notify.call_args_list] == [
+        "QUEUE_SERVING"
+    ]
 
 
 def test_approaching_query_failure_does_not_break_serving_transition(
     mock_lifecycle_firestore,
 ):
+    """Verify approaching query failure does not break serving transition."""
     _, collections, _ = mock_lifecycle_firestore
     _, _, _, limited_query = configure_approaching_query(
         collections["queue_entries"],
         [],
     )
-    limited_query.stream.side_effect = RuntimeError(
-        "Firestore unavailable"
-    )
+    limited_query.stream.side_effect = RuntimeError("Firestore unavailable")
 
     with patch(
         "app.modules.queues.entry_service.create_notification_safely"
@@ -662,15 +663,15 @@ def test_approaching_query_failure_does_not_break_serving_transition(
         result = start_serving("entry-123", "campus-123")
 
     assert result["status"] == "SERVING"
-    assert [
-        call.args[0].type.value
-        for call in mock_notify.call_args_list
-    ] == ["QUEUE_SERVING"]
+    assert [call.args[0].type.value for call in mock_notify.call_args_list] == [
+        "QUEUE_SERVING"
+    ]
 
 
 def test_approaching_notification_failure_does_not_break_serving_transition(
     mock_lifecycle_firestore,
 ):
+    """Verify approaching notification failure does not break serving transition."""
     _, collections, _ = mock_lifecycle_firestore
     configure_approaching_query(
         collections["queue_entries"],
@@ -691,7 +692,7 @@ def test_approaching_notification_failure_does_not_break_serving_transition(
 
     assert result["status"] == "SERVING"
     assert mock_notify.call_count == 2
-    assert [
-        call.args[0].type.value
-        for call in mock_notify.call_args_list
-    ] == ["QUEUE_SERVING", "QUEUE_APPROACHING"]
+    assert [call.args[0].type.value for call in mock_notify.call_args_list] == [
+        "QUEUE_SERVING",
+        "QUEUE_APPROACHING",
+    ]

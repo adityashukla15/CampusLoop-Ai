@@ -1,3 +1,5 @@
+"""Provide test migration execution guard functionality and tests."""
+
 import pytest
 
 from scripts.migrate_firestore_to_postgres import (
@@ -8,6 +10,7 @@ from scripts.migrate_firestore_to_postgres import (
 
 
 def test_migration_execution_requires_explicit_confirmation():
+    """Verify migration execution requires explicit confirmation."""
     with pytest.raises(RuntimeError, match="FIRESTORE_POSTGRES_MIGRATION_CONFIRMED"):
         validate_execution_target(
             "testing",
@@ -17,6 +20,7 @@ def test_migration_execution_requires_explicit_confirmation():
 
 
 def test_migration_execution_rejects_non_test_environment_and_remote_database():
+    """Verify migration execution rejects non test environment and remote database."""
     with pytest.raises(RuntimeError, match="APP_ENV=testing"):
         validate_execution_target(
             "production",
@@ -40,6 +44,7 @@ def test_migration_execution_rejects_non_test_environment_and_remote_database():
 
 
 def test_migration_execution_accepts_confirmed_local_test_database_only():
+    """Verify migration execution accepts confirmed local test database only."""
     validate_execution_target(
         "testing",
         "postgresql+asyncpg://localhost/campusloop_test",
@@ -50,6 +55,7 @@ def test_migration_execution_accepts_confirmed_local_test_database_only():
 
 
 def test_firestore_source_requires_testing_loopback_emulator():
+    """Verify firestore source requires testing loopback emulator."""
     with pytest.raises(RuntimeError, match="Firestore emulator"):
         validate_firestore_source("testing", False, None)
 
@@ -60,6 +66,7 @@ def test_firestore_source_requires_testing_loopback_emulator():
 
 
 def test_read_only_reconciliation_requires_local_test_database():
+    """Verify read only reconciliation requires local test database."""
     with pytest.raises(RuntimeError, match="APP_ENV=testing"):
         validate_reconciliation_target(
             "production",

@@ -1,3 +1,5 @@
+"""Parse and expose offline Firestore JSONL exports for migration."""
+
 from __future__ import annotations
 
 import hashlib
@@ -24,6 +26,8 @@ EXPORT_VERSION = 1
 
 
 class OfflineExportError(ValueError):
+    """Report an invalid offline export or malformed export line."""
+
     def __init__(self, code: str, line: int | None = None):
         self.code = code
         self.line = line
@@ -33,6 +37,8 @@ class OfflineExportError(ValueError):
 
 @dataclass(frozen=True)
 class OfflineDocument:
+    """Represent a document in an offline Firestore export."""
+
     export: OfflineFirestore
     collection_path: str
     id: str
@@ -41,24 +47,32 @@ class OfflineDocument:
 
     @property
     def reference(self) -> OfflineDocument:
+        """Perform the reference operation."""
         return self
 
     def to_dict(self) -> dict[str, Any]:
+        """Perform the to dict operation."""
         return self.fields
 
     def collection(self, name: str) -> OfflineCollection:
+        """Perform the collection operation."""
         return self.export.collection(f"{self.collection_path}/{self.id}/{name}")
 
 
 class OfflineCollection:
+    """Provide collection-level document access for an offline export."""
+
     def __init__(self, documents: list[OfflineDocument]):
         self._documents = documents
 
     def stream(self) -> list[OfflineDocument]:
+        """Perform the stream operation."""
         return list(self._documents)
 
 
 class OfflineFirestore:
+    """Load Firestore-style collections from an offline export."""
+
     def __init__(
         self,
         documents: dict[str, list[OfflineDocument]],
@@ -68,6 +82,7 @@ class OfflineFirestore:
         self.collection_counts = collection_counts
 
     def collection(self, name: str) -> OfflineCollection:
+        """Perform the collection operation."""
         return OfflineCollection(
             sorted(self.documents.get(name, []), key=lambda document: document.id)
         )
@@ -75,6 +90,8 @@ class OfflineFirestore:
 
 @dataclass(frozen=True)
 class OfflineExport:
+    """Hold the parsed export metadata and Firestore document tree."""
+
     firestore: OfflineFirestore
     document_count: int
     source_sha256: str = ""
@@ -82,6 +99,7 @@ class OfflineExport:
 
 
 def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Perform the reject duplicate json keys operation."""
     result: dict[str, Any] = {}
     for key, value in pairs:
         if key in result:
@@ -91,10 +109,12 @@ def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _reject_json_constant(value: str) -> None:
+    """Perform the reject json constant operation."""
     raise ValueError("INVALID_JSON_NUMBER")
 
 
 def _parse_export_line(line: str, line_number: int) -> dict[str, Any]:
+    """Parse export line."""
     try:
         value = json.loads(
             line,
@@ -117,6 +137,7 @@ def _parse_export_line(line: str, line_number: int) -> dict[str, Any]:
 
 
 def _has_nonfinite_number(value: Any) -> bool:
+    """Perform the has nonfinite number operation."""
     if isinstance(value, float):
         return not math.isfinite(value)
     if isinstance(value, dict):
@@ -127,16 +148,22 @@ def _has_nonfinite_number(value: Any) -> bool:
 
 
 def _valid_collection_path(value: Any) -> bool:
-    if not isinstance(value, str) or not value or value.startswith("/") or value.endswith("/"):
+    """Perform the valid collection path operation."""
+    if (
+        not isinstance(value, str)
+        or not value
+        or value.startswith("/")
+        or value.endswith("/")
+    ):
         return False
     segments = value.split("/")
-    return (
-        len(segments) % 2 == 1
-        and all(segment and segment not in {".", ".."} for segment in segments)
+    return len(segments) % 2 == 1 and all(
+        segment and segment not in {".", ".."} for segment in segments
     )
 
 
 def _parse_export_datetime(value: Any, line_number: int) -> datetime | None:
+    """Parse export datetime."""
     if value is None:
         return None
     if not isinstance(value, str):
@@ -151,6 +178,7 @@ def _parse_export_datetime(value: Any, line_number: int) -> datetime | None:
 
 
 def _validate_field_values(value: Any, line_number: int) -> None:
+    """Validate field values."""
     if isinstance(value, dict):
         if "$firestoreType" in value:
             raise OfflineExportError("UNSUPPORTED_FIRESTORE_VALUE_TYPE", line_number)
@@ -161,11 +189,15 @@ def _validate_field_values(value: Any, line_number: int) -> None:
             )
             if is_timestamp and child is not None:
                 if not isinstance(child, str):
-                    raise OfflineExportError("TIMESTAMP_FIELD_MUST_BE_ISO8601", line_number)
+                    raise OfflineExportError(
+                        "TIMESTAMP_FIELD_MUST_BE_ISO8601", line_number
+                    )
                 try:
                     _parse_export_datetime(child, line_number)
                 except OfflineExportError as exc:
-                    raise OfflineExportError("INVALID_TIMESTAMP_FIELD", line_number) from exc
+                    raise OfflineExportError(
+                        "INVALID_TIMESTAMP_FIELD", line_number
+                    ) from exc
             _validate_field_values(child, line_number)
     elif isinstance(value, list):
         for child in value:
@@ -175,6 +207,7 @@ def _validate_field_values(value: Any, line_number: int) -> None:
 
 
 def _file_sha256(path: Path) -> tuple[str, int]:
+    """Perform the file sha256 operation."""
     digest = hashlib.sha256()
     size = 0
     with path.open("rb") as handle:
@@ -185,6 +218,7 @@ def _file_sha256(path: Path) -> tuple[str, int]:
 
 
 def _redacted_collection_path(path: str) -> str:
+    """Perform the redacted collection path operation."""
     segments = path.split("/")
     return "/".join(
         segment if index % 2 == 0 else f"<{importer._redacted_id(segment)}>"
@@ -233,20 +267,33 @@ def load_jsonl_export(path: str | Path) -> OfflineExport:
                         "collection_counts",
                     }
                     if set(row) != required or row.get("record_type") != "manifest":
-                        raise OfflineExportError("MANIFEST_REQUIRED_AS_FIRST_ROW", line_number)
-                    if row.get("format") != EXPORT_FORMAT or row.get("version") != EXPORT_VERSION:
-                        raise OfflineExportError("UNSUPPORTED_EXPORT_FORMAT_OR_VERSION", line_number)
+                        raise OfflineExportError(
+                            "MANIFEST_REQUIRED_AS_FIRST_ROW", line_number
+                        )
+                    if (
+                        row.get("format") != EXPORT_FORMAT
+                        or row.get("version") != EXPORT_VERSION
+                    ):
+                        raise OfflineExportError(
+                            "UNSUPPORTED_EXPORT_FORMAT_OR_VERSION", line_number
+                        )
                     if row.get("complete") is not True:
-                        raise OfflineExportError("EXPORT_NOT_MARKED_COMPLETE", line_number)
+                        raise OfflineExportError(
+                            "EXPORT_NOT_MARKED_COMPLETE", line_number
+                        )
                     if (
                         not isinstance(row.get("document_count"), int)
                         or isinstance(row.get("document_count"), bool)
                         or row["document_count"] < 0
                     ):
-                        raise OfflineExportError("INVALID_MANIFEST_DOCUMENT_COUNT", line_number)
+                        raise OfflineExportError(
+                            "INVALID_MANIFEST_DOCUMENT_COUNT", line_number
+                        )
                     counts = row.get("collection_counts")
                     if not isinstance(counts, dict):
-                        raise OfflineExportError("INVALID_MANIFEST_COLLECTION_COUNTS", line_number)
+                        raise OfflineExportError(
+                            "INVALID_MANIFEST_COLLECTION_COUNTS", line_number
+                        )
                     for collection, count in counts.items():
                         if (
                             not _valid_collection_path(collection)
@@ -254,7 +301,9 @@ def load_jsonl_export(path: str | Path) -> OfflineExport:
                             or isinstance(count, bool)
                             or count < 0
                         ):
-                            raise OfflineExportError("INVALID_MANIFEST_COLLECTION_COUNT", line_number)
+                            raise OfflineExportError(
+                                "INVALID_MANIFEST_COLLECTION_COUNT", line_number
+                            )
                     manifest = row
                     continue
 
@@ -278,17 +327,23 @@ def load_jsonl_export(path: str | Path) -> OfflineExport:
                 ):
                     raise OfflineExportError("INVALID_DOCUMENT_ID", line_number)
                 if not isinstance(fields, dict):
-                    raise OfflineExportError("DOCUMENT_FIELDS_MUST_BE_OBJECT", line_number)
+                    raise OfflineExportError(
+                        "DOCUMENT_FIELDS_MUST_BE_OBJECT", line_number
+                    )
                 _validate_field_values(fields, line_number)
                 identity = (collection, document_id)
                 if identity in identities:
                     raise OfflineExportError("DUPLICATE_SOURCE_IDENTITY", line_number)
                 identities[identity] = line_number
-                update_time = _parse_export_datetime(row.get("update_time"), line_number)
+                update_time = _parse_export_datetime(
+                    row.get("update_time"), line_number
+                )
                 if export_ref is None:
                     export_ref = OfflineFirestore({}, {})
                 documents[collection].append(
-                    OfflineDocument(export_ref, collection, document_id, fields, update_time)
+                    OfflineDocument(
+                        export_ref, collection, document_id, fields, update_time
+                    )
                 )
                 observed_counts[collection] += 1
                 document_total += 1
@@ -303,7 +358,9 @@ def load_jsonl_export(path: str | Path) -> OfflineExport:
         raise OfflineExportError("INCOMPLETE_EXPORT_DOCUMENT_COUNT")
     for collection in manifest["collection_counts"]:
         observed_counts.setdefault(collection, 0)
-    if dict(sorted(observed_counts.items())) != dict(sorted(manifest["collection_counts"].items())):
+    if dict(sorted(observed_counts.items())) != dict(
+        sorted(manifest["collection_counts"].items())
+    ):
         raise OfflineExportError("INCOMPLETE_EXPORT_COLLECTION_COUNTS")
     if export_ref is None:
         export_ref = OfflineFirestore({}, {})
@@ -339,10 +396,7 @@ def load_jsonl_export(path: str | Path) -> OfflineExport:
     aliases_by_entity = importer.COLLECTION_ALIASES
     for entity, aliases in aliases_by_entity.items():
         ids_by_alias: dict[str, set[str]] = {
-            alias: {
-                document.id
-                for document in export_ref.documents.get(alias, [])
-            }
+            alias: {document.id for document in export_ref.documents.get(alias, [])}
             for alias in aliases
         }
         seen: dict[str, str] = {}
@@ -371,7 +425,10 @@ def load_jsonl_export(path: str | Path) -> OfflineExport:
     )
 
 
-def _collection_inventory(db: OfflineFirestore) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def _collection_inventory(
+    db: OfflineFirestore,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Perform the collection inventory operation."""
     mapped_collection_names = {
         collection
         for aliases in importer.COLLECTION_ALIASES.values()
@@ -391,30 +448,34 @@ def _collection_inventory(db: OfflineFirestore) -> tuple[list[dict[str, Any]], l
         if collection == "lostFoundImages":
             classification = "UNSUPPORTED_DERIVED_SOURCE_COLLECTION"
         redacted_collection = _redacted_collection_path(collection)
-        inventory.append({
-            "document_count": count,
-            "classification": classification,
-            "collection": redacted_collection,
-        })
+        inventory.append(
+            {
+                "document_count": count,
+                "classification": classification,
+                "collection": redacted_collection,
+            }
+        )
         if classification.startswith("UNSUPPORTED"):
             docs = db.documents.get(collection, [])
-            unsupported_collections.append({
-                "collection": redacted_collection,
-                "document_count": count,
-                "records": [
-                    {
-                        "source_identity": {
-                            "collection": redacted_collection,
-                            "document_id_hash": importer._redacted_id(document.id),
-                        },
-                        "field_path": "$",
-                        "category": "UNSUPPORTED_COLLECTION",
-                        "source_value": "[redacted]",
-                        "target_value": None,
-                    }
-                    for document in docs[:100]
-                ],
-            })
+            unsupported_collections.append(
+                {
+                    "collection": redacted_collection,
+                    "document_count": count,
+                    "records": [
+                        {
+                            "source_identity": {
+                                "collection": redacted_collection,
+                                "document_id_hash": importer._redacted_id(document.id),
+                            },
+                            "field_path": "$",
+                            "category": "UNSUPPORTED_COLLECTION",
+                            "source_value": "[redacted]",
+                            "target_value": None,
+                        }
+                        for document in docs[:100]
+                    ],
+                }
+            )
     return inventory, unsupported_collections
 
 
@@ -427,12 +488,9 @@ def validation_report(export: OfflineExport) -> dict[str, Any]:
         for entity, aliases in importer.COLLECTION_ALIASES.items()
         if not declared_collections.intersection(aliases)
     ]
-    has_registrations = (
-        "eventRegistrations" in declared_collections
-        or any(
-            re.fullmatch(r"events/[^/]+/registrations", collection)
-            for collection in declared_collections
-        )
+    has_registrations = "eventRegistrations" in declared_collections or any(
+        re.fullmatch(r"events/[^/]+/registrations", collection)
+        for collection in declared_collections
     )
     if not has_registrations:
         missing_inventory_entries.append("event_registrations")
@@ -447,23 +505,27 @@ def validation_report(export: OfflineExport) -> dict[str, Any]:
         for collection in unsupported_collections
         for record in (
             collection["records"]
-            or [{
-                "collection": collection["collection"],
-                "field_path": "$collection",
-                "category": "UNSUPPORTED_COLLECTION",
-                "source_value": "[redacted]",
-                "target_value": None,
-            }]
+            or [
+                {
+                    "collection": collection["collection"],
+                    "field_path": "$collection",
+                    "category": "UNSUPPORTED_COLLECTION",
+                    "source_value": "[redacted]",
+                    "target_value": None,
+                }
+            ]
         )
     ]
     validation_discrepancies.extend(
-        _discrepancy_record({
-            "collection": collection,
-            "field_path": "$collection_inventory",
-            "category": "MISSING_COLLECTION_INVENTORY_ENTRY",
-            "source_value": "[required]",
-            "target_value": None,
-        })
+        _discrepancy_record(
+            {
+                "collection": collection,
+                "field_path": "$collection_inventory",
+                "category": "MISSING_COLLECTION_INVENTORY_ENTRY",
+                "source_value": "[required]",
+                "target_value": None,
+            }
+        )
         for collection in missing_inventory_entries
     )
     return {
@@ -590,7 +652,12 @@ RELATION_FIELDS: dict[str, set[str]] = {
     "queue_counters": {"queue_id"},
     "lost_found_reports": {"campus_id", "reporter_user_id"},
     "lost_found_images": {"report_id", "uploaded_by_user_id"},
-    "lost_found_claims": {"report_id", "claimant_user_id", "campus_id", "reviewer_user_id"},
+    "lost_found_claims": {
+        "report_id",
+        "claimant_user_id",
+        "campus_id",
+        "reviewer_user_id",
+    },
     "lost_found_matches": {"source_report_id", "candidate_report_id"},
     "announcements": {"campus_id", "created_by_user_id", "updated_by_user_id"},
     "events": {"campus_id", "created_by_user_id"},
@@ -707,25 +774,35 @@ SOURCE_ONLY_FIELDS: dict[str, dict[str, str]] = {
 
 REQUIRED_SOURCE_FIELDS: dict[str, tuple[tuple[str, ...], ...]] = {
     "campuses": (
-        ("name",), ("code",),
+        ("name",),
+        ("code",),
         ("address.addressLine1", "address.address_line1"),
-        ("address.city",), ("address.state",),
-        ("address.postalCode", "address.postal_code"), ("address.country",),
+        ("address.city",),
+        ("address.state",),
+        ("address.postalCode", "address.postal_code"),
+        ("address.country",),
     ),
     "users": (("email",), ("role",), ("status",)),
     "queues": (("campusId", "campus_id"), ("name",)),
     "queue_entries": (
-        ("queueId", "queue_id"), ("studentUid", "userUid", "userId", "user_id"),
-        ("tokenNumber", "token_number"), ("joinedAt", "joined_at"),
+        ("queueId", "queue_id"),
+        ("studentUid", "userUid", "userId", "user_id"),
+        ("tokenNumber", "token_number"),
+        ("joinedAt", "joined_at"),
     ),
     "lost_found_reports": (
-        ("campusId", "campus_id"), ("reporterUid", "reporterUserId", "reporter_user_id"),
-        ("itemTitle", "item_title"), ("description",), ("location",),
+        ("campusId", "campus_id"),
+        ("reporterUid", "reporterUserId", "reporter_user_id"),
+        ("itemTitle", "item_title"),
+        ("description",),
+        ("location",),
         ("lostFoundDate", "lost_found_date"),
     ),
     "lost_found_claims": (
-        ("reportId", "report_id"), ("claimantUid", "claimantUserId", "claimant_user_id"),
-        ("campusId", "campus_id"), ("message",),
+        ("reportId", "report_id"),
+        ("claimantUid", "claimantUserId", "claimant_user_id"),
+        ("campusId", "campus_id"),
+        ("message",),
     ),
     "lost_found_matches": (
         ("sourceReportId", "source_report_id"),
@@ -734,81 +811,229 @@ REQUIRED_SOURCE_FIELDS: dict[str, tuple[tuple[str, ...], ...]] = {
         ("confidenceScore", "confidence_score"),
     ),
     "lost_found_images": (
-        ("file_id", "fileId"), ("mime_type", "mimeType"), ("file_size", "fileSize"),
+        ("file_id", "fileId"),
+        ("mime_type", "mimeType"),
+        ("file_size", "fileSize"),
     ),
     "announcements": (
-        ("campusId", "campus_id"), ("createdBy", "createdByUid", "createdByUserId", "created_by_user_id"),
-        ("title",), ("body", "message"),
+        ("campusId", "campus_id"),
+        ("createdBy", "createdByUid", "createdByUserId", "created_by_user_id"),
+        ("title",),
+        ("body", "message"),
     ),
     "events": (
-        ("campusId", "campus_id"), ("createdBy", "createdByUid", "createdByUserId", "created_by_user_id"),
-        ("title",), ("startsAt", "starts_at"), ("endsAt", "ends_at"),
+        ("campusId", "campus_id"),
+        ("createdBy", "createdByUid", "createdByUserId", "created_by_user_id"),
+        ("title",),
+        ("startsAt", "starts_at"),
+        ("endsAt", "ends_at"),
     ),
     "event_registrations": (("registeredAt", "registered_at"),),
     "notifications": (("title",),),
     "notification_preferences": (("updatedAt", "updated_at"),),
     "notification_outbox": (("notificationId", "notification_id"),),
     "notification_deliveries": (
-        ("notificationId", "notification_id"), ("deviceId", "device_id"),
-        ("status",), ("attemptedAt", "attempted_at"),
+        ("notificationId", "notification_id"),
+        ("deviceId", "device_id"),
+        ("status",),
+        ("attemptedAt", "attempted_at"),
     ),
-    "audit_logs": (("targetUid", "target_uid"), ("action",), ("createdAt", "created_at")),
-    "campus_assignment_audit": (("targetUid", "target_uid"), ("action",), ("createdAt", "created_at")),
-    "queue_audit_logs": (("queueId", "queue_id"), ("action",), ("createdAt", "created_at")),
+    "audit_logs": (
+        ("targetUid", "target_uid"),
+        ("action",),
+        ("createdAt", "created_at"),
+    ),
+    "campus_assignment_audit": (
+        ("targetUid", "target_uid"),
+        ("action",),
+        ("createdAt", "created_at"),
+    ),
+    "queue_audit_logs": (
+        ("queueId", "queue_id"),
+        ("action",),
+        ("createdAt", "created_at"),
+    ),
     "lost_found_audit_logs": (
-        ("reportId", "report_id", "claimId", "claim_id"), ("action",), ("createdAt", "created_at"),
+        ("reportId", "report_id", "claimId", "claim_id"),
+        ("action",),
+        ("createdAt", "created_at"),
     ),
-    "event_audit_logs": (("eventId", "event_id"), ("action",), ("createdAt", "created_at")),
+    "event_audit_logs": (
+        ("eventId", "event_id"),
+        ("action",),
+        ("createdAt", "created_at"),
+    ),
     "announcement_audit_logs": (
-        ("announcementId", "announcement_id"), ("action",), ("createdAt", "created_at"),
+        ("announcementId", "announcement_id"),
+        ("action",),
+        ("createdAt", "created_at"),
     ),
 }
 
 
 TARGET_SYSTEM_FIELDS: dict[str, set[str]] = {
     "campuses": {"id", "is_active"},
-    "users": {"id", "legacy_firebase_uid", "password_hash", "campus_id", "email_verified"},
-    "queues": {"id", "campus_id", "estimated_service_minutes", "is_active", "is_paused"},
-    "queue_entries": {
-        "id", "queue_id", "user_id", "estimated_wait_minutes", "prediction_source",
-        "service_duration_seconds", "queue_load_at_join",
-        "estimated_service_minutes_at_join", "joined_hour_utc",
-        "joined_day_of_week_utc", "actual_wait_seconds",
+    "users": {
+        "id",
+        "legacy_firebase_uid",
+        "password_hash",
+        "campus_id",
+        "email_verified",
     },
-    "queue_counters": {"queue_id", "next_token", "waiting_count", "serving_count", "version"},
-    "lost_found_reports": {"id", "campus_id", "reporter_user_id", "report_type", "category", "item_characteristics", "status"},
-    "lost_found_images": {"id", "report_id", "uploaded_by_user_id", "created_at", "updated_at"},
+    "queues": {
+        "id",
+        "campus_id",
+        "estimated_service_minutes",
+        "is_active",
+        "is_paused",
+    },
+    "queue_entries": {
+        "id",
+        "queue_id",
+        "user_id",
+        "estimated_wait_minutes",
+        "prediction_source",
+        "service_duration_seconds",
+        "queue_load_at_join",
+        "estimated_service_minutes_at_join",
+        "joined_hour_utc",
+        "joined_day_of_week_utc",
+        "actual_wait_seconds",
+    },
+    "queue_counters": {
+        "queue_id",
+        "next_token",
+        "waiting_count",
+        "serving_count",
+        "version",
+    },
+    "lost_found_reports": {
+        "id",
+        "campus_id",
+        "reporter_user_id",
+        "report_type",
+        "category",
+        "item_characteristics",
+        "status",
+    },
+    "lost_found_images": {
+        "id",
+        "report_id",
+        "uploaded_by_user_id",
+        "created_at",
+        "updated_at",
+    },
     "lost_found_claims": {
-        "id", "report_id", "claimant_user_id", "campus_id", "reviewer_user_id",
-        "evidence", "status", "review_note", "reviewed_at",
+        "id",
+        "report_id",
+        "claimant_user_id",
+        "campus_id",
+        "reviewer_user_id",
+        "evidence",
+        "status",
+        "review_note",
+        "reviewed_at",
     },
     "lost_found_matches": {"id", "source_report_id", "candidate_report_id"},
     "announcements": {
-        "id", "campus_id", "created_by_user_id", "updated_by_user_id",
-        "category", "priority", "target_roles", "status", "published_at", "expires_at",
+        "id",
+        "campus_id",
+        "created_by_user_id",
+        "updated_by_user_id",
+        "category",
+        "priority",
+        "target_roles",
+        "status",
+        "published_at",
+        "expires_at",
     },
     "events": {
-        "id", "campus_id", "created_by_user_id", "registered_count", "description",
-        "category", "location", "registration_deadline", "capacity", "target_roles", "status",
+        "id",
+        "campus_id",
+        "created_by_user_id",
+        "registered_count",
+        "description",
+        "category",
+        "location",
+        "registration_deadline",
+        "capacity",
+        "target_roles",
+        "status",
     },
     "event_registrations": {"id", "event_id", "user_id", "cancelled_at"},
-    "notifications": {"id", "user_id", "event_key", "type", "body", "data", "is_read", "read_at"},
+    "notifications": {
+        "id",
+        "user_id",
+        "event_key",
+        "type",
+        "body",
+        "data",
+        "is_read",
+        "read_at",
+    },
     "notification_preferences": {"id", "user_id", "push_enabled", "enabled_types"},
-    "user_devices": {"id", "user_id", "token_hash", "encrypted_token", "platform", "is_active", "last_seen_at"},
+    "user_devices": {
+        "id",
+        "user_id",
+        "token_hash",
+        "encrypted_token",
+        "platform",
+        "is_active",
+        "last_seen_at",
+    },
     "notification_outbox": {
-        "id", "notification_id", "claimed_at", "claimed_by", "status", "attempts",
-        "max_attempts", "next_attempt_at", "fence_token", "last_error_code", "sent_at",
+        "id",
+        "notification_id",
+        "claimed_at",
+        "claimed_by",
+        "status",
+        "attempts",
+        "max_attempts",
+        "next_attempt_at",
+        "fence_token",
+        "last_error_code",
+        "sent_at",
     },
     "notification_deliveries": {
-        "id", "outbox_id", "device_id", "provider_status", "provider_message_id",
-        "notification_type", "error_code",
+        "id",
+        "outbox_id",
+        "device_id",
+        "provider_status",
+        "provider_message_id",
+        "notification_type",
+        "error_code",
     },
     "audit_logs": {"id", "source_collection", "source_document_id", "entity_type"},
-    "campus_assignment_audit": {"id", "source_collection", "source_document_id", "entity_type"},
-    "queue_audit_logs": {"id", "source_collection", "source_document_id", "entity_type"},
-    "lost_found_audit_logs": {"id", "source_collection", "source_document_id", "entity_type"},
-    "event_audit_logs": {"id", "source_collection", "source_document_id", "entity_type"},
-    "announcement_audit_logs": {"id", "source_collection", "source_document_id", "entity_type"},
+    "campus_assignment_audit": {
+        "id",
+        "source_collection",
+        "source_document_id",
+        "entity_type",
+    },
+    "queue_audit_logs": {
+        "id",
+        "source_collection",
+        "source_document_id",
+        "entity_type",
+    },
+    "lost_found_audit_logs": {
+        "id",
+        "source_collection",
+        "source_document_id",
+        "entity_type",
+    },
+    "event_audit_logs": {
+        "id",
+        "source_collection",
+        "source_document_id",
+        "entity_type",
+    },
+    "announcement_audit_logs": {
+        "id",
+        "source_collection",
+        "source_document_id",
+        "entity_type",
+    },
 }
 for _entity_name, _fields in TARGET_SYSTEM_FIELDS.items():
     _fields.update({"created_at", "updated_at"})
@@ -831,11 +1056,17 @@ TRANSFORMATION_POLICY = {
     },
     "CREATED_AT_RETAINED_FROM_EXISTING_TARGET": {
         "status": "manual_review",
-        "description": "An existing target created_at value was retained because the source omitted it.",
+        "description": (
+            "An existing target created_at value was retained "
+            "because the source omitted it."
+        ),
     },
     "UPDATED_AT_RETAINED_FROM_EXISTING_TARGET": {
         "status": "manual_review",
-        "description": "An existing target updated_at value was retained because the source omitted it.",
+        "description": (
+            "An existing target updated_at value was retained "
+            "because the source omitted it."
+        ),
     },
     "UPDATED_AT_DERIVED_FROM_CREATED_AT": {
         "status": "accepted_if_values_match",
@@ -843,7 +1074,10 @@ TRANSFORMATION_POLICY = {
     },
     "AUDIT_UPDATED_AT_DERIVED_FROM_CREATED_AT": {
         "status": "accepted_if_values_match",
-        "description": "Audit updated_at falls back to source createdAt when no update timestamp exists.",
+        "description": (
+            "Audit updated_at falls back to source createdAt "
+            "when no update timestamp exists."
+        ),
     },
     "NEXT_ATTEMPT_AT_DERIVED_FROM_CREATED_AT": {
         "status": "accepted_if_values_match",
@@ -907,7 +1141,10 @@ TRANSFORMATION_POLICY = {
     },
     "FIRESTORE_DOCUMENT_ID_TO_UUID_LEDGER": {
         "status": "accepted_if_ledger_matches",
-        "description": "Firestore identity is mapped through the migration ledger to a PostgreSQL UUID.",
+        "description": (
+            "Firestore identity is mapped through the migration ledger "
+            "to a PostgreSQL UUID."
+        ),
     },
     "PHOTO_URL_ALIAS": {
         "status": "accepted_if_values_match",
@@ -915,7 +1152,10 @@ TRANSFORMATION_POLICY = {
     },
     "SIGNED_URL_QUERY_FRAGMENT_REMOVED": {
         "status": "accepted_if_sanitized_values_match",
-        "description": "Image URL query and fragment components are discarded to avoid retaining signed credentials.",
+        "description": (
+            "Image URL query and fragment components are discarded "
+            "to avoid retaining signed credentials."
+        ),
     },
     "PROCESSING_OUTBOX_REQUEUED_FOR_POSTGRES": {
         "status": "manual_cutover_approval",
@@ -923,7 +1163,10 @@ TRANSFORMATION_POLICY = {
     },
     "STALE_OUTBOX_CLAIM_METADATA_CLEARED": {
         "status": "manual_cutover_approval",
-        "description": "Stale PENDING claim metadata is cleared so a worker can safely reclaim the item.",
+        "description": (
+            "Stale PENDING claim metadata is cleared so a worker "
+            "can safely reclaim the item."
+        ),
     },
     "SOURCE_CLAIM_TOKEN_NOT_TRANSFERRED": {
         "status": "accepted_secret_exclusion",
@@ -931,11 +1174,17 @@ TRANSFORMATION_POLICY = {
     },
     "AUTH_PASSWORD_RECOVERY_REQUIRED": {
         "status": "user_action_required",
-        "description": "Firebase Auth password hashes are not imported; users must complete Auth-v2 recovery.",
+        "description": (
+            "Firebase Auth password hashes are not imported; "
+            "users must complete Auth-v2 recovery."
+        ),
     },
     "CAMPUS_ASSIGNMENT_HISTORY_AS_AUDIT": {
         "status": "manual_semantic_approval",
-        "description": "Assignment history is retained in AuditLog, not materialized as historical CampusAssignment rows.",
+        "description": (
+            "Assignment history is retained in AuditLog, "
+            "not materialized as historical CampusAssignment rows."
+        ),
     },
     "AUDIT_SOURCE_IDENTITY_PRESERVED": {
         "status": "accepted_if_values_match",
@@ -943,7 +1192,10 @@ TRANSFORMATION_POLICY = {
     },
     "TIMESTAMP_NORMALIZED_TO_UTC": {
         "status": "accepted_if_instants_match",
-        "description": "Offset timestamps normalize to UTC; naive timestamps are interpreted as UTC.",
+        "description": (
+            "Offset timestamps normalize to UTC; "
+            "naive timestamps are interpreted as UTC."
+        ),
     },
     "EMAIL_NORMALIZED": {
         "status": "accepted_if_values_match",
@@ -969,7 +1221,8 @@ TRANSFORMATION_POLICY = {
 
 
 _SENSITIVE_PATH = re.compile(
-    r"(password|token|secret|credential|email|phone|name|message|body|description|url|details|evidence)",
+    r"(password|token|secret|credential|email|phone|name|message|"
+    r"body|description|url|details|evidence)",
     re.IGNORECASE,
 )
 _SAFE_ENUM_PATH = re.compile(
@@ -1008,12 +1261,14 @@ _KNOWN_LEDGER_TRANSFORMATIONS = {
 
 
 def _snake_case(value: str) -> str:
+    """Perform the snake case operation."""
     value = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", value)
     value = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", value)
     return value.lower()
 
 
 def _flatten_fields(data: dict[str, Any], prefix: str = "") -> list[tuple[str, Any]]:
+    """Perform the flatten fields operation."""
     flattened: list[tuple[str, Any]] = []
     for key, value in sorted(data.items()):
         if key.startswith("__"):
@@ -1027,6 +1282,7 @@ def _flatten_fields(data: dict[str, Any], prefix: str = "") -> list[tuple[str, A
 
 
 def _field_value(data: dict[str, Any], path: str) -> Any:
+    """Perform the field value operation."""
     value: Any = data
     for part in path.split("."):
         if not isinstance(value, dict) or part not in value:
@@ -1036,6 +1292,7 @@ def _field_value(data: dict[str, Any], path: str) -> Any:
 
 
 def _display_value(path: str, value: Any) -> Any:
+    """Perform the display value operation."""
     if _SENSITIVE_PATH.search(path):
         return "[redacted]"
     if value is None or isinstance(value, (bool, int, float)):
@@ -1054,10 +1311,13 @@ def _display_value(path: str, value: Any) -> Any:
 
 
 def _plain(value: Any) -> Any:
+    """Perform the plain operation."""
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, datetime):
-        normalized = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+        normalized = (
+            value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+        )
         return normalized.astimezone(timezone.utc).isoformat()
     if isinstance(value, date):
         return value.isoformat()
@@ -1075,13 +1335,18 @@ def _normalized_pair(
     source_value: Any,
     target_value: Any,
 ) -> tuple[Any, Any, list[str]]:
+    """Perform the normalized pair operation."""
     transforms: list[str] = []
     target_enum = isinstance(target_value, Enum)
     target_plain = _plain(target_value)
     expected = source_value
     if target_enum and isinstance(expected, str):
         expected = expected.upper()
-    if target_field == "status" and entity == "notification_outbox" and expected == "PROCESSING":
+    if (
+        target_field == "status"
+        and entity == "notification_outbox"
+        and expected == "PROCESSING"
+    ):
         expected = "PENDING"
         transforms.append("PROCESSING_OUTBOX_REQUEUED_FOR_POSTGRES")
     if target_field == "email" and isinstance(expected, str):
@@ -1090,9 +1355,19 @@ def _normalized_pair(
             transforms.append("EMAIL_NORMALIZED")
         expected = normalized
     if target_field in {
-        "name", "code", "address_line1", "address_line2", "city", "state",
-        "postal_code", "country", "item_title", "description", "location",
-        "message", "title",
+        "name",
+        "code",
+        "address_line1",
+        "address_line2",
+        "city",
+        "state",
+        "postal_code",
+        "country",
+        "item_title",
+        "description",
+        "location",
+        "message",
+        "title",
     } and isinstance(expected, str):
         normalized = expected.strip()
         if normalized != expected:
@@ -1133,10 +1408,12 @@ def _normalized_pair(
 
 
 def _field_alias(path: str) -> str:
+    """Perform the field alias operation."""
     return FIELD_ALIASES.get(path, _snake_case(path.rsplit(".", 1)[-1]))
 
 
 def _source_identity(record: importer.SourceRecord) -> dict[str, str]:
+    """Perform the source identity operation."""
     return {
         "collection": record.source_collection,
         "document_id_hash": importer._redacted_id(record.document_id),
@@ -1151,6 +1428,7 @@ def _mismatch(
     target_value: Any = None,
     target_path: str | None = None,
 ) -> dict[str, Any]:
+    """Perform the mismatch operation."""
     return {
         "source_identity": _source_identity(record),
         "field_path": field_path,
@@ -1169,6 +1447,7 @@ def _reference_mismatch(
     source_id: Any,
     target_id: Any,
 ) -> dict[str, Any]:
+    """Perform the reference mismatch operation."""
     return {
         "source_identity": _source_identity(record),
         "field_path": field_path,
@@ -1184,6 +1463,7 @@ def _reference_mismatch(
 
 
 def _discrepancy_record(item: dict[str, Any]) -> dict[str, Any]:
+    """Perform the discrepancy record operation."""
     result = dict(item)
     identity = item.get("source_identity", {})
     category = item.get("category", "UNCLASSIFIED_DISCREPANCY")
@@ -1220,34 +1500,43 @@ def _append_summary_discrepancies(
     report: dict[str, Any],
     discrepancies: list[dict[str, Any]],
 ) -> None:
+    """Perform the append summary discrepancies operation."""
     for group_name in ("entities", "derived_collections"):
         for collection, summary in report.get(group_name, {}).items():
             details = summary.get("details", {})
             for target_hash in details.get("unexpected_target_id_hashes", []):
-                discrepancies.append(_discrepancy_record({
-                    "collection": collection,
-                    "target_identity": {"document_id_hash": target_hash},
-                    "field_path": "$record",
-                    "category": "UNEXPECTED_TARGET_RECORD",
-                    "source_value": None,
-                    "target_value": "[redacted]",
-                }))
+                discrepancies.append(
+                    _discrepancy_record(
+                        {
+                            "collection": collection,
+                            "target_identity": {"document_id_hash": target_hash},
+                            "field_path": "$record",
+                            "category": "UNEXPECTED_TARGET_RECORD",
+                            "source_value": None,
+                            "target_value": "[redacted]",
+                        }
+                    )
+                )
             for duplicate in details.get("duplicates", []):
                 reason = duplicate.get("reason", "")
-                discrepancies.append(_discrepancy_record({
-                    "source_identity": {
-                        "collection": collection,
-                        "document_id_hash": duplicate.get("record_id_hash"),
-                    },
-                    "field_path": "$record",
-                    "category": (
-                        "DUPLICATE_SOURCE_RECORD"
-                        if reason.startswith("DUPLICATE")
-                        else "INVALID_SOURCE_RECORD"
-                    ),
-                    "source_value": "[redacted]",
-                    "target_value": None,
-                }))
+                discrepancies.append(
+                    _discrepancy_record(
+                        {
+                            "source_identity": {
+                                "collection": collection,
+                                "document_id_hash": duplicate.get("record_id_hash"),
+                            },
+                            "field_path": "$record",
+                            "category": (
+                                "DUPLICATE_SOURCE_RECORD"
+                                if reason.startswith("DUPLICATE")
+                                else "INVALID_SOURCE_RECORD"
+                            ),
+                            "source_value": "[redacted]",
+                            "target_value": None,
+                        }
+                    )
+                )
             for mismatch in details.get("mismatches", []):
                 identity = {
                     "collection": collection,
@@ -1256,29 +1545,41 @@ def _append_summary_discrepancies(
                 relationship_fields = mismatch.get("relationship_fields", [])
                 timestamp_fields = mismatch.get("timestamp_or_read_state_fields", [])
                 for field_path in relationship_fields:
-                    discrepancies.append(_discrepancy_record({
-                        "source_identity": identity,
-                        "field_path": field_path,
-                        "category": "RELATIONSHIP_MISMATCH",
-                        "source_value": "[redacted]",
-                        "target_value": "[redacted]",
-                    }))
+                    discrepancies.append(
+                        _discrepancy_record(
+                            {
+                                "source_identity": identity,
+                                "field_path": field_path,
+                                "category": "RELATIONSHIP_MISMATCH",
+                                "source_value": "[redacted]",
+                                "target_value": "[redacted]",
+                            }
+                        )
+                    )
                 for field_path in timestamp_fields:
-                    discrepancies.append(_discrepancy_record({
-                        "source_identity": identity,
-                        "field_path": field_path,
-                        "category": "TIMESTAMP_MISMATCH",
-                        "source_value": "[redacted]",
-                        "target_value": "[redacted]",
-                    }))
+                    discrepancies.append(
+                        _discrepancy_record(
+                            {
+                                "source_identity": identity,
+                                "field_path": field_path,
+                                "category": "TIMESTAMP_MISMATCH",
+                                "source_value": "[redacted]",
+                                "target_value": "[redacted]",
+                            }
+                        )
+                    )
                 if not relationship_fields and not timestamp_fields:
-                    discrepancies.append(_discrepancy_record({
-                        "source_identity": identity,
-                        "field_path": "$record",
-                        "category": "RECORD_DATA_MISMATCH",
-                        "source_value": "[redacted]",
-                        "target_value": "[redacted]",
-                    }))
+                    discrepancies.append(
+                        _discrepancy_record(
+                            {
+                                "source_identity": identity,
+                                "field_path": "$record",
+                                "category": "RECORD_DATA_MISMATCH",
+                                "source_value": "[redacted]",
+                                "target_value": "[redacted]",
+                            }
+                        )
+                    )
 
 
 async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[str, Any]:
@@ -1292,13 +1593,13 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
     records_by_entity = importer.source_records(db)
     ledgers = list(await session.scalars(select(FirestoreMigrationDocument)))
     ledger_by_key = {
-        (entry.source_collection, entry.source_document_id): entry
-        for entry in ledgers
+        (entry.source_collection, entry.source_document_id): entry for entry in ledgers
     }
 
     def source_ledger_entry(
         entity_name: str, source_id: Any
     ) -> FirestoreMigrationDocument | None:
+        """Perform the source ledger entry operation."""
         if source_id is None:
             return None
         collection_names = importer.ENTITY_LEDGER_COLLECTIONS.get(
@@ -1310,6 +1611,7 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
             if entry is not None:
                 return entry
         return None
+
     field_mismatches: list[dict[str, Any]] = []
     missing_target_records: list[dict[str, str]] = []
     missing_source_records: list[dict[str, str]] = []
@@ -1343,84 +1645,124 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                     None,
                 )
                 if source_value is None:
-                    missing_required_fields.append({
-                        "source_identity": _source_identity(record),
-                        "field_path": source_paths[0],
-                        "category": "MISSING_REQUIRED_FIELD",
-                    })
+                    missing_required_fields.append(
+                        {
+                            "source_identity": _source_identity(record),
+                            "field_path": source_paths[0],
+                            "category": "MISSING_REQUIRED_FIELD",
+                        }
+                    )
             entry = ledger_by_key.get(identity)
             if entry is None or entry.status != "MIGRATED":
-                missing_target_records.append({
-                    **_source_identity(record),
-                    "category": "MISSING_TARGET_RECORD",
-                    "reason": (
-                        record.error_code
-                        or (entry.error_message if entry and entry.error_message else "MISSING_MIGRATED_TARGET")
-                    ),
-                })
+                missing_target_records.append(
+                    {
+                        **_source_identity(record),
+                        "category": "MISSING_TARGET_RECORD",
+                        "reason": (
+                            record.error_code
+                            or (
+                                entry.error_message
+                                if entry and entry.error_message
+                                else "MISSING_MIGRATED_TARGET"
+                            )
+                        ),
+                    }
+                )
                 continue
             if record.error_code:
-                missing_target_records.append({
-                    **_source_identity(record),
-                    "category": "MISSING_TARGET_RECORD",
-                    "reason": record.error_code,
-                })
+                missing_target_records.append(
+                    {
+                        **_source_identity(record),
+                        "category": "MISSING_TARGET_RECORD",
+                        "reason": record.error_code,
+                    }
+                )
                 continue
             target = await importer._target_for_entry(session, entry, model)
             if target is None:
-                missing_target_records.append({
-                    **_source_identity(record),
-                    "category": "MISSING_TARGET_RECORD",
-                    "reason": "MISSING_MIGRATED_TARGET",
-                })
+                missing_target_records.append(
+                    {
+                        **_source_identity(record),
+                        "category": "MISSING_TARGET_RECORD",
+                        "reason": "MISSING_MIGRATED_TARGET",
+                    }
+                )
                 continue
 
             if entry.target_id:
-                intentional_transformations.append({
-                    "source_identity": _source_identity(record),
-                    "rule_id": "FIRESTORE_DOCUMENT_ID_TO_UUID_LEDGER",
-                    "status": TRANSFORMATION_POLICY["FIRESTORE_DOCUMENT_ID_TO_UUID_LEDGER"]["status"],
-                })
+                intentional_transformations.append(
+                    {
+                        "source_identity": _source_identity(record),
+                        "rule_id": "FIRESTORE_DOCUMENT_ID_TO_UUID_LEDGER",
+                        "status": TRANSFORMATION_POLICY[
+                            "FIRESTORE_DOCUMENT_ID_TO_UUID_LEDGER"
+                        ]["status"],
+                    }
+                )
             if entity == "users":
                 if getattr(target, "legacy_firebase_uid", None) != record.document_id:
-                    field_mismatches.append(_mismatch(
-                        record, "document_id", "SOURCE_ID_MAPPING_MISMATCH",
-                        record.document_id, target.legacy_firebase_uid, "legacy_firebase_uid",
-                    ))
+                    field_mismatches.append(
+                        _mismatch(
+                            record,
+                            "document_id",
+                            "SOURCE_ID_MAPPING_MISMATCH",
+                            record.document_id,
+                            target.legacy_firebase_uid,
+                            "legacy_firebase_uid",
+                        )
+                    )
                 if getattr(target, "password_hash", None) is None:
-                    intentional_transformations.append({
-                        "source_identity": _source_identity(record),
-                        "rule_id": "AUTH_PASSWORD_RECOVERY_REQUIRED",
-                        "status": TRANSFORMATION_POLICY["AUTH_PASSWORD_RECOVERY_REQUIRED"]["status"],
-                    })
+                    intentional_transformations.append(
+                        {
+                            "source_identity": _source_identity(record),
+                            "rule_id": "AUTH_PASSWORD_RECOVERY_REQUIRED",
+                            "status": TRANSFORMATION_POLICY[
+                                "AUTH_PASSWORD_RECOVERY_REQUIRED"
+                            ]["status"],
+                        }
+                    )
             if entity == "campus_assignment_audit":
-                intentional_transformations.append({
-                    "source_identity": _source_identity(record),
-                    "rule_id": "CAMPUS_ASSIGNMENT_HISTORY_AS_AUDIT",
-                    "status": TRANSFORMATION_POLICY["CAMPUS_ASSIGNMENT_HISTORY_AS_AUDIT"]["status"],
-                })
+                intentional_transformations.append(
+                    {
+                        "source_identity": _source_identity(record),
+                        "rule_id": "CAMPUS_ASSIGNMENT_HISTORY_AS_AUDIT",
+                        "status": TRANSFORMATION_POLICY[
+                            "CAMPUS_ASSIGNMENT_HISTORY_AS_AUDIT"
+                        ]["status"],
+                    }
+                )
             if entity in importer.AUDIT_LOG_ENTITIES:
                 if (
                     target.source_collection != record.source_collection
                     or target.source_document_id != record.document_id
                 ):
-                    field_mismatches.append(_mismatch(
-                        record, "source_identity", "AUDIT_SOURCE_IDENTITY_MISMATCH",
-                        f"{record.source_collection}/{record.document_id}",
-                        f"{target.source_collection}/{target.source_document_id}",
-                    ))
+                    field_mismatches.append(
+                        _mismatch(
+                            record,
+                            "source_identity",
+                            "AUDIT_SOURCE_IDENTITY_MISMATCH",
+                            f"{record.source_collection}/{record.document_id}",
+                            f"{target.source_collection}/{target.source_document_id}",
+                        )
+                    )
                 else:
-                    intentional_transformations.append({
-                        "source_identity": _source_identity(record),
-                        "rule_id": "AUDIT_SOURCE_IDENTITY_PRESERVED",
-                        "status": TRANSFORMATION_POLICY["AUDIT_SOURCE_IDENTITY_PRESERVED"]["status"],
-                    })
+                    intentional_transformations.append(
+                        {
+                            "source_identity": _source_identity(record),
+                            "rule_id": "AUDIT_SOURCE_IDENTITY_PRESERVED",
+                            "status": TRANSFORMATION_POLICY[
+                                "AUDIT_SOURCE_IDENTITY_PRESERVED"
+                            ]["status"],
+                        }
+                    )
 
             source_fields = _flatten_fields(record.data)
             used_target_fields: set[str] = set()
             source_aliases: dict[str, list[tuple[str, Any]]] = defaultdict(list)
             source_relationships: dict[str, list[tuple[str, Any]]] = defaultdict(list)
-            source_validation_values: dict[str, list[tuple[str, Any]]] = defaultdict(list)
+            source_validation_values: dict[str, list[tuple[str, Any]]] = defaultdict(
+                list
+            )
             for source_path, value in source_fields:
                 if entity == "user_devices" and source_path == "token":
                     expected_hash = hashlib.sha256(
@@ -1428,17 +1770,27 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                     ).hexdigest()
                     actual_hash = getattr(target, "token_hash", None)
                     if expected_hash != actual_hash:
-                        field_mismatches.append(_mismatch(
-                            record, source_path, "VALUE_MISMATCH",
-                            value, actual_hash, "token_hash",
-                        ))
+                        field_mismatches.append(
+                            _mismatch(
+                                record,
+                                source_path,
+                                "VALUE_MISMATCH",
+                                value,
+                                actual_hash,
+                                "token_hash",
+                            )
+                        )
                     else:
-                        intentional_transformations.append({
-                            "source_identity": _source_identity(record),
-                            "field_path": source_path,
-                            "rule_id": "DEVICE_TOKEN_HASHED_AND_ENCRYPTED",
-                            "status": TRANSFORMATION_POLICY["DEVICE_TOKEN_HASHED_AND_ENCRYPTED"]["status"],
-                        })
+                        intentional_transformations.append(
+                            {
+                                "source_identity": _source_identity(record),
+                                "field_path": source_path,
+                                "rule_id": "DEVICE_TOKEN_HASHED_AND_ENCRYPTED",
+                                "status": TRANSFORMATION_POLICY[
+                                    "DEVICE_TOKEN_HASHED_AND_ENCRYPTED"
+                                ]["status"],
+                            }
+                        )
                     continue
                 if source_path in SOURCE_ONLY_FIELDS.get(entity, {}):
                     rule_id = SOURCE_ONLY_FIELDS[entity][source_path]
@@ -1447,16 +1799,22 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                         if rule_id in TRANSFORMATION_POLICY
                         else "manual_review"
                     )
-                    intentional_transformations.append({
-                        "source_identity": _source_identity(record),
-                        "field_path": source_path,
-                        "rule_id": rule_id,
-                        "status": status,
-                    })
+                    intentional_transformations.append(
+                        {
+                            "source_identity": _source_identity(record),
+                            "field_path": source_path,
+                            "rule_id": rule_id,
+                            "status": status,
+                        }
+                    )
                     continue
-                validation_rule = SOURCE_VALIDATION_FIELDS.get(entity, {}).get(source_path)
+                validation_rule = SOURCE_VALIDATION_FIELDS.get(entity, {}).get(
+                    source_path
+                )
                 if validation_rule:
-                    source_validation_values[validation_rule].append((source_path, value))
+                    source_validation_values[validation_rule].append(
+                        (source_path, value)
+                    )
                     continue
                 if (
                     entity == "notification_outbox"
@@ -1464,7 +1822,8 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                     and (
                         str(record.data.get("status", "")).upper() == "PROCESSING"
                         or (
-                            str(record.data.get("status", "PENDING")).upper() == "PENDING"
+                            str(record.data.get("status", "PENDING")).upper()
+                            == "PENDING"
                             and (
                                 record.data.get("claimToken")
                                 or record.data.get("claim_token")
@@ -1479,32 +1838,55 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                         if str(record.data.get("status", "")).upper() == "PROCESSING"
                         else "STALE_OUTBOX_CLAIM_METADATA_CLEARED"
                     )
-                    intentional_transformations.append({
-                        "source_identity": _source_identity(record),
-                        "field_path": source_path,
-                        "rule_id": rule_id,
-                        "status": TRANSFORMATION_POLICY[rule_id]["status"],
-                    })
+                    intentional_transformations.append(
+                        {
+                            "source_identity": _source_identity(record),
+                            "field_path": source_path,
+                            "rule_id": rule_id,
+                            "status": TRANSFORMATION_POLICY[rule_id]["status"],
+                        }
+                    )
                     continue
                 if entity in importer.AUDIT_LOG_ENTITIES:
                     audit_target_field = _field_alias(source_path)
                     if audit_target_field in {"actor_user_id", "campus_id"}:
-                        source_relationships[audit_target_field].append((source_path, value))
-                    elif audit_target_field in {"action", "request_id", "created_at", "updated_at"}:
+                        source_relationships[audit_target_field].append(
+                            (source_path, value)
+                        )
+                    elif audit_target_field in {
+                        "action",
+                        "request_id",
+                        "created_at",
+                        "updated_at",
+                    }:
                         if value is not None:
-                            source_aliases[audit_target_field].append((source_path, value))
+                            source_aliases[audit_target_field].append(
+                                (source_path, value)
+                            )
                     expected = _field_value(target.details or {}, source_path)
                     if _plain(value) != _plain(expected):
-                        field_mismatches.append(_mismatch(
-                            record, source_path, "VALUE_MISMATCH", value, expected,
-                            f"details.{source_path}",
-                        ))
+                        field_mismatches.append(
+                            _mismatch(
+                                record,
+                                source_path,
+                                "VALUE_MISMATCH",
+                                value,
+                                expected,
+                                f"details.{source_path}",
+                            )
+                        )
                     continue
                 target_field = _field_alias(source_path)
                 if target_field not in attr_names:
-                    unsupported_fields.append(_mismatch(
-                        record, source_path, "UNSUPPORTED_SOURCE_FIELD", value, None,
-                    ))
+                    unsupported_fields.append(
+                        _mismatch(
+                            record,
+                            source_path,
+                            "UNSUPPORTED_SOURCE_FIELD",
+                            value,
+                            None,
+                        )
+                    )
                     continue
                 if target_field in relationship_fields:
                     source_relationships[target_field].append((source_path, value))
@@ -1538,7 +1920,9 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                 if not source_relationships.get(target_field):
                     source_relationships[target_field].append(candidate)
 
-            if entity in importer.AUDIT_LOG_ENTITIES and not source_aliases.get("updated_at"):
+            if entity in importer.AUDIT_LOG_ENTITIES and not source_aliases.get(
+                "updated_at"
+            ):
                 fallback_update = record.source_update_time or _field_value(
                     record.data,
                     "createdAt" if "createdAt" in record.data else "created_at",
@@ -1548,26 +1932,35 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
 
             for target_field, candidates in sorted(source_aliases.items()):
                 if len(candidates) > 1:
-                    field_mismatches.append(_mismatch(
-                        record,
-                        candidates[0][0],
-                        "AMBIGUOUS_SOURCE_FIELD_ALIAS",
-                        [path for path, _ in candidates],
-                        None,
-                        target_field,
-                    ))
+                    field_mismatches.append(
+                        _mismatch(
+                            record,
+                            candidates[0][0],
+                            "AMBIGUOUS_SOURCE_FIELD_ALIAS",
+                            [path for path, _ in candidates],
+                            None,
+                            target_field,
+                        )
+                    )
                     continue
                 source_path, source_value = candidates[0]
                 used_target_fields.add(target_field)
                 target_value = getattr(target, target_field, None)
 
-                if source_path in {"photoURL", "photoUrl", "photo_url"} and target_field == "photo_url":
-                    intentional_transformations.append({
-                        "source_identity": _source_identity(record),
-                        "field_path": source_path,
-                        "rule_id": "PHOTO_URL_ALIAS",
-                        "status": TRANSFORMATION_POLICY["PHOTO_URL_ALIAS"]["status"],
-                    })
+                if (
+                    source_path in {"photoURL", "photoUrl", "photo_url"}
+                    and target_field == "photo_url"
+                ):
+                    intentional_transformations.append(
+                        {
+                            "source_identity": _source_identity(record),
+                            "field_path": source_path,
+                            "rule_id": "PHOTO_URL_ALIAS",
+                            "status": TRANSFORMATION_POLICY["PHOTO_URL_ALIAS"][
+                                "status"
+                            ],
+                        }
+                    )
                 expected, actual, transforms = _normalized_pair(
                     entity, source_path, target_field, source_value, target_value
                 )
@@ -1578,12 +1971,14 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                         else transform
                     )
                     if rule:
-                        intentional_transformations.append({
-                            "source_identity": _source_identity(record),
-                            "field_path": source_path,
-                            "rule_id": rule,
-                            "status": TRANSFORMATION_POLICY[rule]["status"],
-                        })
+                        intentional_transformations.append(
+                            {
+                                "source_identity": _source_identity(record),
+                                "field_path": source_path,
+                                "rule_id": rule,
+                                "status": TRANSFORMATION_POLICY[rule]["status"],
+                            }
+                        )
                 if expected != actual:
                     target_type = getattr(target_value, "tzinfo", None)
                     category = (
@@ -1593,23 +1988,38 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                         if transforms
                         else "VALUE_MISMATCH"
                     )
-                    field_mismatches.append(_mismatch(
-                        record, source_path, category, source_value, target_value, target_field
-                    ))
+                    field_mismatches.append(
+                        _mismatch(
+                            record,
+                            source_path,
+                            category,
+                            source_value,
+                            target_value,
+                            target_field,
+                        )
+                    )
 
             for target_field, candidates in sorted(source_relationships.items()):
-                if len(candidates) > 1 and len({
-                    json.dumps(_plain(value), sort_keys=True, default=str)
-                    for _, value in candidates
-                }) > 1:
-                    field_mismatches.append(_mismatch(
-                        record,
-                        candidates[0][0],
-                        "AMBIGUOUS_SOURCE_FIELD_ALIAS",
-                        [path for path, _ in candidates],
-                        None,
-                        target_field,
-                    ))
+                if (
+                    len(candidates) > 1
+                    and len(
+                        {
+                            json.dumps(_plain(value), sort_keys=True, default=str)
+                            for _, value in candidates
+                        }
+                    )
+                    > 1
+                ):
+                    field_mismatches.append(
+                        _mismatch(
+                            record,
+                            candidates[0][0],
+                            "AMBIGUOUS_SOURCE_FIELD_ALIAS",
+                            [path for path, _ in candidates],
+                            None,
+                            target_field,
+                        )
+                    )
                     continue
                 source_path, source_id = candidates[0]
                 relation_entity = RELATION_TARGETS.get(entity, {}).get(target_field)
@@ -1624,24 +2034,36 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                     if related_entry is not None and related_entry.status == "MIGRATED"
                     else None
                 )
-                if source_id is not None and source_id != "" and expected_target_id is None:
-                    field_mismatches.append(_reference_mismatch(
-                        record,
-                        source_path,
-                        target_field,
-                        "UNRESOLVED_REFERENCE",
-                        source_id,
-                        target_id,
-                    ))
-                elif (str(expected_target_id) if expected_target_id is not None else None) != target_id:
-                    field_mismatches.append(_reference_mismatch(
-                        record,
-                        source_path,
-                        target_field,
-                        "UNRESOLVED_REFERENCE" if target_id is None and source_id else "RELATIONSHIP_MISMATCH",
-                        source_id,
-                        target_id,
-                    ))
+                if (
+                    source_id is not None
+                    and source_id != ""
+                    and expected_target_id is None
+                ):
+                    field_mismatches.append(
+                        _reference_mismatch(
+                            record,
+                            source_path,
+                            target_field,
+                            "UNRESOLVED_REFERENCE",
+                            source_id,
+                            target_id,
+                        )
+                    )
+                elif (
+                    str(expected_target_id) if expected_target_id is not None else None
+                ) != target_id:
+                    field_mismatches.append(
+                        _reference_mismatch(
+                            record,
+                            source_path,
+                            target_field,
+                            "UNRESOLVED_REFERENCE"
+                            if target_id is None and source_id
+                            else "RELATIONSHIP_MISMATCH",
+                            source_id,
+                            target_id,
+                        )
+                    )
 
             for validation_rule, candidates in sorted(source_validation_values.items()):
                 normalized_candidates = {
@@ -1649,50 +2071,63 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                     for _, value in candidates
                 }
                 if len(normalized_candidates) > 1:
-                    field_mismatches.append(_mismatch(
-                        record,
-                        candidates[0][0],
-                        "AMBIGUOUS_SOURCE_FIELD_ALIAS",
-                        [path for path, _ in candidates],
-                        None,
-                    ))
+                    field_mismatches.append(
+                        _mismatch(
+                            record,
+                            candidates[0][0],
+                            "AMBIGUOUS_SOURCE_FIELD_ALIAS",
+                            [path for path, _ in candidates],
+                            None,
+                        )
+                    )
                     continue
                 source_path, source_id = candidates[0]
                 if source_id is None or source_id == "":
                     continue
 
                 if validation_rule in {"queue_campus", "event_campus"}:
-                    parent_entity = "queues" if validation_rule == "queue_campus" else "events"
+                    parent_entity = (
+                        "queues" if validation_rule == "queue_campus" else "events"
+                    )
                     parent_model = importer.ENTITY_MODELS[parent_entity]
-                    parent_id = target.queue_id if parent_entity == "queues" else target.event_id
+                    parent_id = (
+                        target.queue_id
+                        if parent_entity == "queues"
+                        else target.event_id
+                    )
                     parent = await session.get(parent_model, parent_id)
                     campus_entry = source_ledger_entry("campuses", source_id)
                     expected_campus_id = (
                         campus_entry.target_id
-                        if campus_entry is not None and campus_entry.status == "MIGRATED"
+                        if campus_entry is not None
+                        and campus_entry.status == "MIGRATED"
                         else None
                     )
                     actual_campus_id = (
                         str(parent.campus_id) if parent is not None else None
                     )
                     if expected_campus_id is None or parent is None:
-                        field_mismatches.append(_reference_mismatch(
-                            record,
-                            source_path,
-                            f"{parent_entity}.campus_id",
-                            "UNRESOLVED_REFERENCE",
-                            source_id,
-                            actual_campus_id,
-                        ))
+                        field_mismatches.append(
+                            _reference_mismatch(
+                                record,
+                                source_path,
+                                f"{parent_entity}.campus_id",
+                                "UNRESOLVED_REFERENCE",
+                                source_id,
+                                actual_campus_id,
+                            )
+                        )
                     elif str(expected_campus_id) != actual_campus_id:
-                        field_mismatches.append(_reference_mismatch(
-                            record,
-                            source_path,
-                            f"{parent_entity}.campus_id",
-                            "RELATIONSHIP_MISMATCH",
-                            source_id,
-                            actual_campus_id,
-                        ))
+                        field_mismatches.append(
+                            _reference_mismatch(
+                                record,
+                                source_path,
+                                f"{parent_entity}.campus_id",
+                                "RELATIONSHIP_MISMATCH",
+                                source_id,
+                                actual_campus_id,
+                            )
+                        )
                 elif validation_rule == "notification_user":
                     user_entry = source_ledger_entry("users", source_id)
                     notification_model = importer.ENTITY_MODELS["notifications"]
@@ -1708,23 +2143,27 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                         str(notification.user_id) if notification is not None else None
                     )
                     if expected_user_id is None or notification is None:
-                        field_mismatches.append(_reference_mismatch(
-                            record,
-                            source_path,
-                            "notification.user_id",
-                            "UNRESOLVED_REFERENCE",
-                            source_id,
-                            actual_user_id,
-                        ))
+                        field_mismatches.append(
+                            _reference_mismatch(
+                                record,
+                                source_path,
+                                "notification.user_id",
+                                "UNRESOLVED_REFERENCE",
+                                source_id,
+                                actual_user_id,
+                            )
+                        )
                     elif str(expected_user_id) != actual_user_id:
-                        field_mismatches.append(_reference_mismatch(
-                            record,
-                            source_path,
-                            "notification.user_id",
-                            "RELATIONSHIP_MISMATCH",
-                            source_id,
-                            actual_user_id,
-                        ))
+                        field_mismatches.append(
+                            _reference_mismatch(
+                                record,
+                                source_path,
+                                "notification.user_id",
+                                "RELATIONSHIP_MISMATCH",
+                                source_id,
+                                actual_user_id,
+                            )
+                        )
                 elif validation_rule == "delivery_user":
                     user_entry = source_ledger_entry("users", source_id)
                     device_model = importer.ENTITY_MODELS["user_devices"]
@@ -1740,23 +2179,27 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                     )
                     actual_user_id = str(device.user_id) if device is not None else None
                     if expected_user_id is None or device is None:
-                        field_mismatches.append(_reference_mismatch(
-                            record,
-                            source_path,
-                            "device.user_id",
-                            "UNRESOLVED_REFERENCE",
-                            source_id,
-                            actual_user_id,
-                        ))
+                        field_mismatches.append(
+                            _reference_mismatch(
+                                record,
+                                source_path,
+                                "device.user_id",
+                                "UNRESOLVED_REFERENCE",
+                                source_id,
+                                actual_user_id,
+                            )
+                        )
                     elif str(expected_user_id) != actual_user_id:
-                        field_mismatches.append(_reference_mismatch(
-                            record,
-                            source_path,
-                            "device.user_id",
-                            "RELATIONSHIP_MISMATCH",
-                            source_id,
-                            actual_user_id,
-                        ))
+                        field_mismatches.append(
+                            _reference_mismatch(
+                                record,
+                                source_path,
+                                "device.user_id",
+                                "RELATIONSHIP_MISMATCH",
+                                source_id,
+                                actual_user_id,
+                            )
+                        )
 
             if entity in importer.AUDIT_LOG_ENTITIES:
                 try:
@@ -1767,46 +2210,54 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                     relation_entity = None
                     source_entity_id = None
                 if relation_entity is not None and source_entity_id is not None:
-                    related_entry = source_ledger_entry(relation_entity, source_entity_id)
+                    related_entry = source_ledger_entry(
+                        relation_entity, source_entity_id
+                    )
                     mapped_id = (
                         related_entry.target_id
-                        if related_entry is not None and related_entry.status == "MIGRATED"
+                        if related_entry is not None
+                        and related_entry.status == "MIGRATED"
                         else None
                     )
                     target_entity_id = str(target.entity_id)
                     if mapped_id is None:
-                        field_mismatches.append(_reference_mismatch(
-                            record,
-                            "audit_entity_reference",
-                            "entity_id",
-                            "UNRESOLVED_REFERENCE",
-                            source_entity_id,
-                            target_entity_id,
-                        ))
+                        field_mismatches.append(
+                            _reference_mismatch(
+                                record,
+                                "audit_entity_reference",
+                                "entity_id",
+                                "UNRESOLVED_REFERENCE",
+                                source_entity_id,
+                                target_entity_id,
+                            )
+                        )
                     elif str(mapped_id) != target_entity_id:
-                        field_mismatches.append(_reference_mismatch(
-                            record,
-                            "audit_entity_reference",
-                            "entity_id",
-                            "RELATIONSHIP_MISMATCH",
-                            source_entity_id,
-                            target_entity_id,
-                        ))
+                        field_mismatches.append(
+                            _reference_mismatch(
+                                record,
+                                "audit_entity_reference",
+                                "entity_id",
+                                "RELATIONSHIP_MISMATCH",
+                                source_entity_id,
+                                target_entity_id,
+                            )
+                        )
 
             if entity == "notification_deliveries":
                 notification_candidates = source_validation_values.get(
                     "delivery_notification", []
                 )
                 source_notification_id = (
-                    notification_candidates[0][1]
-                    if notification_candidates
-                    else None
+                    notification_candidates[0][1] if notification_candidates else None
                 )
                 notification_entry = source_ledger_entry(
                     "notifications", source_notification_id
                 )
                 expected_outbox_id = None
-                if notification_entry is not None and notification_entry.status == "MIGRATED":
+                if (
+                    notification_entry is not None
+                    and notification_entry.status == "MIGRATED"
+                ):
                     notification_id = importer._uuid(notification_entry.target_id)
                     if notification_id is not None:
                         outbox_model = importer.ENTITY_MODELS["notification_outbox"]
@@ -1817,18 +2268,26 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                         )
                         if outbox is not None:
                             expected_outbox_id = str(outbox.id)
-                actual_outbox_id = str(target.outbox_id) if target.outbox_id is not None else None
+                actual_outbox_id = (
+                    str(target.outbox_id) if target.outbox_id is not None else None
+                )
                 if expected_outbox_id != actual_outbox_id:
-                    field_mismatches.append(_reference_mismatch(
-                        record,
-                        "notificationId",
-                        "outbox_id",
-                        "UNRESOLVED_REFERENCE" if expected_outbox_id is None else "RELATIONSHIP_MISMATCH",
-                        source_notification_id,
-                        actual_outbox_id,
-                    ))
+                    field_mismatches.append(
+                        _reference_mismatch(
+                            record,
+                            "notificationId",
+                            "outbox_id",
+                            "UNRESOLVED_REFERENCE"
+                            if expected_outbox_id is None
+                            else "RELATIONSHIP_MISMATCH",
+                            source_notification_id,
+                            actual_outbox_id,
+                        )
+                    )
 
-            for target_field in sorted(relationship_fields - source_relationships.keys()):
+            for target_field in sorted(
+                relationship_fields - source_relationships.keys()
+            ):
                 target_id = getattr(target, target_field, None)
                 if (
                     target_id is not None
@@ -1838,16 +2297,20 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                         and target_field == "campus_id"
                     )
                 ):
-                    field_mismatches.append(_reference_mismatch(
-                        record,
-                        target_field,
-                        target_field,
-                        "UNEXPECTED_TARGET_RELATIONSHIP",
-                        None,
-                        target_id,
-                    ))
+                    field_mismatches.append(
+                        _reference_mismatch(
+                            record,
+                            target_field,
+                            target_field,
+                            "UNEXPECTED_TARGET_RELATIONSHIP",
+                            None,
+                            target_id,
+                        )
+                    )
 
-            known_target_fields = used_target_fields | relationship_fields | exempt_target_fields
+            known_target_fields = (
+                used_target_fields | relationship_fields | exempt_target_fields
+            )
             for target_field in sorted(attr_names - known_target_fields):
                 value = getattr(target, target_field, None)
                 if value is not None:
@@ -1855,29 +2318,35 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                         entity == "user_devices"
                         and target_field == "provider"
                         and value == "FCM"
-                        and any(source_path == "token" for source_path, _ in source_fields)
+                        and any(
+                            source_path == "token" for source_path, _ in source_fields
+                        )
                         and not any(
                             source_path == "provider"
                             for source_path, _ in source_fields
                         )
                     ):
-                        intentional_transformations.append({
-                            "source_identity": _source_identity(record),
-                            "field_path": "provider",
-                            "rule_id": "LEGACY_FCM_PROVIDER_DEFAULTED",
-                            "status": TRANSFORMATION_POLICY[
-                                "LEGACY_FCM_PROVIDER_DEFAULTED"
-                            ]["status"],
-                        })
+                        intentional_transformations.append(
+                            {
+                                "source_identity": _source_identity(record),
+                                "field_path": "provider",
+                                "rule_id": "LEGACY_FCM_PROVIDER_DEFAULTED",
+                                "status": TRANSFORMATION_POLICY[
+                                    "LEGACY_FCM_PROVIDER_DEFAULTED"
+                                ]["status"],
+                            }
+                        )
                         continue
-                    field_mismatches.append(_mismatch(
-                        record,
-                        target_field,
-                        "UNEXPECTED_TARGET_FIELD",
-                        None,
-                        value,
-                        target_field,
-                    ))
+                    field_mismatches.append(
+                        _mismatch(
+                            record,
+                            target_field,
+                            "UNEXPECTED_TARGET_FIELD",
+                            None,
+                            value,
+                            target_field,
+                        )
+                    )
 
     known_target_tables = {
         model.__tablename__ for model in importer.ENTITY_MODELS.values()
@@ -1889,12 +2358,14 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
             or (entry.source_collection, entry.source_document_id) in identity_keys
         ):
             continue
-        missing_source_records.append({
-            "collection": entry.source_collection,
-            "document_id_hash": importer._redacted_id(entry.source_document_id),
-            "target_table": entry.target_table,
-            "category": "MISSING_SOURCE_RECORD",
-        })
+        missing_source_records.append(
+            {
+                "collection": entry.source_collection,
+                "document_id_hash": importer._redacted_id(entry.source_document_id),
+                "target_table": entry.target_table,
+                "category": "MISSING_SOURCE_RECORD",
+            }
+        )
 
     supported_derived_collections = {"campus_codes", "queue_active_entries"}
     for collection, items in db.documents.items():
@@ -1907,17 +2378,19 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
         if collection == "lostFoundImages":
             continue
         for document in items:
-            field_mismatches.append({
-                "source_identity": {
-                    "collection": _redacted_collection_path(collection),
-                    "document_id_hash": importer._redacted_id(document.id),
-                },
-                "field_path": "$",
-                "target_path": None,
-                "category": "UNSUPPORTED_COLLECTION",
-                "source_value": "[redacted]",
-                "target_value": None,
-            })
+            field_mismatches.append(
+                {
+                    "source_identity": {
+                        "collection": _redacted_collection_path(collection),
+                        "document_id_hash": importer._redacted_id(document.id),
+                    },
+                    "field_path": "$",
+                    "target_path": None,
+                    "category": "UNSUPPORTED_COLLECTION",
+                    "source_value": "[redacted]",
+                    "target_value": None,
+                }
+            )
 
     existing_transforms = {
         transformation
@@ -1946,13 +2419,15 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
             if key in emitted_transformations:
                 continue
             emitted_transformations.add(key)
-            intentional_transformations.append({
-                "source_identity": identity,
-                "rule_id": transformation,
-                "status": TRANSFORMATION_POLICY.get(
-                    transformation, {"status": "manual_review"}
-                )["status"],
-            })
+            intentional_transformations.append(
+                {
+                    "source_identity": identity,
+                    "rule_id": transformation,
+                    "status": TRANSFORMATION_POLICY.get(
+                        transformation, {"status": "manual_review"}
+                    )["status"],
+                }
+            )
     discrepancies = [
         _discrepancy_record(item)
         for item in (
@@ -1974,128 +2449,136 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
         ): item
         for item in discrepancies
     }
-    report.update({
-        "source_format": EXPORT_FORMAT,
-        "export_version": EXPORT_VERSION,
-        "export_complete": True,
-        "export_document_count": export.document_count,
-        "source_sha256": export.source_sha256,
-        "source_file_size_bytes": export.source_file_size_bytes,
-        "target_alembic_revision": target_alembic_revision,
-        "discrepancies": sorted(
-            unique_discrepancies.values(),
-            key=lambda item: (
-                item.get("collection") or "",
-                item.get("source_identity", {}).get("document_id_hash", ""),
-                item["field_path"],
-                item["category"],
+    report.update(
+        {
+            "source_format": EXPORT_FORMAT,
+            "export_version": EXPORT_VERSION,
+            "export_complete": True,
+            "export_document_count": export.document_count,
+            "source_sha256": export.source_sha256,
+            "source_file_size_bytes": export.source_file_size_bytes,
+            "target_alembic_revision": target_alembic_revision,
+            "discrepancies": sorted(
+                unique_discrepancies.values(),
+                key=lambda item: (
+                    item.get("collection") or "",
+                    item.get("source_identity", {}).get("document_id_hash", ""),
+                    item["field_path"],
+                    item["category"],
+                ),
             ),
-        ),
-        "collections_discovered": len(inventory),
-        "collection_inventory": inventory,
-        "mapped_collections": sorted(
-            item["collection"] for item in inventory
-            if item["classification"] == "MIGRATED"
-        ),
-        "unsupported_collections": unsupported_collections,
-        "missing_target_records": sorted(
-            missing_target_records,
-            key=lambda item: (
-                item["collection"],
-                item["document_id_hash"],
-                item["reason"],
+            "collections_discovered": len(inventory),
+            "collection_inventory": inventory,
+            "mapped_collections": sorted(
+                item["collection"]
+                for item in inventory
+                if item["classification"] == "MIGRATED"
             ),
-        ),
-        "missing_source_records": sorted(
-            missing_source_records,
-            key=lambda item: (item["collection"], item["document_id_hash"]),
-        ),
-        "duplicate_source_identities": [],
-        "missing_required_fields": sorted(
-            missing_required_fields,
-            key=lambda item: (
-                item["source_identity"]["collection"],
-                item["source_identity"]["document_id_hash"],
-                item["field_path"],
+            "unsupported_collections": unsupported_collections,
+            "missing_target_records": sorted(
+                missing_target_records,
+                key=lambda item: (
+                    item["collection"],
+                    item["document_id_hash"],
+                    item["reason"],
+                ),
             ),
-        ),
-        "unsupported_fields": sorted(
-            unsupported_fields,
-            key=lambda item: (
-                item["source_identity"]["collection"],
-                item["source_identity"]["document_id_hash"],
-                item["field_path"],
+            "missing_source_records": sorted(
+                missing_source_records,
+                key=lambda item: (item["collection"], item["document_id_hash"]),
             ),
-        ),
-        "field_mismatches": sorted(
-            field_mismatches,
-            key=lambda item: (
-                item["source_identity"]["collection"],
-                item["source_identity"]["document_id_hash"],
-                item["field_path"],
-                item["category"],
+            "duplicate_source_identities": [],
+            "missing_required_fields": sorted(
+                missing_required_fields,
+                key=lambda item: (
+                    item["source_identity"]["collection"],
+                    item["source_identity"]["document_id_hash"],
+                    item["field_path"],
+                ),
             ),
-        ),
-        "unresolved_references": sorted(
-            (
-                mismatch for mismatch in field_mismatches
-                if mismatch["category"] == "UNRESOLVED_REFERENCE"
+            "unsupported_fields": sorted(
+                unsupported_fields,
+                key=lambda item: (
+                    item["source_identity"]["collection"],
+                    item["source_identity"]["document_id_hash"],
+                    item["field_path"],
+                ),
             ),
-            key=lambda item: (
-                item["source_identity"]["collection"],
-                item["source_identity"]["document_id_hash"],
-                item["field_path"],
+            "field_mismatches": sorted(
+                field_mismatches,
+                key=lambda item: (
+                    item["source_identity"]["collection"],
+                    item["source_identity"]["document_id_hash"],
+                    item["field_path"],
+                    item["category"],
+                ),
             ),
-        ),
-        "relationship_mismatches": sorted(
-            (
-                mismatch for mismatch in field_mismatches
-                if mismatch["category"] in {
-                    "UNRESOLVED_REFERENCE",
-                    "RELATIONSHIP_MISMATCH",
-                    "UNEXPECTED_TARGET_RELATIONSHIP",
-                }
+            "unresolved_references": sorted(
+                (
+                    mismatch
+                    for mismatch in field_mismatches
+                    if mismatch["category"] == "UNRESOLVED_REFERENCE"
+                ),
+                key=lambda item: (
+                    item["source_identity"]["collection"],
+                    item["source_identity"]["document_id_hash"],
+                    item["field_path"],
+                ),
             ),
-            key=lambda item: (
-                item["source_identity"]["collection"],
-                item["source_identity"]["document_id_hash"],
-                item["field_path"],
+            "relationship_mismatches": sorted(
+                (
+                    mismatch
+                    for mismatch in field_mismatches
+                    if mismatch["category"]
+                    in {
+                        "UNRESOLVED_REFERENCE",
+                        "RELATIONSHIP_MISMATCH",
+                        "UNEXPECTED_TARGET_RELATIONSHIP",
+                    }
+                ),
+                key=lambda item: (
+                    item["source_identity"]["collection"],
+                    item["source_identity"]["document_id_hash"],
+                    item["field_path"],
+                ),
             ),
-        ),
-        "timestamp_mismatches": sorted(
-            (
-                mismatch for mismatch in field_mismatches
-                if mismatch["category"] == "TIMESTAMP_MISMATCH"
+            "timestamp_mismatches": sorted(
+                (
+                    mismatch
+                    for mismatch in field_mismatches
+                    if mismatch["category"] == "TIMESTAMP_MISMATCH"
+                ),
+                key=lambda item: (
+                    item["source_identity"]["collection"],
+                    item["source_identity"]["document_id_hash"],
+                    item["field_path"],
+                ),
             ),
-            key=lambda item: (
-                item["source_identity"]["collection"],
-                item["source_identity"]["document_id_hash"],
-                item["field_path"],
+            "normalization_differences": sorted(
+                (
+                    mismatch
+                    for mismatch in field_mismatches
+                    if mismatch["category"] == "NORMALIZATION_MISMATCH"
+                ),
+                key=lambda item: (
+                    item["source_identity"]["collection"],
+                    item["source_identity"]["document_id_hash"],
+                    item["field_path"],
+                ),
             ),
-        ),
-        "normalization_differences": sorted(
-            (
-                mismatch for mismatch in field_mismatches
-                if mismatch["category"] == "NORMALIZATION_MISMATCH"
+            "intentional_transformations": sorted(
+                intentional_transformations,
+                key=lambda item: (
+                    item["source_identity"]["collection"],
+                    item["source_identity"]["document_id_hash"],
+                    item.get("field_path", ""),
+                    item["rule_id"],
+                ),
             ),
-            key=lambda item: (
-                item["source_identity"]["collection"],
-                item["source_identity"]["document_id_hash"],
-                item["field_path"],
+            "transformation_policy": TRANSFORMATION_POLICY,
+            "unclassified_ledger_transformations": sorted(
+                existing_transforms - _KNOWN_LEDGER_TRANSFORMATIONS
             ),
-        ),
-        "intentional_transformations": sorted(
-            intentional_transformations,
-            key=lambda item: (
-                item["source_identity"]["collection"],
-                item["source_identity"]["document_id_hash"],
-                item.get("field_path", ""),
-                item["rule_id"],
-            ),
-        ),
-        "transformation_policy": TRANSFORMATION_POLICY,
-        "unclassified_ledger_transformations": sorted(
-            existing_transforms - _KNOWN_LEDGER_TRANSFORMATIONS
-        ),
-    })
+        }
+    )
     return report

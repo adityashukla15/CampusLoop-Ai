@@ -1,3 +1,5 @@
+"""Provide conftest functionality and tests."""
+
 from unittest.mock import patch
 
 import pytest
@@ -21,18 +23,19 @@ def authenticated_client(request):
     test_user = getattr(module, "TEST_USER")
     application = getattr(module, "AUTH_TEST_APPLICATION")
     client = (
-        application
-        if isinstance(application, TestClient)
-        else TestClient(application)
+        application if isinstance(application, TestClient) else TestClient(application)
     )
 
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        return_value=test_user,
+    with (
+        patch.object(
+            security,
+            "get_firebase_app",
+            return_value=object(),
+        ),
+        patch.object(
+            security.auth,
+            "verify_id_token",
+            return_value=test_user,
+        ),
     ):
         yield client

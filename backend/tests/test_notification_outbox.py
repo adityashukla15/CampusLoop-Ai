@@ -1,3 +1,5 @@
+"""Provide test notification outbox functionality and tests."""
+
 from datetime import datetime, timedelta, timezone
 from threading import Barrier, Lock, Thread
 from typing import Any, cast
@@ -23,10 +25,13 @@ HEADERS = {"Authorization": "Bearer test-token"}
 
 @pytest.fixture(autouse=True)
 def enable_fcm(monkeypatch):
+    """Perform the enable fcm operation."""
     monkeypatch.setattr(settings, "FCM_ENABLED", True)
 
 
 class Snapshot:
+    """Represent Snapshot data and behavior."""
+
     def __init__(self, document_id, reference, data):
         self.id = document_id
         self.reference = reference
@@ -34,21 +39,27 @@ class Snapshot:
         self.exists = data is not None
 
     def to_dict(self):
+        """Perform the to dict operation."""
         return self._data
 
 
 class DocumentReference:
+    """Represent DocumentReference data and behavior."""
+
     def __init__(self, document_id, data=None):
         self.id = document_id
         self.data = data
 
     def get(self, transaction=None):
+        """Return the requested value."""
         return Snapshot(self.id, self, self.data)
 
     def update(self, values):
+        """Update the requested value."""
         self.data.update(values)
 
     def set(self, values, merge=False):
+        """Perform the set operation."""
         if merge and self.data:
             self.data.update(values)
         else:
@@ -56,12 +67,15 @@ class DocumentReference:
 
 
 class Query:
+    """Represent Query data and behavior."""
+
     def __init__(self, collection, filters=(), limit=None):
         self.collection = collection
         self.filters = list(filters)
         self.result_limit = limit
 
     def where(self, field, operator, value):
+        """Perform the where operation."""
         return Query(
             self.collection,
             self.filters + [(field, operator, value)],
@@ -69,12 +83,15 @@ class Query:
         )
 
     def order_by(self, field, direction=None):
+        """Perform the order by operation."""
         return self
 
     def limit(self, value):
+        """Perform the limit operation."""
         return Query(self.collection, self.filters, value)
 
     def stream(self):
+        """Perform the stream operation."""
         results = []
         for document_id, reference in self.collection.documents.items():
             data = reference.data or {}
@@ -83,57 +100,67 @@ class Query:
                 actual = data.get(field)
                 if operator == "==" and actual != expected:
                     matched = False
-                elif operator == "<=" and (
-                    actual is None or actual > expected
-                ):
+                elif operator == "<=" and (actual is None or actual > expected):
                     matched = False
             if matched:
-                results.append(
-                    Snapshot(document_id, reference, reference.data)
-                )
+                results.append(Snapshot(document_id, reference, reference.data))
         return results[: self.result_limit]
 
 
 class Collection:
+    """Represent Collection data and behavior."""
+
     def __init__(self):
         self.documents = {}
 
     def document(self, document_id):
+        """Perform the document operation."""
         return self.documents.setdefault(
             document_id,
             DocumentReference(document_id),
         )
 
     def where(self, field, operator, value):
+        """Perform the where operation."""
         return Query(self).where(field, operator, value)
 
 
 class Transaction:
+    """Represent Transaction data and behavior."""
+
     def update(self, reference, values):
+        """Update the requested value."""
         reference.update(values)
 
     def set(self, reference, values):
+        """Perform the set operation."""
         reference.set(values)
 
 
 class Database:
+    """Represent Database data and behavior."""
+
     def __init__(self):
         self.collections = {}
 
     def collection(self, name):
+        """Perform the collection operation."""
         return self.collections.setdefault(name, Collection())
 
     def transaction(self):
+        """Perform the transaction operation."""
         return Transaction()
 
 
 @pytest.fixture
 def worker_db():
+    """Perform the worker db operation."""
     return Database()
 
 
 @pytest.fixture
 def direct_transaction_callbacks():
+    """Perform the direct transaction callbacks operation."""
     with patch(
         "app.modules.notifications.service.firestore.transactional",
         new=lambda function: function,
@@ -142,6 +169,7 @@ def direct_transaction_callbacks():
 
 
 def make_notification_input():
+    """Perform the make notification input operation."""
     return NotificationCreate(
         user_id="student-1",
         type=NotificationType.SYSTEM,
@@ -153,6 +181,7 @@ def make_notification_input():
 
 
 def test_outbox_limits_are_validated():
+    """Verify outbox limits are validated."""
     settings = Settings(_env_file=None)
     assert settings.NOTIFICATION_OUTBOX_MAX_ATTEMPTS == 5
     assert settings.NOTIFICATION_OUTBOX_BATCH_SIZE == 50
@@ -177,13 +206,12 @@ def test_outbox_limits_are_validated():
 
 
 def make_pending_job(db, *, attempts=0, status="PENDING", claimed_at=None):
+    """Perform the make pending job operation."""
     notification_id = service._notification_document_id(
         "student-1",
         "event-1:updated",
     )
-    db.collection(service.NOTIFICATIONS_COLLECTION).document(
-        notification_id
-    ).data = {
+    db.collection(service.NOTIFICATIONS_COLLECTION).document(notification_id).data = {
         "userId": "student-1",
         "type": "SYSTEM",
         "title": "Event update",
@@ -206,16 +234,17 @@ def test_notification_and_outbox_are_created_atomically_and_minimally(
     worker_db,
     direct_transaction_callbacks,
 ):
+    """Verify notification and outbox are created atomically and minimally."""
     notification_id = service._notification_document_id(
         "student-1",
         "event-1:updated",
     )
-    notification_ref = worker_db.collection(
-        service.NOTIFICATIONS_COLLECTION
-    ).document(notification_id)
-    outbox_ref = worker_db.collection(
-        service.OUTBOX_COLLECTION
-    ).document(notification_id)
+    notification_ref = worker_db.collection(service.NOTIFICATIONS_COLLECTION).document(
+        notification_id
+    )
+    outbox_ref = worker_db.collection(service.OUTBOX_COLLECTION).document(
+        notification_id
+    )
 
     with patch(
         "app.modules.notifications.service.get_firestore_client",
@@ -242,6 +271,7 @@ def test_event_notification_trigger_persists_outbox_job(
     worker_db,
     direct_transaction_callbacks,
 ):
+    """Verify event notification trigger persists outbox job."""
     from app.modules.events.service import _send_event_notification
 
     with patch(
@@ -261,9 +291,9 @@ def test_event_notification_trigger_persists_outbox_job(
         "event-owner",
         "event-registration:event-1:student-1",
     )
-    outbox_job = worker_db.collection(
-        service.OUTBOX_COLLECTION
-    ).document(notification_id)
+    outbox_job = worker_db.collection(service.OUTBOX_COLLECTION).document(
+        notification_id
+    )
     assert outbox_job.data["notificationId"] == notification_id
     assert outbox_job.data["status"] == service.OUTBOX_PENDING
 
@@ -272,16 +302,17 @@ def test_duplicate_idempotency_key_does_not_create_another_job(
     worker_db,
     direct_transaction_callbacks,
 ):
+    """Verify duplicate idempotency key does not create another job."""
     notification_id = service._notification_document_id(
         "student-1",
         "event-1:updated",
     )
-    notification_ref = worker_db.collection(
-        service.NOTIFICATIONS_COLLECTION
-    ).document(notification_id)
-    outbox_ref = worker_db.collection(
-        service.OUTBOX_COLLECTION
-    ).document(notification_id)
+    notification_ref = worker_db.collection(service.NOTIFICATIONS_COLLECTION).document(
+        notification_id
+    )
+    outbox_ref = worker_db.collection(service.OUTBOX_COLLECTION).document(
+        notification_id
+    )
     notification_ref.data = {
         "userId": "student-1",
         "type": "SYSTEM",
@@ -297,15 +328,14 @@ def test_duplicate_idempotency_key_does_not_create_another_job(
         "app.modules.notifications.service.get_firestore_client",
         return_value=worker_db,
     ):
-        _, created = service.create_notification_with_status(
-            make_notification_input()
-        )
+        _, created = service.create_notification_with_status(make_notification_input())
 
     assert created is False
     assert outbox_ref.data == {"status": service.OUTBOX_PENDING}
 
 
 def test_worker_marks_successful_delivery_sent(worker_db, direct_transaction_callbacks):
+    """Verify worker marks successful delivery sent."""
     job = make_pending_job(worker_db)
     with (
         patch(
@@ -319,9 +349,7 @@ def test_worker_marks_successful_delivery_sent(worker_db, direct_transaction_cal
                 "enabled_types": {"SYSTEM": True},
             },
         ),
-        patch(
-            "app.modules.notifications.service.send_push_notification"
-        ) as send,
+        patch("app.modules.notifications.service.send_push_notification") as send,
     ):
         result = service.process_notification_outbox(batch_size=1)
 
@@ -336,6 +364,7 @@ def test_temporary_failure_schedules_exponential_retry(
     worker_db,
     direct_transaction_callbacks,
 ):
+    """Verify temporary failure schedules exponential retry."""
     job = make_pending_job(worker_db)
     with (
         patch(
@@ -366,6 +395,7 @@ def test_temporary_failure_schedules_exponential_retry(
 
 
 def test_permanent_failure_is_terminal(worker_db, direct_transaction_callbacks):
+    """Verify permanent failure is terminal."""
     job = make_pending_job(worker_db)
     with (
         patch(
@@ -397,6 +427,7 @@ def test_worker_preserves_disabled_push_preferences(
     worker_db,
     direct_transaction_callbacks,
 ):
+    """Verify worker preserves disabled push preferences."""
     job = make_pending_job(worker_db)
     with (
         patch(
@@ -410,9 +441,7 @@ def test_worker_preserves_disabled_push_preferences(
                 "enabled_types": {"SYSTEM": True},
             },
         ),
-        patch(
-            "app.modules.notifications.service.send_push_notification"
-        ) as send,
+        patch("app.modules.notifications.service.send_push_notification") as send,
     ):
         result = service.process_notification_outbox(batch_size=1)
 
@@ -421,7 +450,10 @@ def test_worker_preserves_disabled_push_preferences(
     send.assert_not_called()
 
 
-def test_max_attempts_prevents_another_delivery(worker_db, direct_transaction_callbacks):
+def test_max_attempts_prevents_another_delivery(
+    worker_db, direct_transaction_callbacks
+):
+    """Verify max attempts prevents another delivery."""
     job = make_pending_job(
         worker_db,
         attempts=service.settings.NOTIFICATION_OUTBOX_MAX_ATTEMPTS - 1,
@@ -458,8 +490,11 @@ def test_second_worker_cannot_claim_current_processing_job(
     worker_db,
     direct_transaction_callbacks,
 ):
+    """Verify second worker cannot claim current processing job."""
     job = make_pending_job(worker_db)
-    stale_before = NOW - timedelta(seconds=service.settings.NOTIFICATION_OUTBOX_STALE_AFTER_SECONDS)
+    stale_before = NOW - timedelta(
+        seconds=service.settings.NOTIFICATION_OUTBOX_STALE_AFTER_SECONDS
+    )
     with patch(
         "app.modules.notifications.service.get_firestore_client",
         return_value=worker_db,
@@ -484,12 +519,16 @@ def test_second_worker_cannot_claim_current_processing_job(
 
 
 def test_concurrent_workers_atomically_claim_job_once(worker_db):
+    """Verify concurrent workers atomically claim job once."""
     job = make_pending_job(worker_db)
     transaction_lock = Lock()
     start_barrier = Barrier(2)
 
     def serialize_transaction(function):
+        """Perform the serialize transaction operation."""
+
         def serialized(transaction):
+            """Perform the serialized operation."""
             with transaction_lock:
                 return function(transaction)
 
@@ -498,6 +537,7 @@ def test_concurrent_workers_atomically_claim_job_once(worker_db):
     claims = []
 
     def claim():
+        """Perform the claim operation."""
         start_barrier.wait()
         claims.append(
             service._claim_outbox_job(
@@ -507,12 +547,15 @@ def test_concurrent_workers_atomically_claim_job_once(worker_db):
             )
         )
 
-    with patch(
-        "app.modules.notifications.service.firestore.transactional",
-        new=serialize_transaction,
-    ), patch(
-        "app.modules.notifications.service.get_firestore_client",
-        return_value=worker_db,
+    with (
+        patch(
+            "app.modules.notifications.service.firestore.transactional",
+            new=serialize_transaction,
+        ),
+        patch(
+            "app.modules.notifications.service.get_firestore_client",
+            return_value=worker_db,
+        ),
     ):
         workers = [Thread(target=claim), Thread(target=claim)]
         for worker in workers:
@@ -526,6 +569,7 @@ def test_concurrent_workers_atomically_claim_job_once(worker_db):
 
 
 def test_stale_processing_job_is_recovered(worker_db, direct_transaction_callbacks):
+    """Verify stale processing job is recovered."""
     job = make_pending_job(
         worker_db,
         attempts=1,
@@ -557,6 +601,7 @@ def test_stale_worker_cannot_finish_job_after_reclaim(
     worker_db,
     direct_transaction_callbacks,
 ):
+    """Verify stale worker cannot finish job after reclaim."""
     job = make_pending_job(worker_db)
     with patch(
         "app.modules.notifications.service.get_firestore_client",
@@ -594,35 +639,41 @@ def test_stale_worker_cannot_finish_job_after_reclaim(
 
 @pytest.fixture
 def authenticated_client():
+    """Perform the authenticated client operation."""
     claims = {
         "uid": "admin-1",
         "email": "admin@example.com",
         "email_verified": True,
     }
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        return_value=claims,
+    with (
+        patch.object(
+            security,
+            "get_firebase_app",
+            return_value=object(),
+        ),
+        patch.object(
+            security.auth,
+            "verify_id_token",
+            return_value=claims,
+        ),
     ):
         yield TestClient(app)
 
 
 def test_outbox_worker_requires_admin(authenticated_client):
-    with patch(
-        "app.core.security.get_user_profile",
-        return_value={
-            "uid": "student-1",
-            "role": "STUDENT",
-            "status": "ACTIVE",
-            "campusId": "campus-1",
-        },
-    ), patch(
-        "app.api.v1.notifications.process_notification_outbox"
-    ) as process:
+    """Verify outbox worker requires admin."""
+    with (
+        patch(
+            "app.core.security.get_user_profile",
+            return_value={
+                "uid": "student-1",
+                "role": "STUDENT",
+                "status": "ACTIVE",
+                "campusId": "campus-1",
+            },
+        ),
+        patch("app.api.v1.notifications.process_notification_outbox") as process,
+    ):
         response = authenticated_client.post(
             "/api/v1/notifications/admin/outbox/process",
             headers=HEADERS,
@@ -633,17 +684,21 @@ def test_outbox_worker_requires_admin(authenticated_client):
 
 
 def test_worker_storage_failure_returns_safe_service_error(authenticated_client):
-    with patch(
-        "app.core.security.get_user_profile",
-        return_value={
-            "uid": "admin-1",
-            "role": "ADMIN",
-            "status": "ACTIVE",
-            "campusId": "campus-1",
-        },
-    ), patch(
-        "app.api.v1.notifications.process_notification_outbox",
-        side_effect=RuntimeError("private storage details"),
+    """Verify worker storage failure returns safe service error."""
+    with (
+        patch(
+            "app.core.security.get_user_profile",
+            return_value={
+                "uid": "admin-1",
+                "role": "ADMIN",
+                "status": "ACTIVE",
+                "campusId": "campus-1",
+            },
+        ),
+        patch(
+            "app.api.v1.notifications.process_notification_outbox",
+            side_effect=RuntimeError("private storage details"),
+        ),
     ):
         response = authenticated_client.post(
             "/api/v1/notifications/admin/outbox/process",

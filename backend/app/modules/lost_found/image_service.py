@@ -1,3 +1,5 @@
+"""Provide image service application functionality."""
+
 from datetime import datetime, timezone
 import logging
 from typing import Any
@@ -16,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 
 class _LazyFirestore:
+    """Represent LazyFirestore data and behavior."""
+
     def __getattr__(self, name):
         from firebase_admin import firestore as firebase_firestore
 
@@ -26,40 +30,55 @@ firestore = _LazyFirestore()
 
 
 def get_firestore_client():
+    """Return firestore client."""
     from app.database.firestore import get_firestore_client as get_client
 
     return get_client()
 
 
 def _get_legacy_firestore():
+    """Return legacy firestore."""
     return firestore, get_firestore_client()
 
 
 class ImageKitConfigurationError(RuntimeError):
+    """Represent ImageKitConfigurationError data and behavior."""
+
     pass
 
 
 class InvalidImageError(ValueError):
+    """Represent InvalidImageError data and behavior."""
+
     pass
 
 
 class ImageKitUploadError(RuntimeError):
+    """Represent ImageKitUploadError data and behavior."""
+
     pass
 
 
 class ImageKitSigningError(RuntimeError):
+    """Represent ImageKitSigningError data and behavior."""
+
     pass
 
 
 class ImageKitFileNotFoundError(ImageKitSigningError):
+    """Represent ImageKitFileNotFoundError data and behavior."""
+
     pass
 
 
 class ImageKitDeleteError(RuntimeError):
+    """Represent ImageKitDeleteError data and behavior."""
+
     pass
 
 
 def _detect_image(content: bytes) -> tuple[str, str] | None:
+    """Perform the detect image operation."""
     if content.startswith(b"\xff\xd8\xff"):
         return "image/jpeg", "jpg"
     if content.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -72,6 +91,7 @@ def _detect_image(content: bytes) -> tuple[str, str] | None:
 
 
 def get_imagekit_client() -> ImageKit:
+    """Return imagekit client."""
     missing = [
         name
         for name, value in (
@@ -89,6 +109,7 @@ def get_imagekit_client() -> ImageKit:
 
 
 def build_signed_url(file_id: str) -> str:
+    """Build signed url."""
     if not settings.IMAGEKIT_URL_ENDPOINT:
         raise ImageKitConfigurationError(
             "ImageKit is not configured. Set IMAGEKIT_URL_ENDPOINT."
@@ -143,6 +164,7 @@ def build_signed_url(file_id: str) -> str:
 
 
 def _sdk_value(response: Any, name: str, default: Any = None) -> Any:
+    """Perform the sdk value operation."""
     if isinstance(response, dict):
         return response.get(name, default)
     return getattr(response, name, default)
@@ -156,6 +178,7 @@ def _safe_delete(
     uploader_uid: str,
     campus_id: str,
 ) -> bool:
+    """Perform the safe delete operation."""
     try:
         get_imagekit_client().files.delete(file_id)
         return True
@@ -167,18 +190,20 @@ def _safe_delete(
             image_id,
         )
         try:
-            db.collection(AUDIT_COLLECTION).document().set({
-                "claimId": None,
-                "reportId": report_id,
-                "actorUid": uploader_uid,
-                "action": "IMAGE_UPLOAD_CLEANUP_REQUIRED",
-                "campusId": campus_id,
-                "details": {
-                    "imageId": image_id,
-                    "fileId": file_id,
-                },
-                "createdAt": firestore.SERVER_TIMESTAMP,
-            })
+            db.collection(AUDIT_COLLECTION).document().set(
+                {
+                    "claimId": None,
+                    "reportId": report_id,
+                    "actorUid": uploader_uid,
+                    "action": "IMAGE_UPLOAD_CLEANUP_REQUIRED",
+                    "campusId": campus_id,
+                    "details": {
+                        "imageId": image_id,
+                        "fileId": file_id,
+                    },
+                    "createdAt": firestore.SERVER_TIMESTAMP,
+                }
+            )
         except Exception:
             logger.error(
                 "ImageKit upload cleanup recovery record could not be saved "
@@ -195,6 +220,7 @@ def upload_report_image(
     campus_id: str,
     content: bytes,
 ) -> dict[str, Any]:
+    """Perform the upload report image operation."""
     if len(content) > MAX_IMAGE_SIZE:
         raise InvalidImageError("Image exceeds the 5 MB size limit.")
     detected = _detect_image(content)
@@ -259,6 +285,7 @@ def upload_report_image(
 
         @firestore.transactional
         def persist(transaction):
+            """Perform the persist operation."""
             latest = report_ref.get(transaction=transaction)
             if not latest.exists:
                 raise FileNotFoundError("Report does not exist.")
@@ -266,22 +293,30 @@ def upload_report_image(
             if latest_data.get("campusId") != campus_id:
                 raise PermissionError("Report belongs to another campus.")
             latest_images = list(latest_data.get("images", []))
-            if any(image.get("image_id") == metadata["image_id"] for image in latest_images):
+            if any(
+                image.get("image_id") == metadata["image_id"] for image in latest_images
+            ):
                 return
             latest_images.append(metadata)
-            transaction.update(report_ref, {
-                "images": latest_images,
-                "updatedAt": firestore.SERVER_TIMESTAMP,
-            })
-            transaction.set(audit_ref, {
-                "claimId": None,
-                "reportId": report_id,
-                "actorUid": uploader_uid,
-                "action": "IMAGE_UPLOADED",
-                "campusId": campus_id,
-                "details": {"imageId": metadata["image_id"], "mimeType": mime_type},
-                "createdAt": firestore.SERVER_TIMESTAMP,
-            })
+            transaction.update(
+                report_ref,
+                {
+                    "images": latest_images,
+                    "updatedAt": firestore.SERVER_TIMESTAMP,
+                },
+            )
+            transaction.set(
+                audit_ref,
+                {
+                    "claimId": None,
+                    "reportId": report_id,
+                    "actorUid": uploader_uid,
+                    "action": "IMAGE_UPLOADED",
+                    "campusId": campus_id,
+                    "details": {"imageId": metadata["image_id"], "mimeType": mime_type},
+                    "createdAt": firestore.SERVER_TIMESTAMP,
+                },
+            )
 
         persist(transaction)
     except (FileNotFoundError, PermissionError):
@@ -300,6 +335,7 @@ def upload_report_image(
 
 
 def list_report_images(report_id: str, campus_id: str) -> list[dict[str, Any]]:
+    """List report images."""
     _, db = _get_legacy_firestore()
     snapshot = db.collection(REPORTS_COLLECTION).document(report_id).get()
     if not snapshot.exists:
@@ -327,13 +363,15 @@ def list_report_images(report_id: str, campus_id: str) -> list[dict[str, Any]]:
             or uploaded_at is None
         ):
             raise ImageKitSigningError("Stored image metadata is invalid.")
-        public_images.append({
-            "image_id": image_id,
-            "signed_url": build_signed_url(file_id),
-            "file_size": file_size,
-            "mime_type": mime_type,
-            "uploaded_at": uploaded_at,
-        })
+        public_images.append(
+            {
+                "image_id": image_id,
+                "signed_url": build_signed_url(file_id),
+                "file_size": file_size,
+                "mime_type": mime_type,
+                "uploaded_at": uploaded_at,
+            }
+        )
     return public_images
 
 
@@ -343,6 +381,7 @@ def delete_report_image(
     campus_id: str,
     actor_uid: str | None = None,
 ) -> None:
+    """Delete report image."""
     _, db = _get_legacy_firestore()
     report_ref = db.collection(REPORTS_COLLECTION).document(report_id)
     snapshot = report_ref.get()
@@ -352,7 +391,9 @@ def delete_report_image(
     if data.get("campusId") != campus_id:
         raise PermissionError("Report belongs to another campus.")
     images = list(data.get("images", []))
-    target = next((image for image in images if image.get("image_id") == image_id), None)
+    target = next(
+        (image for image in images if image.get("image_id") == image_id), None
+    )
     if target is None:
         return
 
@@ -363,6 +404,7 @@ def delete_report_image(
 
     @firestore.transactional
     def remove_metadata(transaction):
+        """Remove metadata."""
         removed_metadata.clear()
         latest = report_ref.get(transaction=transaction)
         if not latest.exists:
@@ -378,23 +420,31 @@ def delete_report_image(
         if latest_target is None:
             return False
         removed_metadata.append(latest_target)
-        remaining = [image for image in latest_images if image.get("image_id") != image_id]
-        transaction.update(report_ref, {
-            "images": remaining,
-            "updatedAt": firestore.SERVER_TIMESTAMP,
-        })
-        transaction.set(audit_ref, {
-            "claimId": None,
-            "reportId": report_id,
-            "actorUid": actor_uid or "SYSTEM",
-            "action": "IMAGE_DELETE_STARTED",
-            "campusId": campus_id,
-            "details": {
-                "imageId": image_id,
-                "fileId": latest_target["file_id"],
+        remaining = [
+            image for image in latest_images if image.get("image_id") != image_id
+        ]
+        transaction.update(
+            report_ref,
+            {
+                "images": remaining,
+                "updatedAt": firestore.SERVER_TIMESTAMP,
             },
-            "createdAt": firestore.SERVER_TIMESTAMP,
-        })
+        )
+        transaction.set(
+            audit_ref,
+            {
+                "claimId": None,
+                "reportId": report_id,
+                "actorUid": actor_uid or "SYSTEM",
+                "action": "IMAGE_DELETE_STARTED",
+                "campusId": campus_id,
+                "details": {
+                    "imageId": image_id,
+                    "fileId": latest_target["file_id"],
+                },
+                "createdAt": firestore.SERVER_TIMESTAMP,
+            },
+        )
         return True
 
     if not remove_metadata(transaction):
@@ -409,24 +459,35 @@ def delete_report_image(
 
             @firestore.transactional
             def restore_metadata(transaction):
+                """Perform the restore metadata operation."""
                 latest = report_ref.get(transaction=transaction)
                 if not latest.exists:
-                    raise FileNotFoundError("Report disappeared during image deletion recovery.")
+                    raise FileNotFoundError(
+                        "Report disappeared during image deletion recovery."
+                    )
                 latest_data = latest.to_dict()
                 latest_images = list(latest_data.get("images", []))
-                if not any(image.get("image_id") == image_id for image in latest_images):
+                if not any(
+                    image.get("image_id") == image_id for image in latest_images
+                ):
                     latest_images.append(removed_metadata[0])
-                    transaction.update(report_ref, {
-                        "images": latest_images,
-                        "updatedAt": firestore.SERVER_TIMESTAMP,
-                    })
-                transaction.update(audit_ref, {
-                    "action": "IMAGE_DELETE_FAILED",
-                    "details": {
-                        "imageId": image_id,
-                        "metadataRestored": True,
+                    transaction.update(
+                        report_ref,
+                        {
+                            "images": latest_images,
+                            "updatedAt": firestore.SERVER_TIMESTAMP,
+                        },
+                    )
+                transaction.update(
+                    audit_ref,
+                    {
+                        "action": "IMAGE_DELETE_FAILED",
+                        "details": {
+                            "imageId": image_id,
+                            "metadataRestored": True,
+                        },
                     },
-                })
+                )
 
             restore_metadata(restore_transaction)
         except Exception:
@@ -438,14 +499,16 @@ def delete_report_image(
                 image_id,
             )
             try:
-                audit_ref.update({
-                    "action": "IMAGE_DELETE_RECOVERY_REQUIRED",
-                    "details": {
-                        "imageId": image_id,
-                        "fileId": removed_metadata[0]["file_id"],
-                        "metadataRestored": False,
-                    },
-                })
+                audit_ref.update(
+                    {
+                        "action": "IMAGE_DELETE_RECOVERY_REQUIRED",
+                        "details": {
+                            "imageId": image_id,
+                            "fileId": removed_metadata[0]["file_id"],
+                            "metadataRestored": False,
+                        },
+                    }
+                )
             except Exception:
                 logger.error(
                     "Could not update the image deletion audit record "
@@ -461,10 +524,12 @@ def delete_report_image(
         raise ImageKitDeleteError(message) from exc
 
     try:
-        audit_ref.update({
-            "action": "IMAGE_DELETED",
-            "details": {"imageId": image_id},
-        })
+        audit_ref.update(
+            {
+                "action": "IMAGE_DELETED",
+                "details": {"imageId": image_id},
+            }
+        )
     except Exception:
         logger.error(
             "Image deletion succeeded but its audit record could not be finalized "

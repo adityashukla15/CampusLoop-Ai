@@ -37,6 +37,8 @@ BatchProcessor = Callable[[int], dict[str, int]]
 
 
 class _CallableFCMProvider:
+    """Represent CallableFCMProvider data and behavior."""
+
     def __init__(self, callback: Callable[..., dict[str, str]]) -> None:
         self.callback = callback
 
@@ -47,6 +49,7 @@ class _CallableFCMProvider:
         body: str,
         data: Mapping[str, Any],
     ) -> Mapping[str, str | None]:
+        """Perform the send operation."""
         token = subscription.get("token")
         if not isinstance(token, str):
             raise ProviderError("FCM_TOKEN_INVALID", retryable=False)
@@ -67,6 +70,7 @@ class _CallableFCMProvider:
 
 
 def _read_device_subscription(device: UserDevice) -> dict[str, Any]:
+    """Perform the read device subscription operation."""
     if device.provider == DeviceProvider.WEB_PUSH.value:
         if not device.encrypted_subscription:
             raise ProviderError(
@@ -102,10 +106,10 @@ def _read_device_subscription(device: UserDevice) -> dict[str, Any]:
 
 
 def _retry_delay(attempt: int) -> int:
+    """Perform the retry delay operation."""
     return min(
         settings.NOTIFICATION_OUTBOX_MAX_BACKOFF_SECONDS,
-        settings.NOTIFICATION_OUTBOX_BASE_BACKOFF_SECONDS
-        * (2 ** max(0, attempt - 1)),
+        settings.NOTIFICATION_OUTBOX_BASE_BACKOFF_SECONDS * (2 ** max(0, attempt - 1)),
     )
 
 
@@ -233,8 +237,7 @@ async def process_postgres_notification_outbox(
             preferences = preference_result.scalar_one_or_none()
             enabled_types = preferences.enabled_types if preferences else {}
             if (
-                preferences is not None
-                and not preferences.push_enabled
+                preferences is not None and not preferences.push_enabled
             ) or not enabled_types.get(notification.type.value, True):
                 outbox.status = "SUPPRESSED"
                 outbox.last_error_code = None
@@ -291,9 +294,10 @@ async def process_postgres_notification_outbox(
                             notification.body,
                             notification.data,
                         )
-                        provider_status = str(
-                            response.get("status", "")
-                        ).strip().lower()[:100] or None
+                        provider_status = (
+                            str(response.get("status", "")).strip().lower()[:100]
+                            or None
+                        )
                         if provider_status != "sent":
                             failure = ProviderError(
                                 str(
@@ -358,7 +362,9 @@ async def process_postgres_notification_outbox(
                 counts["sent"] += 1
             else:
                 outbox.status = "FAILED"
-                outbox.last_error_code = permanent_error_code or "DEVICE_DELIVERY_FAILED"
+                outbox.last_error_code = (
+                    permanent_error_code or "DEVICE_DELIVERY_FAILED"
+                )
                 counts["failed"] += 1
             outbox.claimed_at = None
             outbox.claimed_by = None
@@ -380,9 +386,7 @@ def run_worker(
             logger.error(
                 "Web Push is enabled but worker signing configuration is incomplete."
             )
-        logger.warning(
-            "No notification provider is configured; outbox worker is idle."
-        )
+        logger.warning("No notification provider is configured; outbox worker is idle.")
         stop_event.wait()
         logger.info("Notification outbox worker stopped.")
         return
@@ -396,6 +400,7 @@ def run_worker(
             )
 
         def postgres_processor(size: int) -> dict[str, int]:
+            """Perform the postgres processor operation."""
             return asyncio.run(process_postgres_notification_outbox(size))
 
         processor = postgres_processor
@@ -450,8 +455,7 @@ def run_worker(
             )
             wait_seconds = (
                 0
-                if result.get("processed", 0) >= size
-                and result.get("skipped", 0) == 0
+                if result.get("processed", 0) >= size and result.get("skipped", 0) == 0
                 else interval
             )
         except Exception as exc:
@@ -483,9 +487,11 @@ def run_worker(
 
 
 def main() -> None:
+    """Perform the main operation."""
     stop_event = threading.Event()
 
     def request_shutdown(signum: int, _frame: Any) -> None:
+        """Perform the request shutdown operation."""
         logger.info(
             "Notification outbox worker received shutdown signal (%s).",
             signum,

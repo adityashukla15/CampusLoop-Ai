@@ -1,3 +1,5 @@
+"""Provide provision playwright e2e functionality and tests."""
+
 from __future__ import annotations
 
 import asyncio
@@ -20,18 +22,22 @@ DATABASE_MARKER_PREFIX = "campusloop-playwright-e2e:"
 
 
 class ProvisioningError(RuntimeError):
+    """Represent ProvisioningError data and behavior."""
+
     def __init__(self, code: str):
         self.code = code
         super().__init__(code)
 
 
 def _run_id_name(run_id: str) -> str:
+    """Perform the run id name operation."""
     if not re.fullmatch(r"[a-f0-9]{32}", run_id):
         raise ProvisioningError("INVALID_RUN_ID")
     return f"campusloop_e2e_{run_id}"
 
 
 def _admin_url() -> URL:
+    """Perform the admin url operation."""
     if os.environ.get("CAMPUS_E2E_ALLOW_DISPOSABLE_DATABASE") != "1":
         raise ProvisioningError("DISPOSABLE_DATABASE_OPT_IN_REQUIRED")
 
@@ -55,16 +61,20 @@ def _admin_url() -> URL:
 
 
 def _target_url(admin_url: URL, database_name: str) -> str:
+    """Perform the target url operation."""
     return admin_url.set(database=database_name).render_as_string(hide_password=False)
 
 
 async def _create_database(admin_url: URL, database_name: str, run_id: str) -> None:
+    """Create database."""
     engine = create_async_engine(admin_url, pool_pre_ping=True)
     marker = f"{DATABASE_MARKER_PREFIX}{run_id}"
     created = False
     try:
         async with engine.connect() as connection:
-            connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
+            connection = await connection.execution_options(
+                isolation_level="AUTOCOMMIT"
+            )
             exists = await connection.scalar(
                 text("SELECT 1 FROM pg_database WHERE datname = :name"),
                 {"name": database_name},
@@ -74,7 +84,7 @@ async def _create_database(admin_url: URL, database_name: str, run_id: str) -> N
             await connection.exec_driver_sql(f'CREATE DATABASE "{database_name}"')
             created = True
             await connection.exec_driver_sql(
-                f'COMMENT ON DATABASE "{database_name}" IS \'{marker}\''
+                f"COMMENT ON DATABASE \"{database_name}\" IS '{marker}'"
             )
     except Exception:
         if created:
@@ -97,11 +107,14 @@ async def _drop_owned_database(
     *,
     created_in_this_process: bool = False,
 ) -> bool:
+    """Perform the drop owned database operation."""
     engine = create_async_engine(admin_url, pool_pre_ping=True)
     expected_marker = f"{DATABASE_MARKER_PREFIX}{run_id}"
     try:
         async with engine.connect() as connection:
-            connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
+            connection = await connection.execution_options(
+                isolation_level="AUTOCOMMIT"
+            )
             marker = await connection.scalar(
                 text(
                     "SELECT shobj_description(oid, 'pg_database') "
@@ -124,6 +137,7 @@ async def _drop_owned_database(
 
 
 def _run_migrations(database_url: str) -> None:
+    """Perform the run migrations operation."""
     workdir = os.environ.get("CAMPUS_E2E_WORKDIR", "")
     if not workdir or not Path(workdir).is_dir():
         raise ProvisioningError("ISOLATED_WORK_DIRECTORY_REQUIRED")
@@ -163,6 +177,7 @@ async def _verify_auth_logins(
     credentials: dict[str, tuple[str, str]],
     expected: dict[str, Any],
 ) -> None:
+    """Perform the verify auth logins operation."""
     import httpx
 
     from app.main import app
@@ -191,6 +206,7 @@ async def _verify_auth_logins(
 
 
 async def provision(run_id: str) -> dict[str, Any]:
+    """Perform the provision operation."""
     database_name = _run_id_name(run_id)
     admin_url = _admin_url()
     target_url = _target_url(admin_url, database_name)
@@ -243,12 +259,14 @@ async def provision(run_id: str) -> dict[str, Any]:
 
 
 async def cleanup(run_id: str) -> dict[str, Any]:
+    """Perform the cleanup operation."""
     database_name = _run_id_name(run_id)
     dropped = await _drop_owned_database(_admin_url(), database_name, run_id)
     return {"run_id": run_id, "database_name": database_name, "dropped": dropped}
 
 
 def main() -> int:
+    """Perform the main operation."""
     if len(sys.argv) != 3 or sys.argv[1] not in {"provision", "cleanup"}:
         print(json.dumps({"error": "INVALID_COMMAND"}))
         return 2
@@ -263,7 +281,9 @@ def main() -> int:
         print(json.dumps({"error": exc.code}))
         return 1
     except Exception as exc:
-        print(json.dumps({"error": "E2E_PROVISIONING_FAILED", "type": type(exc).__name__}))
+        print(
+            json.dumps({"error": "E2E_PROVISIONING_FAILED", "type": type(exc).__name__})
+        )
         return 1
     print(json.dumps(result, sort_keys=True))
     return 0

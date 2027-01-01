@@ -1,3 +1,5 @@
+"""Provide campuses v2 application functionality."""
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,26 +26,39 @@ write_rate_limit = rate_limit_dependency(WRITE_POLICY)
 
 
 def http_error(status_code: int, code: str, message: str) -> HTTPException:
-    return HTTPException(status_code=status_code, detail={"code": code, "message": message})
+    """Perform the http error operation."""
+    return HTTPException(
+        status_code=status_code, detail={"code": code, "message": message}
+    )
 
 
 def service_error(exc: Exception) -> HTTPException:
+    """Perform the service error operation."""
     if isinstance(exc, CampusCodeAlreadyExistsError):
-        return http_error(409, "CAMPUS_CODE_ALREADY_EXISTS", "A campus with this code already exists.")
+        return http_error(
+            409, "CAMPUS_CODE_ALREADY_EXISTS", "A campus with this code already exists."
+        )
     if isinstance(exc, CampusNotFoundError):
         return http_error(404, "CAMPUS_NOT_FOUND", "Campus does not exist.")
     if isinstance(exc, UserNotFoundError):
         return http_error(404, "USER_NOT_FOUND", "User does not exist.")
     if isinstance(exc, CampusInactiveError):
-        return http_error(409, "CAMPUS_INACTIVE", "Cannot assign a user to an inactive campus.")
+        return http_error(
+            409, "CAMPUS_INACTIVE", "Cannot assign a user to an inactive campus."
+        )
     if isinstance(exc, CampusScopeError):
         return http_error(404, "USER_NOT_FOUND", "User does not exist.")
     if isinstance(exc, SelfCampusAssignmentError):
-        return http_error(403, "SELF_CAMPUS_ASSIGNMENT", "Administrators cannot assign their own campus.")
+        return http_error(
+            403,
+            "SELF_CAMPUS_ASSIGNMENT",
+            "Administrators cannot assign their own campus.",
+        )
     return http_error(400, "INVALID_CAMPUS_REQUEST", "Campus request is invalid.")
 
 
 async def parse_payload(request: Request, schema):
+    """Parse payload."""
     try:
         return schema.model_validate(await request.json())
     except ValidationError:
@@ -64,6 +79,7 @@ async def create_campus(
     actor: User = Depends(require_auth_v2_roles(UserRole.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
+    """Create campus."""
     del actor
     payload = await parse_payload(request, CampusCreate)
     try:
@@ -80,6 +96,7 @@ async def list_campuses(
     actor: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """List campuses."""
     is_admin = actor.role == UserRole.ADMIN
     try:
         return await PostgresCampusService(db).list(
@@ -90,7 +107,9 @@ async def list_campuses(
             start_after=start_after,
         )
     except CampusNotFoundError as exc:
-        raise http_error(400, "INVALID_PAGINATION_CURSOR", "Campus cursor is invalid.") from exc
+        raise http_error(
+            400, "INVALID_PAGINATION_CURSOR", "Campus cursor is invalid."
+        ) from exc
 
 
 @router.get("/members", response_model=list[AdminUserResponse])
@@ -103,6 +122,7 @@ async def list_campus_members(
     actor: User = Depends(require_auth_v2_roles(UserRole.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
+    """List campus members."""
     del actor
     return await PostgresCampusService(db).list_users(
         limit=limit,
@@ -119,6 +139,7 @@ async def get_campus_member(
     actor: User = Depends(require_auth_v2_roles(UserRole.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
+    """Return campus member."""
     del actor
     try:
         return await PostgresCampusService(db).get_user(uid)
@@ -126,13 +147,18 @@ async def get_campus_member(
         raise service_error(exc) from exc
 
 
-@router.patch("/members/{uid}", response_model=AdminUserResponse, dependencies=[Depends(write_rate_limit)])
+@router.patch(
+    "/members/{uid}",
+    response_model=AdminUserResponse,
+    dependencies=[Depends(write_rate_limit)],
+)
 async def update_campus_member(
     uid: str,
     request: Request,
     actor: User = Depends(require_auth_v2_roles(UserRole.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
+    """Update campus member."""
     del actor
     try:
         payload = await request.json()
@@ -144,7 +170,10 @@ async def update_campus_member(
         if not allowed:
             raise HTTPException(
                 status_code=422,
-                detail={"code": "NO_MEMBER_CHANGES", "message": "At least role or status must be provided."},
+                detail={
+                    "code": "NO_MEMBER_CHANGES",
+                    "message": "At least role or status must be provided.",
+                },
             )
         return await PostgresCampusService(db).update_user(uid, allowed)
     except ValueError as exc:
@@ -162,6 +191,7 @@ async def list_assignment_history(
     actor: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """List assignment history."""
     try:
         return await PostgresCampusService(db).assignment_history(uid, actor=actor)
     except (UserNotFoundError, CampusScopeError) as exc:
@@ -174,6 +204,7 @@ async def get_campus(
     actor: User = Depends(get_auth_v2_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """Return campus."""
     try:
         return await PostgresCampusService(db).get(
             campus_id,
@@ -195,6 +226,7 @@ async def update_campus(
     actor: User = Depends(require_auth_v2_roles(UserRole.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
+    """Update campus."""
     del actor
     payload = await parse_payload(request, CampusUpdate)
     updates = payload.model_dump(exclude_unset=True)
@@ -217,11 +249,17 @@ async def assign_member(
     actor: User = Depends(require_auth_v2_roles(UserRole.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
+    """Perform the assign member operation."""
     try:
         return await PostgresCampusService(db).assign(
             campus_id=campus_id,
             target_id=uid,
             actor=actor,
         )
-    except (CampusNotFoundError, UserNotFoundError, CampusInactiveError, SelfCampusAssignmentError) as exc:
+    except (
+        CampusNotFoundError,
+        UserNotFoundError,
+        CampusInactiveError,
+        SelfCampusAssignmentError,
+    ) as exc:
         raise service_error(exc) from exc

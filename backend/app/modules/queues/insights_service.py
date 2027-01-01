@@ -1,11 +1,13 @@
-﻿from typing import Any
+"""Provide insights service application functionality."""
+
+from typing import Any
 
 from app.modules.queues.analytics_service import get_queue_analytics
 from app.modules.queues.service import list_queues
 
 
-
 def _validate_days(days: int) -> None:
+    """Validate days."""
     if isinstance(days, bool) or not isinstance(days, int):
         raise TypeError("days must be an integer.")
 
@@ -35,9 +37,7 @@ def _build_recommendations(analytics: dict[str, Any]) -> list[str]:
 
     recommendations = []
 
-    peak_hour, peak_count = _get_peak_hour(
-        analytics["hourly_distribution"]
-    )
+    peak_hour, peak_count = _get_peak_hour(analytics["hourly_distribution"])
 
     if peak_hour is not None and peak_count / analytics["total_entries"] >= 0.25:
         recommendations.append(
@@ -85,9 +85,7 @@ def get_queue_insights(
         days=days,
     )
 
-    peak_hour, peak_count = _get_peak_hour(
-        analytics["hourly_distribution"]
-    )
+    peak_hour, peak_count = _get_peak_hour(analytics["hourly_distribution"])
 
     return {
         "queue_id": analytics["queue_id"],
@@ -126,10 +124,12 @@ def get_campus_queue_insights(
             days=days,
         )
 
-        queue_analytics.append({
-            "queue": queue,
-            "analytics": analytics,
-        })
+        queue_analytics.append(
+            {
+                "queue": queue,
+                "analytics": analytics,
+            }
+        )
 
     summaries = []
 
@@ -137,24 +137,22 @@ def get_campus_queue_insights(
         queue = item["queue"]
         analytics = item["analytics"]
 
-        summaries.append({
-            "queue_id": queue["id"],
-            "name": queue["name"],
-            "total_entries": analytics["total_entries"],
-            "completed_count": analytics["completed_count"],
-            "average_wait_seconds": analytics["average_wait_seconds"],
-            "average_service_seconds": analytics["average_service_seconds"],
-            "completion_rate_percent": analytics["completion_rate_percent"],
-        })
+        summaries.append(
+            {
+                "queue_id": queue["id"],
+                "name": queue["name"],
+                "total_entries": analytics["total_entries"],
+                "completed_count": analytics["completed_count"],
+                "average_wait_seconds": analytics["average_wait_seconds"],
+                "average_service_seconds": analytics["average_service_seconds"],
+                "completion_rate_percent": analytics["completion_rate_percent"],
+            }
+        )
 
-    total_entries = sum(
-        item["analytics"]["total_entries"]
-        for item in queue_analytics
-    )
+    total_entries = sum(item["analytics"]["total_entries"] for item in queue_analytics)
 
     completed_count = sum(
-        item["analytics"]["completed_count"]
-        for item in queue_analytics
+        item["analytics"]["completed_count"] for item in queue_analytics
     )
 
     busiest = max(
@@ -166,35 +164,27 @@ def get_campus_queue_insights(
     combined_hourly = [0] * 24
 
     for item in queue_analytics:
-        for hour, count in enumerate(
-            item["analytics"]["hourly_distribution"]
-        ):
+        for hour, count in enumerate(item["analytics"]["hourly_distribution"]):
             combined_hourly[hour] += count
 
     peak_hour, peak_count = _get_peak_hour(combined_hourly)
 
     total_wait_seconds = sum(
-        item["analytics"]["total_wait_seconds"]
-        for item in queue_analytics
+        item["analytics"]["total_wait_seconds"] for item in queue_analytics
     )
     wait_sample_count = sum(
-        item["analytics"]["wait_sample_count"]
-        for item in queue_analytics
+        item["analytics"]["wait_sample_count"] for item in queue_analytics
     )
 
     total_service_seconds = sum(
-        item["analytics"]["total_service_seconds"]
-        for item in queue_analytics
+        item["analytics"]["total_service_seconds"] for item in queue_analytics
     )
     service_sample_count = sum(
-        item["analytics"]["service_sample_count"]
-        for item in queue_analytics
+        item["analytics"]["service_sample_count"] for item in queue_analytics
     )
 
     campus_average_wait = (
-        round(total_wait_seconds / wait_sample_count, 2)
-        if wait_sample_count
-        else None
+        round(total_wait_seconds / wait_sample_count, 2) if wait_sample_count else None
     )
     campus_average_service = (
         round(total_service_seconds / service_sample_count, 2)
@@ -203,9 +193,7 @@ def get_campus_queue_insights(
     )
 
     completion_rate = (
-        round(completed_count / total_entries * 100, 2)
-        if total_entries
-        else 0.0
+        round(completed_count / total_entries * 100, 2) if total_entries else 0.0
     )
 
     recommendations = []

@@ -1,3 +1,5 @@
+"""Provide logging config application functionality."""
+
 import json
 import logging
 import re
@@ -27,6 +29,7 @@ _PRIVATE_KEY = re.compile(
 
 
 def redact_sensitive(value: Any) -> Any:
+    """Perform the redact sensitive operation."""
     if isinstance(value, dict):
         return {
             str(key): (
@@ -50,26 +53,27 @@ def redact_sensitive(value: Any) -> Any:
 
 
 def _safe_exception_summary(exc_info: Any) -> str:
+    """Perform the safe exception summary operation."""
     exception_type, _, tb = exc_info
     frames = traceback.extract_tb(tb)[-5:]
-    location = " <- ".join(
-        f"{frame.name}:{frame.lineno}" for frame in frames
-    ) or "unknown"
+    location = (
+        " <- ".join(f"{frame.name}:{frame.lineno}" for frame in frames) or "unknown"
+    )
     return f"{exception_type.__name__} at {location}"
 
 
 class JsonFormatter(logging.Formatter):
+    """Represent JsonFormatter data and behavior."""
+
     def format(self, record: logging.LogRecord) -> str:
+        """Perform the format operation."""
         payload: dict[str, Any] = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "severity": record.levelname,
             "logger": record.name,
             "message": redact_sensitive(record.getMessage()),
         }
-        request_id = (
-            getattr(record, "request_id", None)
-            or request_id_context.get()
-        )
+        request_id = getattr(record, "request_id", None) or request_id_context.get()
         if request_id:
             payload["request_id"] = request_id
         if isinstance(getattr(record, "metrics", None), dict):
@@ -80,14 +84,14 @@ class JsonFormatter(logging.Formatter):
 
 
 class DevelopmentFormatter(logging.Formatter):
+    """Represent DevelopmentFormatter data and behavior."""
+
     def format(self, record: logging.LogRecord) -> str:
+        """Perform the format operation."""
         record = copy(record)
         record.msg = redact_sensitive(record.getMessage())
         record.args = ()
-        request_id = (
-            getattr(record, "request_id", None)
-            or request_id_context.get()
-        )
+        request_id = getattr(record, "request_id", None) or request_id_context.get()
         if request_id:
             record.msg = f"{record.msg} request_id={request_id}"
         if isinstance(getattr(record, "metrics", None), dict):
@@ -100,6 +104,7 @@ class DevelopmentFormatter(logging.Formatter):
         return super().format(record)
 
     def formatException(self, ei: Any) -> str:
+        """Perform the formatException operation."""
         return _safe_exception_summary(ei)
 
 
@@ -108,6 +113,7 @@ def configure_logging(
     app_env: str,
     log_level: str = "INFO",
 ) -> None:
+    """Perform the configure logging operation."""
     root = logging.getLogger()
 
     for handler in list(root.handlers):
@@ -126,9 +132,7 @@ def configure_logging(
         handler.setFormatter(JsonFormatter())
     else:
         handler.setFormatter(
-            DevelopmentFormatter(
-                "%(asctime)s %(levelname)s %(name)s: %(message)s"
-            )
+            DevelopmentFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
         )
 
     handler.setLevel(level)

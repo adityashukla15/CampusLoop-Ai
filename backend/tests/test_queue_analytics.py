@@ -1,4 +1,6 @@
-﻿from datetime import datetime, timezone
+"""Provide test queue analytics functionality and tests."""
+
+from datetime import datetime, timezone
 
 import pytest
 
@@ -9,6 +11,7 @@ NOW = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
 
 
 def test_aggregates_queue_counts_and_durations():
+    """Verify aggregates queue counts and durations."""
     entries = [
         {
             "joinedAt": datetime(2026, 11, 29, 8, 0, tzinfo=timezone.utc),
@@ -55,6 +58,7 @@ def test_aggregates_queue_counts_and_durations():
 
 
 def test_excludes_entries_outside_calendar_date_window():
+    """Verify excludes entries outside calendar date window."""
     entries = [
         {
             "joinedAt": datetime(2026, 11, 27, 23, 59, tzinfo=timezone.utc),
@@ -84,6 +88,7 @@ def test_excludes_entries_outside_calendar_date_window():
 
 
 def test_handles_naive_utc_timestamps():
+    """Verify handles naive utc timestamps."""
     entries = [
         {
             "joinedAt": datetime(2026, 11, 29, 8, 0),
@@ -101,6 +106,7 @@ def test_handles_naive_utc_timestamps():
 
 
 def test_ignores_missing_or_invalid_timestamps():
+    """Verify ignores missing or invalid timestamps."""
     entries = [
         {"status": "COMPLETED", "serviceDurationSeconds": 100},
         {
@@ -123,6 +129,7 @@ def test_ignores_missing_or_invalid_timestamps():
 
 
 def test_empty_history_returns_zero_counts_and_empty_averages():
+    """Verify empty history returns zero counts and empty averages."""
     result = aggregate_queue_analytics([], days=7, now=NOW)
 
     assert result["total_entries"] == 0
@@ -135,10 +142,12 @@ def test_empty_history_returns_zero_counts_and_empty_averages():
 
 @pytest.mark.parametrize("days", [0, 91, -1])
 def test_rejects_days_outside_supported_range(days):
+    """Verify rejects days outside supported range."""
     with pytest.raises(ValueError):
         aggregate_queue_analytics([], days=days, now=NOW)
 
 
 def test_rejects_boolean_days():
+    """Verify rejects boolean days."""
     with pytest.raises(TypeError):
         aggregate_queue_analytics([], days=True, now=NOW)

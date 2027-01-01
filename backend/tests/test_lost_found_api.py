@@ -1,3 +1,5 @@
+"""Provide test lost found api functionality and tests."""
+
 from functools import partial
 from unittest.mock import patch
 
@@ -26,11 +28,13 @@ authenticate = partial(
 
 
 def test_lost_found_requires_authentication(authenticated_client):
+    """Verify lost found requires authentication."""
     response = authenticated_client.get("/api/v1/lost-found/reports")
     assert response.status_code == 401
 
 
 def test_lost_found_rejects_suspended_user(authenticated_client):
+    """Verify lost found rejects suspended user."""
     with authenticate(status="SUSPENDED"), patch("app.api.v1.lost_found.list_reports"):
         response = authenticated_client.get(
             "/api/v1/lost-found/reports",
@@ -40,9 +44,13 @@ def test_lost_found_rejects_suspended_user(authenticated_client):
 
 
 def test_review_claim_maps_missing_report_to_404(authenticated_client):
-    with authenticate(role="STAFF"), patch(
-        "app.api.v1.lost_found.review_claim",
-        side_effect=ReportNotFoundError("Report does not exist."),
+    """Verify review claim maps missing report to 404."""
+    with (
+        authenticate(role="STAFF"),
+        patch(
+            "app.api.v1.lost_found.review_claim",
+            side_effect=ReportNotFoundError("Report does not exist."),
+        ),
     ):
         response = authenticated_client.patch(
             "/api/v1/lost-found/claims/claim-1/review",
@@ -55,9 +63,13 @@ def test_review_claim_maps_missing_report_to_404(authenticated_client):
 
 
 def test_cancel_claim_maps_missing_report_to_404(authenticated_client):
-    with authenticate(), patch(
-        "app.api.v1.lost_found.cancel_claim",
-        side_effect=ReportNotFoundError("Report does not exist."),
+    """Verify cancel claim maps missing report to 404."""
+    with (
+        authenticate(),
+        patch(
+            "app.api.v1.lost_found.cancel_claim",
+            side_effect=ReportNotFoundError("Report does not exist."),
+        ),
     ):
         response = authenticated_client.post(
             "/api/v1/lost-found/claims/claim-1/cancel",
@@ -69,9 +81,13 @@ def test_cancel_claim_maps_missing_report_to_404(authenticated_client):
 
 
 def test_cancel_claim_maps_terminal_report_to_409(authenticated_client):
-    with authenticate(), patch(
-        "app.api.v1.lost_found.cancel_claim",
-        side_effect=ReportStateError("This report is already terminal."),
+    """Verify cancel claim maps terminal report to 409."""
+    with (
+        authenticate(),
+        patch(
+            "app.api.v1.lost_found.cancel_claim",
+            side_effect=ReportStateError("This report is already terminal."),
+        ),
     ):
         response = authenticated_client.post(
             "/api/v1/lost-found/claims/claim-1/cancel",
@@ -83,6 +99,7 @@ def test_cancel_claim_maps_terminal_report_to_409(authenticated_client):
 
 
 def test_upload_image_returns_only_public_metadata(authenticated_client):
+    """Verify upload image returns only public metadata."""
     private_metadata = {
         "image_id": "image-1",
         "file_id": "private-file-id",
@@ -94,13 +111,17 @@ def test_upload_image_returns_only_public_metadata(authenticated_client):
         "uploaded_at": "2026-12-01T00:00:00Z",
         "signed_url": "https://ik.imagekit.io/private/signed.png?ik-t=123&ik-s=sig",
     }
-    with authenticate(), patch(
-        "app.api.v1.lost_found.get_report",
-        return_value={"reporter_uid": TEST_USER["uid"], "campus_id": "campus-1"},
-    ), patch(
-        "app.api.v1.lost_found.upload_report_image",
-        return_value=private_metadata,
-    ) as upload:
+    with (
+        authenticate(),
+        patch(
+            "app.api.v1.lost_found.get_report",
+            return_value={"reporter_uid": TEST_USER["uid"], "campus_id": "campus-1"},
+        ),
+        patch(
+            "app.api.v1.lost_found.upload_report_image",
+            return_value=private_metadata,
+        ) as upload,
+    ):
         response = authenticated_client.post(
             "/api/v1/lost-found/reports/report-1/images",
             files={"file": ("user-controlled-name.txt", PNG, "text/plain")},
@@ -125,14 +146,21 @@ def test_upload_image_returns_only_public_metadata(authenticated_client):
     upload.assert_called_once_with("report-1", TEST_USER["uid"], "campus-1", PNG)
 
 
-def test_upload_signing_failure_returns_safe_error_without_metadata(authenticated_client):
-    with authenticate(), patch(
-        "app.api.v1.lost_found.get_report",
-        return_value={"reporter_uid": TEST_USER["uid"], "campus_id": "campus-1"},
-    ), patch(
-        "app.api.v1.lost_found.upload_report_image",
-        side_effect=ImageKitSigningError("provider-specific private failure"),
-    ) as upload:
+def test_upload_signing_failure_returns_safe_error_without_metadata(
+    authenticated_client,
+):
+    """Verify upload signing failure returns safe error without metadata."""
+    with (
+        authenticate(),
+        patch(
+            "app.api.v1.lost_found.get_report",
+            return_value={"reporter_uid": TEST_USER["uid"], "campus_id": "campus-1"},
+        ),
+        patch(
+            "app.api.v1.lost_found.upload_report_image",
+            side_effect=ImageKitSigningError("provider-specific private failure"),
+        ) as upload,
+    ):
         response = authenticated_client.post(
             "/api/v1/lost-found/reports/report-1/images",
             files={"file": ("image.png", PNG, "image/png")},
@@ -146,16 +174,21 @@ def test_upload_signing_failure_returns_safe_error_without_metadata(authenticate
 
 
 def test_upload_image_rejects_cross_campus_before_upload(authenticated_client):
+    """Verify upload image rejects cross campus before upload."""
     from app.modules.lost_found.service import ReportCampusMismatchError
 
-    with user_profile_patch(
-        TEST_USER,
-        campus_id="campus-2",
-        include_campus_id=True,
-    ), patch(
-        "app.api.v1.lost_found.get_report",
-        side_effect=ReportCampusMismatchError("different campus"),
-    ), patch("app.api.v1.lost_found.upload_report_image") as upload:
+    with (
+        user_profile_patch(
+            TEST_USER,
+            campus_id="campus-2",
+            include_campus_id=True,
+        ),
+        patch(
+            "app.api.v1.lost_found.get_report",
+            side_effect=ReportCampusMismatchError("different campus"),
+        ),
+        patch("app.api.v1.lost_found.upload_report_image") as upload,
+    ):
         response = authenticated_client.post(
             "/api/v1/lost-found/reports/report-1/images",
             files={"file": ("image.png", PNG, "image/png")},
@@ -168,10 +201,15 @@ def test_upload_image_rejects_cross_campus_before_upload(authenticated_client):
 
 
 def test_upload_image_rejects_non_owner_before_upload(authenticated_client):
-    with authenticate(), patch(
-        "app.api.v1.lost_found.get_report",
-        return_value={"reporter_uid": "another-user", "campus_id": "campus-1"},
-    ), patch("app.api.v1.lost_found.upload_report_image") as upload:
+    """Verify upload image rejects non owner before upload."""
+    with (
+        authenticate(),
+        patch(
+            "app.api.v1.lost_found.get_report",
+            return_value={"reporter_uid": "another-user", "campus_id": "campus-1"},
+        ),
+        patch("app.api.v1.lost_found.upload_report_image") as upload,
+    ):
         response = authenticated_client.post(
             "/api/v1/lost-found/reports/report-1/images",
             files={"file": ("image.png", PNG, "image/png")},
@@ -184,9 +222,15 @@ def test_upload_image_rejects_non_owner_before_upload(authenticated_client):
 
 
 def test_list_images_signing_failure_returns_safe_502(authenticated_client):
-    with authenticate(), patch(
-        "app.api.v1.lost_found.list_report_images",
-        side_effect=ImageKitSigningError("private provider response and credentials"),
+    """Verify list images signing failure returns safe 502."""
+    with (
+        authenticate(),
+        patch(
+            "app.api.v1.lost_found.list_report_images",
+            side_effect=ImageKitSigningError(
+                "private provider response and credentials"
+            ),
+        ),
     ):
         response = authenticated_client.get(
             "/api/v1/lost-found/reports/report-1/images",
@@ -200,6 +244,7 @@ def test_list_images_signing_failure_returns_safe_502(authenticated_client):
 
 
 def test_list_images_requires_authentication(authenticated_client):
+    """Verify list images requires authentication."""
     response = authenticated_client.get(
         "/api/v1/lost-found/reports/report-1/images",
     )
@@ -208,6 +253,7 @@ def test_list_images_requires_authentication(authenticated_client):
 
 
 def test_list_images_returns_signed_items_with_expected_schema(authenticated_client):
+    """Verify list images returns signed items with expected schema."""
     image = {
         "image_id": "image-1",
         "signed_url": "https://ik.imagekit.io/private/signed.png?ik-t=123&ik-s=sig",
@@ -215,10 +261,13 @@ def test_list_images_returns_signed_items_with_expected_schema(authenticated_cli
         "mime_type": "image/png",
         "uploaded_at": "2026-12-01T00:00:00Z",
     }
-    with authenticate(), patch(
-        "app.api.v1.lost_found.list_report_images",
-        return_value=[image],
-    ) as list_images:
+    with (
+        authenticate(),
+        patch(
+            "app.api.v1.lost_found.list_report_images",
+            return_value=[image],
+        ) as list_images,
+    ):
         response = authenticated_client.get(
             "/api/v1/lost-found/reports/report-1/images",
             headers={"Authorization": "Bearer unit-test-token"},
@@ -230,13 +279,17 @@ def test_list_images_returns_signed_items_with_expected_schema(authenticated_cli
 
 
 def test_list_images_preserves_campus_authorization(authenticated_client):
-    with user_profile_patch(
-        TEST_USER,
-        campus_id="campus-2",
-        include_campus_id=True,
-    ), patch(
-        "app.api.v1.lost_found.list_report_images",
-        side_effect=PermissionError("different campus"),
+    """Verify list images preserves campus authorization."""
+    with (
+        user_profile_patch(
+            TEST_USER,
+            campus_id="campus-2",
+            include_campus_id=True,
+        ),
+        patch(
+            "app.api.v1.lost_found.list_report_images",
+            side_effect=PermissionError("different campus"),
+        ),
     ):
         response = authenticated_client.get(
             "/api/v1/lost-found/reports/report-1/images",
@@ -248,9 +301,13 @@ def test_list_images_preserves_campus_authorization(authenticated_client):
 
 
 def test_list_images_maps_missing_provider_file_safely(authenticated_client):
-    with authenticate(), patch(
-        "app.api.v1.lost_found.list_report_images",
-        side_effect=ImageKitFileNotFoundError("provider-specific file data"),
+    """Verify list images maps missing provider file safely."""
+    with (
+        authenticate(),
+        patch(
+            "app.api.v1.lost_found.list_report_images",
+            side_effect=ImageKitFileNotFoundError("provider-specific file data"),
+        ),
     ):
         response = authenticated_client.get(
             "/api/v1/lost-found/reports/report-1/images",
@@ -263,6 +320,7 @@ def test_list_images_maps_missing_provider_file_safely(authenticated_client):
 
 
 def test_matches_exhaust_scan_but_mark_top_results_truncated(authenticated_client):
+    """Verify matches exhaust scan but mark top results truncated."""
     scored_matches = [
         {
             "candidate_report_id": f"candidate-{index}",
@@ -286,16 +344,22 @@ def test_matches_exhaust_scan_but_mark_top_results_truncated(authenticated_clien
         "campus_id": "campus-1",
     }
 
-    with authenticate(), patch(
-        "app.api.v1.lost_found.get_report",
-        return_value=source,
-    ), patch(
-        "app.api.v1.lost_found.iter_matching_reports",
-        return_value=iter(()),
-    ), patch(
-        "app.api.v1.lost_found.find_matches",
-        return_value=scored_matches,
-    ) as find, patch("app.api.v1.lost_found.notify"):
+    with (
+        authenticate(),
+        patch(
+            "app.api.v1.lost_found.get_report",
+            return_value=source,
+        ),
+        patch(
+            "app.api.v1.lost_found.iter_matching_reports",
+            return_value=iter(()),
+        ),
+        patch(
+            "app.api.v1.lost_found.find_matches",
+            return_value=scored_matches,
+        ) as find,
+        patch("app.api.v1.lost_found.notify"),
+    ):
         response = authenticated_client.get(
             "/api/v1/lost-found/reports/source/matches",
             headers={"Authorization": "Bearer test-token"},

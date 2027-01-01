@@ -1,4 +1,6 @@
-﻿from unittest.mock import MagicMock, patch
+"""Tests for Firebase-backed user profile synchronization."""
+
+from unittest.mock import MagicMock, patch
 
 import pytest
 from google.api_core.exceptions import AlreadyExists
@@ -12,6 +14,7 @@ from app.modules.auth.service import (
 
 @pytest.fixture
 def mock_firestore():
+    """Perform the mock firestore operation."""
     db = MagicMock()
     collection = db.collection.return_value
     user_ref = collection.document.return_value
@@ -23,7 +26,16 @@ def mock_firestore():
         yield db, user_ref
 
 
+def _snapshot(*, exists: bool, data: dict | None = None) -> MagicMock:
+    """Create a Firestore snapshot mock with controlled existence and data."""
+    snapshot = MagicMock()
+    snapshot.exists = exists
+    snapshot.to_dict.return_value = data
+    return snapshot
+
+
 def test_sync_creates_new_student_profile(mock_firestore):
+    """Verify a missing student profile is created from synced identity data."""
     _, user_ref = mock_firestore
 
     expected_profile = {
@@ -35,22 +47,23 @@ def test_sync_creates_new_student_profile(mock_firestore):
 
     user_ref.create.return_value = None
 
-    snapshot = MagicMock()
-    snapshot.exists = True
-    snapshot.to_dict.return_value = expected_profile
+    snapshot = _snapshot(exists=True, data=expected_profile)
     user_ref.get.return_value = snapshot
 
-    result = sync_user_profile({
-        "uid": "test-uid",
-        "email": "student@example.com",
-        "email_verified": True,
-    })
+    result = sync_user_profile(
+        {
+            "uid": "test-uid",
+            "email": "student@example.com",
+            "email_verified": True,
+        }
+    )
 
     user_ref.create.assert_called_once()
     assert result == expected_profile
 
 
 def test_sync_does_not_overwrite_existing_profile(mock_firestore):
+    """Verify an existing profile is preserved when creation conflicts."""
     _, user_ref = mock_firestore
 
     existing_profile = {
@@ -62,41 +75,39 @@ def test_sync_does_not_overwrite_existing_profile(mock_firestore):
 
     user_ref.create.side_effect = AlreadyExists("Already exists")
 
-    snapshot = MagicMock()
-    snapshot.exists = True
-    snapshot.to_dict.return_value = existing_profile
+    snapshot = _snapshot(exists=True, data=existing_profile)
     user_ref.get.return_value = snapshot
 
-    result = sync_user_profile({
-        "uid": "test-uid",
-        "email": "student@example.com",
-    })
+    result = sync_user_profile(
+        {
+            "uid": "test-uid",
+            "email": "student@example.com",
+        }
+    )
 
     user_ref.create.assert_called_once()
     assert result["role"] == "FACULTY"
 
 
 def test_sync_raises_when_profile_cannot_be_retrieved(mock_firestore):
+    """Verify synchronization fails when the source snapshot is missing."""
     _, user_ref = mock_firestore
 
     user_ref.create.return_value = None
 
-    snapshot = MagicMock()
-    snapshot.exists = False
-    user_ref.get.return_value = snapshot
+    user_ref.get.return_value = _snapshot(exists=False)
 
     with pytest.raises(RuntimeError):
         sync_user_profile({"uid": "test-uid"})
 
 
 def test_get_existing_profile(mock_firestore):
+    """Verify retrieving an existing profile returns its stored data."""
     _, user_ref = mock_firestore
 
     expected_profile = {"uid": "test-uid", "role": "STUDENT"}
 
-    snapshot = MagicMock()
-    snapshot.exists = True
-    snapshot.to_dict.return_value = expected_profile
+    snapshot = _snapshot(exists=True, data=expected_profile)
     user_ref.get.return_value = snapshot
 
     result = get_user_profile("test-uid")
@@ -105,26 +116,23 @@ def test_get_existing_profile(mock_firestore):
 
 
 def test_get_missing_profile(mock_firestore):
+    """Verify retrieving a missing profile returns None."""
     _, user_ref = mock_firestore
 
-    snapshot = MagicMock()
-    snapshot.exists = False
-    user_ref.get.return_value = snapshot
+    user_ref.get.return_value = _snapshot(exists=False)
 
     assert get_user_profile("missing-uid") is None
 
 
 def test_update_existing_profile(mock_firestore):
+    """Verify updating an existing profile returns the updated data."""
     _, user_ref = mock_firestore
 
-    existing_snapshot = MagicMock()
-    existing_snapshot.exists = True
-
-    updated_snapshot = MagicMock()
-    updated_snapshot.to_dict.return_value = {
-        "uid": "test-uid",
-        "displayName": "Aditya",
-    }
+    existing_snapshot = _snapshot(exists=True)
+    updated_snapshot = _snapshot(
+        exists=True,
+        data={"uid": "test-uid", "displayName": "Aditya"},
+    )
 
     user_ref.get.side_effect = [existing_snapshot, updated_snapshot]
 
@@ -138,10 +146,10 @@ def test_update_existing_profile(mock_firestore):
 
 
 def test_update_missing_profile(mock_firestore):
+    """Verify updating a missing profile does not modify Firestore."""
     _, user_ref = mock_firestore
 
-    snapshot = MagicMock()
-    snapshot.exists = False
+    snapshot = _snapshot(exists=False)
     user_ref.get.return_value = snapshot
 
     result = update_user_profile(
@@ -154,5 +162,6 @@ def test_update_missing_profile(mock_firestore):
 
 
 def test_update_rejects_empty_data():
+    """Verify profile updates reject an empty payload."""
     with pytest.raises(ValueError):
         update_user_profile("test-uid", {})

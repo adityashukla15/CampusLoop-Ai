@@ -1,3 +1,5 @@
+"""Provide security middleware application functionality."""
+
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 
@@ -18,6 +20,7 @@ class SecurityHeadersMiddleware:
             return
 
         async def send_with_security_headers(message: Message) -> None:
+            """Perform the send with security headers operation."""
             if message["type"] == "http.response.start":
                 headers = [
                     (name, value)
@@ -32,14 +35,19 @@ class SecurityHeadersMiddleware:
                         b"x-frame-options",
                     }
                 ]
-                headers.extend([
-                    (b"cross-origin-opener-policy", b"same-origin-allow-popups"),
-                    (b"cross-origin-resource-policy", b"same-origin"),
-                    (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
-                    (b"referrer-policy", b"strict-origin-when-cross-origin"),
-                    (b"x-content-type-options", b"nosniff"),
-                    (b"x-frame-options", b"DENY"),
-                ])
+                headers.extend(
+                    [
+                        (b"cross-origin-opener-policy", b"same-origin-allow-popups"),
+                        (b"cross-origin-resource-policy", b"same-origin"),
+                        (
+                            b"permissions-policy",
+                            b"camera=(), microphone=(), geolocation=()",
+                        ),
+                        (b"referrer-policy", b"strict-origin-when-cross-origin"),
+                        (b"x-content-type-options", b"nosniff"),
+                        (b"x-frame-options", b"DENY"),
+                    ]
+                )
                 message = {**message, "headers": headers}
             await send(message)
 
@@ -80,10 +88,12 @@ class RequestSizeLimitMiddleware:
         response_started = False
 
         async def send_after_limit(message: Message) -> None:
+            """Perform the send after limit operation."""
             if not response_started:
                 await send(message)
 
         async def receive_with_limit() -> Message:
+            """Perform the receive with limit operation."""
             nonlocal received_bytes, response_started
             message = await receive()
             if message["type"] == "http.request":
@@ -99,16 +109,19 @@ class RequestSizeLimitMiddleware:
         await self.app(scope, receive_with_limit, send_after_limit)
 
     async def _send_too_large(self, send: Send) -> None:
+        """Perform the send too large operation."""
         body = (
             b'{"detail":{"code":"REQUEST_TOO_LARGE",'
             b'"message":"Request body exceeds the 10 MB size limit."}}'
         )
-        await send({
-            "type": "http.response.start",
-            "status": 413,
-            "headers": [
-                (b"content-type", b"application/json"),
-                (b"content-length", str(len(body)).encode("ascii")),
-            ],
-        })
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode("ascii")),
+                ],
+            }
+        )
         await send({"type": "http.response.body", "body": body})

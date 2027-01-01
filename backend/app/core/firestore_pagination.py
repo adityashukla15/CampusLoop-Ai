@@ -1,3 +1,5 @@
+"""Provide firestore pagination application functionality."""
+
 from collections.abc import Callable
 from typing import Any
 

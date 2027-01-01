@@ -1,4 +1,6 @@
-﻿from unittest.mock import MagicMock, call, patch
+"""Provide test notification service functionality and tests."""
+
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from google.api_core.exceptions import AlreadyExists
@@ -35,6 +37,7 @@ def make_snapshot(
     document_id="notification-123",
     reference=None,
 ):
+    """Perform the make snapshot operation."""
     snapshot = MagicMock()
     snapshot.exists = exists
     snapshot.id = document_id
@@ -47,6 +50,7 @@ def make_notification_data(
     user_id="student-123",
     is_read=False,
 ):
+    """Perform the make notification data operation."""
     return {
         "userId": user_id,
         "type": "QUEUE_JOINED",
@@ -60,6 +64,7 @@ def make_notification_data(
 
 
 def make_notification_input():
+    """Perform the make notification input operation."""
     return NotificationCreate(
         user_id="student-123",
         type=NotificationType.QUEUE_JOINED,
@@ -72,6 +77,7 @@ def make_notification_input():
 
 @pytest.fixture(autouse=True)
 def use_transactional_callbacks_directly(monkeypatch):
+    """Perform the use transactional callbacks directly operation."""
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "FCM_ENABLED", True)
@@ -84,6 +90,7 @@ def use_transactional_callbacks_directly(monkeypatch):
 
 @pytest.fixture
 def mock_notification_firestore():
+    """Perform the mock notification firestore operation."""
     db = MagicMock()
     collection = MagicMock()
     document_ref = MagicMock()
@@ -93,9 +100,7 @@ def mock_notification_firestore():
     collection.document.return_value = document_ref
     outbox_collection.document.return_value = outbox_ref
     db.collection.side_effect = lambda name: (
-        outbox_collection
-        if name == "notification_outbox"
-        else collection
+        outbox_collection if name == "notification_outbox" else collection
     )
 
     with (
@@ -116,6 +121,7 @@ def mock_notification_firestore():
 
 
 def test_notification_document_id_is_deterministic():
+    """Verify notification document id is deterministic."""
     first = _notification_document_id(
         "student-123",
         "entry-123-joined",
@@ -130,6 +136,7 @@ def test_notification_document_id_is_deterministic():
 
 
 def test_notification_document_id_differs_between_users():
+    """Verify notification document id differs between users."""
     first = _notification_document_id(
         "student-123",
         "entry-123-joined",
@@ -143,6 +150,7 @@ def test_notification_document_id_differs_between_users():
 
 
 def test_serialize_notification():
+    """Verify serialize notification."""
     result = serialize_notification(
         "notification-123",
         make_notification_data(),
@@ -155,13 +163,15 @@ def test_serialize_notification():
 
 
 def test_create_notification():
+    """Verify create notification."""
     db, _, document_ref = None, None, None
 
-    with patch(
-        "app.modules.notifications.service.get_firestore_client"
-    ) as mock_client, patch(
-        "app.modules.notifications.service.firestore.SERVER_TIMESTAMP",
-        NOW,
+    with (
+        patch("app.modules.notifications.service.get_firestore_client") as mock_client,
+        patch(
+            "app.modules.notifications.service.firestore.SERVER_TIMESTAMP",
+            NOW,
+        ),
     ):
         db = MagicMock()
         collection = MagicMock()
@@ -173,9 +183,7 @@ def test_create_notification():
         collection.document.return_value = document_ref
         outbox_collection.document.return_value = outbox_ref
         db.collection.side_effect = lambda name: (
-            outbox_collection
-            if name == "notification_outbox"
-            else collection
+            outbox_collection if name == "notification_outbox" else collection
         )
 
         document_ref.get.side_effect = [
@@ -192,11 +200,13 @@ def test_create_notification():
 
 
 def test_create_notification_handles_duplicate_event():
-    with patch(
-        "app.modules.notifications.service.get_firestore_client"
-    ) as mock_client, patch(
-        "app.modules.notifications.service.firestore.SERVER_TIMESTAMP",
-        NOW,
+    """Verify create notification handles duplicate event."""
+    with (
+        patch("app.modules.notifications.service.get_firestore_client") as mock_client,
+        patch(
+            "app.modules.notifications.service.firestore.SERVER_TIMESTAMP",
+            NOW,
+        ),
     ):
         db = MagicMock()
         collection = MagicMock()
@@ -208,9 +218,7 @@ def test_create_notification_handles_duplicate_event():
         collection.document.return_value = document_ref
         outbox_collection.document.return_value = outbox_ref
         db.collection.side_effect = lambda name: (
-            outbox_collection
-            if name == "notification_outbox"
-            else collection
+            outbox_collection if name == "notification_outbox" else collection
         )
 
         document_ref.get.return_value = make_snapshot(
@@ -227,6 +235,7 @@ def test_create_notification_handles_duplicate_event():
 def test_create_notification_fails_when_document_missing(
     mock_notification_firestore,
 ):
+    """Verify create notification fails when document missing."""
     _, _, document_ref = mock_notification_firestore
 
     document_ref.get.return_value = make_snapshot(
@@ -238,9 +247,8 @@ def test_create_notification_fails_when_document_missing(
 
 
 def test_list_notifications():
-    with patch(
-        "app.modules.notifications.service.get_firestore_client"
-    ) as mock_client:
+    """Verify list notifications."""
+    with patch("app.modules.notifications.service.get_firestore_client") as mock_client:
         db = MagicMock()
         collection = MagicMock()
         query = MagicMock()
@@ -278,6 +286,7 @@ def test_list_notifications():
 
 @pytest.mark.parametrize("limit", [0, -1, 101])
 def test_list_notifications_rejects_invalid_limit(limit):
+    """Verify list notifications rejects invalid limit."""
     with pytest.raises(ValueError):
         list_notifications(
             user_id="student-123",
@@ -286,9 +295,8 @@ def test_list_notifications_rejects_invalid_limit(limit):
 
 
 def test_get_unread_notification_count():
-    with patch(
-        "app.modules.notifications.service.get_firestore_client"
-    ) as mock_client:
+    """Verify get unread notification count."""
+    with patch("app.modules.notifications.service.get_firestore_client") as mock_client:
         db = MagicMock()
         collection = MagicMock()
         query = MagicMock()
@@ -297,9 +305,7 @@ def test_get_unread_notification_count():
         db.collection.return_value = collection
         collection.where.return_value = query
         query.where.return_value = query
-        query.count.return_value.get.return_value = [
-            [MagicMock(value=2)]
-        ]
+        query.count.return_value.get.return_value = [[MagicMock(value=2)]]
 
         result = get_unread_notification_count("student-123")
 
@@ -314,11 +320,13 @@ def test_get_unread_notification_count():
 
 
 def test_mark_notification_as_read():
-    with patch(
-        "app.modules.notifications.service.get_firestore_client"
-    ) as mock_client, patch(
-        "app.modules.notifications.service.firestore.SERVER_TIMESTAMP",
-        NOW,
+    """Verify mark notification as read."""
+    with (
+        patch("app.modules.notifications.service.get_firestore_client") as mock_client,
+        patch(
+            "app.modules.notifications.service.firestore.SERVER_TIMESTAMP",
+            NOW,
+        ),
     ):
         db = MagicMock()
         collection = MagicMock()
@@ -348,9 +356,8 @@ def test_mark_notification_as_read():
 
 
 def test_mark_notification_as_read_rejects_other_users():
-    with patch(
-        "app.modules.notifications.service.get_firestore_client"
-    ) as mock_client:
+    """Verify mark notification as read rejects other users."""
+    with patch("app.modules.notifications.service.get_firestore_client") as mock_client:
         db = MagicMock()
         collection = MagicMock()
         document_ref = MagicMock()
@@ -373,9 +380,8 @@ def test_mark_notification_as_read_rejects_other_users():
 
 
 def test_mark_notification_as_read_rejects_missing_notification():
-    with patch(
-        "app.modules.notifications.service.get_firestore_client"
-    ) as mock_client:
+    """Verify mark notification as read rejects missing notification."""
+    with patch("app.modules.notifications.service.get_firestore_client") as mock_client:
         db = MagicMock()
         collection = MagicMock()
         document_ref = MagicMock()
@@ -396,9 +402,8 @@ def test_mark_notification_as_read_rejects_missing_notification():
 
 
 def test_mark_already_read_notification_does_not_update():
-    with patch(
-        "app.modules.notifications.service.get_firestore_client"
-    ) as mock_client:
+    """Verify mark already read notification does not update."""
+    with patch("app.modules.notifications.service.get_firestore_client") as mock_client:
         db = MagicMock()
         collection = MagicMock()
         document_ref = MagicMock()
@@ -422,11 +427,13 @@ def test_mark_already_read_notification_does_not_update():
 
 
 def test_mark_all_notifications_as_read():
-    with patch(
-        "app.modules.notifications.service.get_firestore_client"
-    ) as mock_client, patch(
-        "app.modules.notifications.service.firestore.SERVER_TIMESTAMP",
-        NOW,
+    """Verify mark all notifications as read."""
+    with (
+        patch("app.modules.notifications.service.get_firestore_client") as mock_client,
+        patch(
+            "app.modules.notifications.service.firestore.SERVER_TIMESTAMP",
+            NOW,
+        ),
     ):
         db = MagicMock()
         collection = MagicMock()
@@ -455,9 +462,8 @@ def test_mark_all_notifications_as_read():
 
 
 def test_mark_all_notifications_as_read_with_no_unread_items():
-    with patch(
-        "app.modules.notifications.service.get_firestore_client"
-    ) as mock_client:
+    """Verify mark all notifications as read with no unread items."""
+    with patch("app.modules.notifications.service.get_firestore_client") as mock_client:
         db = MagicMock()
         collection = MagicMock()
         query = MagicMock()
@@ -475,11 +481,9 @@ def test_mark_all_notifications_as_read_with_no_unread_items():
     db.batch.assert_not_called()
 
 
-
 def test_count_notifications_uses_firestore_aggregation():
-    with patch(
-        "app.modules.notifications.service.get_firestore_client"
-    ) as mock_client:
+    """Verify count notifications uses firestore aggregation."""
+    with patch("app.modules.notifications.service.get_firestore_client") as mock_client:
         db = MagicMock()
         collection = MagicMock()
         query = MagicMock()
@@ -489,9 +493,7 @@ def test_count_notifications_uses_firestore_aggregation():
         db.collection.return_value = collection
         collection.where.return_value = query
         query.count.return_value = aggregation
-        aggregation.get.return_value = [
-            [MagicMock(value=42)]
-        ]
+        aggregation.get.return_value = [[MagicMock(value=42)]]
 
         result = count_notifications("student-123")
 
@@ -506,11 +508,13 @@ def test_count_notifications_uses_firestore_aggregation():
 
 
 def test_mark_all_notifications_as_read_processes_multiple_batches():
-    with patch(
-        "app.modules.notifications.service.get_firestore_client"
-    ) as mock_client, patch(
-        "app.modules.notifications.service.firestore.SERVER_TIMESTAMP",
-        NOW,
+    """Verify mark all notifications as read processes multiple batches."""
+    with (
+        patch("app.modules.notifications.service.get_firestore_client") as mock_client,
+        patch(
+            "app.modules.notifications.service.firestore.SERVER_TIMESTAMP",
+            NOW,
+        ),
     ):
         db = MagicMock()
         collection = MagicMock()
@@ -524,13 +528,8 @@ def test_mark_all_notifications_as_read_processes_multiple_batches():
         query.where.return_value = query
         query.limit.return_value = query
 
-        first_page = [
-            make_snapshot(reference=MagicMock())
-            for _ in range(500)
-        ]
-        second_page = [
-            make_snapshot(reference=MagicMock())
-        ]
+        first_page = [make_snapshot(reference=MagicMock()) for _ in range(500)]
+        second_page = [make_snapshot(reference=MagicMock())]
 
         query.stream.side_effect = [
             first_page,
@@ -560,6 +559,7 @@ def test_mark_all_notifications_as_read_processes_multiple_batches():
 def test_create_notification_with_status_new_event(
     mock_notification_firestore,
 ):
+    """Verify create notification with status new event."""
     db, _, document_ref = mock_notification_firestore
     outbox_ref = db.collection("notification_outbox").document.return_value
 
@@ -569,9 +569,7 @@ def test_create_notification_with_status_new_event(
     ]
     outbox_ref.get.return_value = make_snapshot(exists=False)
 
-    notification, created = create_notification_with_status(
-        make_notification_input()
-    )
+    notification, created = create_notification_with_status(make_notification_input())
 
     assert notification["type"] == "QUEUE_JOINED"
     assert created is True
@@ -581,6 +579,7 @@ def test_create_notification_with_status_new_event(
 def test_create_notification_with_status_duplicate_event(
     mock_notification_firestore,
 ):
+    """Verify create notification with status duplicate event."""
     db, _, document_ref = mock_notification_firestore
     outbox_ref = db.collection("notification_outbox").document.return_value
 
@@ -589,9 +588,7 @@ def test_create_notification_with_status_duplicate_event(
     )
     outbox_ref.get.return_value = make_snapshot(exists=True)
 
-    notification, created = create_notification_with_status(
-        make_notification_input()
-    )
+    notification, created = create_notification_with_status(make_notification_input())
 
     assert notification["id"] == "notification-123"
     assert created is False
@@ -599,6 +596,7 @@ def test_create_notification_with_status_duplicate_event(
 
 
 def test_create_notification_safely_push_disabled_keeps_in_app_notification():
+    """Verify create notification safely push disabled keeps in app notification."""
     notification = make_notification_data()
     notification["id"] = "notification-123"
 
@@ -625,6 +623,7 @@ def test_create_notification_safely_push_disabled_keeps_in_app_notification():
 
 
 def test_create_notification_safely_disabled_type_keeps_in_app_notification():
+    """Verify create notification safely disabled type keeps in app notification."""
     notification = make_notification_data()
     notification["id"] = "notification-123"
 
@@ -651,6 +650,7 @@ def test_create_notification_safely_disabled_type_keeps_in_app_notification():
 
 
 def test_create_notification_safely_defers_push_to_outbox_worker():
+    """Verify create notification safely defers push to outbox worker."""
     notification = make_notification_data()
     notification["id"] = "notification-123"
 
@@ -670,6 +670,7 @@ def test_create_notification_safely_defers_push_to_outbox_worker():
 
 
 def test_create_notification_safely_lookup_failure_suppresses_push():
+    """Verify create notification safely lookup failure suppresses push."""
     notification = make_notification_data()
     notification["id"] = "notification-123"
 
@@ -689,6 +690,7 @@ def test_create_notification_safely_lookup_failure_suppresses_push():
 
 
 def test_create_notification_safely_skips_push_for_duplicate():
+    """Verify create notification safely skips push for duplicate."""
     with (
         patch(
             "app.modules.notifications.service.create_notification_with_status",
@@ -698,9 +700,7 @@ def test_create_notification_safely_skips_push_for_duplicate():
             "app.modules.notifications.service.send_push_notification",
         ) as mock_push,
     ):
-        result = create_notification_safely(
-            make_notification_input()
-        )
+        result = create_notification_safely(make_notification_input())
 
     assert result["type"] == "QUEUE_JOINED"
     mock_create.assert_called_once()
@@ -708,6 +708,7 @@ def test_create_notification_safely_skips_push_for_duplicate():
 
 
 def test_create_notification_safely_handles_creation_failure():
+    """Verify create notification safely handles creation failure."""
     with (
         patch(
             "app.modules.notifications.service.create_notification_with_status",
@@ -720,21 +721,17 @@ def test_create_notification_safely_handles_creation_failure():
             "app.modules.notifications.service.logger.exception",
         ) as mock_logger,
     ):
-        result = create_notification_safely(
-            make_notification_input()
-        )
+        result = create_notification_safely(make_notification_input())
 
     assert result is None
     mock_push.assert_not_called()
     mock_logger.assert_called_once()
 
 
-
-
-
 def test_get_notification_preferences_returns_defaults(
     mock_notification_firestore,
 ):
+    """Verify get notification preferences returns defaults."""
     _, _, document_ref = mock_notification_firestore
     document_ref.get.return_value.exists = False
 
@@ -749,6 +746,7 @@ def test_get_notification_preferences_returns_defaults(
 def test_get_notification_preferences_merges_stored_settings(
     mock_notification_firestore,
 ):
+    """Verify get notification preferences merges stored settings."""
     _, _, document_ref = mock_notification_firestore
     document_ref.get.return_value.exists = True
     document_ref.get.return_value.to_dict.return_value = {
@@ -768,6 +766,7 @@ def test_get_notification_preferences_merges_stored_settings(
 def test_update_notification_preferences_preserves_other_settings(
     mock_notification_firestore,
 ):
+    """Verify update notification preferences preserves other settings."""
     _, _, document_ref = mock_notification_firestore
     document_ref.get.return_value.exists = True
     document_ref.get.return_value.to_dict.return_value = {

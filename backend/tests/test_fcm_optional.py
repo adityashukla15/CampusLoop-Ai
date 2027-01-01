@@ -1,3 +1,5 @@
+"""Provide test fcm optional functionality and tests."""
+
 import asyncio
 import os
 import subprocess
@@ -18,16 +20,19 @@ from app.workers import notification_outbox_worker as worker
 
 
 def test_fcm_defaults_to_disabled():
+    """Verify fcm defaults to disabled."""
     assert Settings(APP_ENV="development", _env_file=None).FCM_ENABLED is False
 
 
 def test_disabled_provider_does_not_import_firebase_admin(monkeypatch):
+    """Verify disabled provider does not import firebase admin."""
     import builtins
 
     monkeypatch.setattr(settings, "FCM_ENABLED", False)
     original_import = builtins.__import__
 
     def reject_firebase_admin(name, *args, **kwargs):
+        """Perform the reject firebase admin operation."""
         if name == "firebase_admin" or name.startswith("firebase_admin."):
             raise AssertionError("Firebase Admin must not be imported.")
         return original_import(name, *args, **kwargs)
@@ -40,12 +45,14 @@ def test_disabled_provider_does_not_import_firebase_admin(monkeypatch):
 def test_enabled_provider_reports_missing_optional_sdk_without_startup_failure(
     monkeypatch,
 ):
+    """Verify enabled provider reports missing optional sdk without startup failure."""
     import builtins
 
     monkeypatch.setattr(settings, "FCM_ENABLED", True)
     original_import = builtins.__import__
 
     def reject_firebase_admin(name, *args, **kwargs):
+        """Perform the reject firebase admin operation."""
         if name == "firebase_admin" or name.startswith("firebase_admin."):
             raise ModuleNotFoundError("optional SDK unavailable")
         return original_import(name, *args, **kwargs)
@@ -56,6 +63,7 @@ def test_enabled_provider_reports_missing_optional_sdk_without_startup_failure(
 
 
 def test_disabled_postgres_outbox_does_not_access_database(monkeypatch):
+    """Verify disabled postgres outbox does not access database."""
     monkeypatch.setattr(settings, "FCM_ENABLED", False)
     monkeypatch.setattr(settings, "WEB_PUSH_ENABLED", False)
     monkeypatch.setattr(
@@ -82,6 +90,7 @@ def test_disabled_postgres_outbox_does_not_access_database(monkeypatch):
 
 
 def test_disabled_worker_waits_without_calling_processor(monkeypatch, caplog):
+    """Verify disabled worker waits without calling processor."""
     monkeypatch.setattr(settings, "FCM_ENABLED", False)
     monkeypatch.setattr(settings, "WEB_PUSH_ENABLED", False)
     stop_event = Event()
@@ -98,6 +107,7 @@ def test_disabled_worker_waits_without_calling_processor(monkeypatch, caplog):
 
 
 def test_core_api_starts_without_firebase_admin_or_firebase_configuration():
+    """Verify core api starts without firebase admin or firebase configuration."""
     backend_dir = os.path.dirname(os.path.dirname(__file__))
     env = {
         "PATH": os.environ.get("PATH", ""),

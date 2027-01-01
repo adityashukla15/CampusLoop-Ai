@@ -1,4 +1,5 @@
-﻿
+"""Provide campuses application functionality."""
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.firestore_pagination import InvalidPaginationCursorError
@@ -43,10 +44,9 @@ def create_new_campus(
     campus_data: CampusCreate,
     campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
 ):
+    """Create new campus."""
     try:
-        return create_campus(
-            campus_data.model_dump()
-        )
+        return create_campus(campus_data.model_dump())
     except CampusCodeAlreadyExistsError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -67,9 +67,8 @@ def get_all_campuses(
     start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
-    is_admin = (
-        campus_user["profile"].get("role") == UserRole.ADMIN.value
-    )
+    """Return all campuses."""
+    is_admin = campus_user["profile"].get("role") == UserRole.ADMIN.value
 
     try:
         options = {
@@ -94,6 +93,7 @@ def get_campus_by_id(
     campus_id: str,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return campus by id."""
     campus = get_campus(campus_id)
 
     if campus is None:
@@ -105,9 +105,7 @@ def get_campus_by_id(
             },
         )
 
-    is_admin = (
-        campus_user["profile"].get("role") == UserRole.ADMIN.value
-    )
+    is_admin = campus_user["profile"].get("role") == UserRole.ADMIN.value
 
     if not campus["is_active"] and not is_admin:
         raise HTTPException(
@@ -131,6 +129,7 @@ def update_existing_campus(
     campus_data: CampusUpdate,
     campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
 ):
+    """Update existing campus."""
     updates = campus_data.model_dump(exclude_unset=True)
 
     try:
@@ -165,6 +164,7 @@ def assign_campus_member(
     uid: str,
     campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
 ):
+    """Perform the assign campus member operation."""
     try:
         return assign_user_to_campus(
             campus_id=campus_id,

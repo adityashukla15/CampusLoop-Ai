@@ -1,4 +1,6 @@
-﻿from datetime import datetime, timezone
+"""Provide announcements application functionality."""
+
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
@@ -44,6 +46,7 @@ MANAGER_DEPENDENCY = require_roles(
 
 
 def get_campus_id(campus_user: dict) -> str:
+    """Return campus id."""
     campus_id = campus_user["profile"].get("campusId")
     if not campus_id:
         raise HTTPException(
@@ -57,14 +60,17 @@ def get_campus_id(campus_user: dict) -> str:
 
 
 def get_uid(campus_user: dict) -> str:
+    """Return uid."""
     return campus_user["firebase_user"]["uid"]
 
 
 def get_role(campus_user: dict) -> str:
+    """Return role."""
     return campus_user["profile"].get("role")
 
 
 def map_announcement_error(exc: Exception):
+    """Perform the map announcement error operation."""
     if isinstance(exc, AnnouncementNotFoundError):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -123,6 +129,7 @@ def create_new_announcement(
     payload: AnnouncementCreate,
     campus_user: dict = Depends(MANAGER_DEPENDENCY),
 ):
+    """Create new announcement."""
     try:
         return create_announcement(
             campus_user,
@@ -144,18 +151,18 @@ def get_campus_announcements(
     start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return campus announcements."""
     campus_id = get_campus_id(campus_user)
     role = get_role(campus_user)
 
     # ADMIN has campus-wide visibility; audience targeting applies to
     # STUDENT, FACULTY, and STAFF feeds only.
-    audience_role = (
-        None
-        if role == UserRole.ADMIN.value
-        else role
-    )
+    audience_role = None if role == UserRole.ADMIN.value else role
 
-    if audience_role not in {item.value for item in AudienceRole} and audience_role is not None:
+    if (
+        audience_role not in {item.value for item in AudienceRole}
+        and audience_role is not None
+    ):
         return []
 
     try:
@@ -182,6 +189,7 @@ def retrieve_announcement(
     announcement_id: str,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Perform the retrieve announcement operation."""
     campus_id = get_campus_id(campus_user)
     uid = get_uid(campus_user)
     role = get_role(campus_user)
@@ -228,9 +236,8 @@ def retrieve_announcement(
             )
         return announcement
 
-    can_view_unpublished = (
-        is_manager
-        and (is_admin or announcement["created_by"] == uid)
+    can_view_unpublished = is_manager and (
+        is_admin or announcement["created_by"] == uid
     )
 
     if not can_view_unpublished:
@@ -255,6 +262,7 @@ def update_existing_announcement(
     payload: AnnouncementUpdate,
     campus_user: dict = Depends(MANAGER_DEPENDENCY),
 ):
+    """Update existing announcement."""
     try:
         return update_announcement(
             announcement_id,
@@ -280,6 +288,7 @@ def publish_existing_announcement(
     announcement_id: str,
     campus_user: dict = Depends(MANAGER_DEPENDENCY),
 ):
+    """Perform the publish existing announcement operation."""
     try:
         return publish_announcement(
             announcement_id,
@@ -304,6 +313,7 @@ def archive_existing_announcement(
     announcement_id: str,
     campus_user: dict = Depends(MANAGER_DEPENDENCY),
 ):
+    """Perform the archive existing announcement operation."""
     try:
         return archive_announcement(
             announcement_id,

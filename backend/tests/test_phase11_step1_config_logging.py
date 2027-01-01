@@ -1,3 +1,5 @@
+"""Provide test phase11 step1 config logging functionality and tests."""
+
 import io
 import json
 import logging
@@ -16,6 +18,7 @@ from app.core.logging_config import configure_logging, redact_sensitive
 
 
 def production_settings(**values):
+    """Perform the production settings operation."""
     configuration = {
         "APP_ENV": "production",
         "DATABASE_URL": "postgresql+asyncpg://localhost/campusloop",
@@ -37,6 +40,7 @@ def production_settings(**values):
 
 
 def test_development_configuration_defaults():
+    """Verify development configuration defaults."""
     settings = Settings(
         APP_ENV="development",
         DEBUG=None,
@@ -50,6 +54,7 @@ def test_development_configuration_defaults():
 
 
 def test_testing_configuration_disables_debug():
+    """Verify testing configuration disables debug."""
     settings = Settings(
         APP_ENV="testing",
         DEBUG=True,
@@ -61,6 +66,7 @@ def test_testing_configuration_disables_debug():
 
 
 def test_production_configuration_defaults_debug_disabled():
+    """Verify production configuration defaults debug disabled."""
     settings = production_settings(DEBUG=None)
 
     assert settings.DEBUG is False
@@ -69,6 +75,7 @@ def test_production_configuration_defaults_debug_disabled():
 
 
 def test_development_rejects_wildcard_cors_origin():
+    """Verify development rejects wildcard cors origin."""
     with pytest.raises(ValidationError, match="exact HTTP or HTTPS origins"):
         Settings(
             APP_ENV="development",
@@ -78,27 +85,29 @@ def test_development_rejects_wildcard_cors_origin():
 
 
 def test_production_rejects_explicit_debug():
+    """Verify production rejects explicit debug."""
     with pytest.raises(ValidationError, match="DEBUG must be false"):
         production_settings(DEBUG=True)
 
 
 def test_invalid_environment_is_rejected():
+    """Verify invalid environment is rejected."""
     with pytest.raises(ValidationError):
         Settings(APP_ENV="staging", _env_file=None)
 
 
 def test_production_accepts_exact_https_preview_origins():
+    """Verify production accepts exact https preview origins."""
     settings = production_settings(
         CORS_ORIGINS=["https://campus-loop.example.com"],
         CORS_PREVIEW_ORIGINS=["https://campus-loop-preview.vercel.app"],
     )
 
-    assert settings.CORS_PREVIEW_ORIGINS == [
-        "https://campus-loop-preview.vercel.app"
-    ]
+    assert settings.CORS_PREVIEW_ORIGINS == ["https://campus-loop-preview.vercel.app"]
 
 
 def test_production_rejects_insecure_preview_origins():
+    """Verify production rejects insecure preview origins."""
     with pytest.raises(ValidationError, match="HTTPS origins"):
         production_settings(
             CORS_ORIGINS=["https://campus-loop.example.com"],
@@ -107,6 +116,7 @@ def test_production_rejects_insecure_preview_origins():
 
 
 def test_production_configuration_does_not_require_firebase_project():
+    """Verify production configuration does not require firebase project."""
     configured = production_settings()
 
     assert configured.FIREBASE_PROJECT_ID is None
@@ -116,6 +126,7 @@ def test_production_configuration_does_not_require_firebase_project():
 def test_production_notification_worker_can_be_disabled_without_firebase_or_api_secrets(
     monkeypatch,
 ):
+    """Verify production notification worker can be disabled without firebase or api secrets."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
     monkeypatch.delenv("DEVELOPMENT_DATABASE_URL", raising=False)
@@ -133,6 +144,7 @@ def test_production_notification_worker_can_be_disabled_without_firebase_or_api_
 def test_production_notification_worker_requires_database_when_fcm_is_enabled(
     monkeypatch,
 ):
+    """Verify production notification worker requires database when fcm is enabled."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
     monkeypatch.delenv("DEVELOPMENT_DATABASE_URL", raising=False)
@@ -156,6 +168,7 @@ def test_production_notification_worker_requires_database_when_fcm_is_enabled(
     ],
 )
 def test_production_rejects_non_https_or_non_origin_cors_values(origin):
+    """Verify production rejects non https or non origin cors values."""
     with pytest.raises(ValidationError, match="HTTPS origins"):
         production_settings(CORS_ORIGINS=[origin])
 
@@ -171,11 +184,13 @@ def test_production_rejects_non_https_or_non_origin_cors_values(origin):
 def test_production_rejects_firebase_emulator_configuration(
     emulator_configuration,
 ):
+    """Verify production rejects firebase emulator configuration."""
     with pytest.raises(ValidationError, match="emulators"):
         production_settings(**emulator_configuration)
 
 
 def test_adc_configuration(monkeypatch):
+    """Verify adc configuration."""
     get_firebase_app.cache_clear()
     settings_values = production_settings(
         FIREBASE_PROJECT_ID="example-project",
@@ -204,6 +219,7 @@ def test_adc_configuration(monkeypatch):
 
 
 def test_existing_firebase_app_rejects_project_mismatch():
+    """Verify existing firebase app rejects project mismatch."""
     get_firebase_app.cache_clear()
     settings_values = production_settings(
         FIREBASE_PROJECT_ID="configured-project",
@@ -223,6 +239,7 @@ def test_existing_firebase_app_rejects_project_mismatch():
 
 
 def test_service_account_project_mismatch_fails_clearly():
+    """Verify service account project mismatch fails clearly."""
     get_firebase_app.cache_clear()
     settings_values = production_settings(
         FIREBASE_PROJECT_ID="configured-project",
@@ -243,6 +260,7 @@ def test_service_account_project_mismatch_fails_clearly():
 
 
 def test_invalid_service_account_json_fails_clearly_without_secrets():
+    """Verify invalid service account json fails clearly without secrets."""
     get_firebase_app.cache_clear()
     settings_values = production_settings(
         FIREBASE_PROJECT_ID="configured-project",
@@ -262,6 +280,7 @@ def test_invalid_service_account_json_fails_clearly_without_secrets():
 
 
 def test_missing_adc_configuration_fails_clearly():
+    """Verify missing adc configuration fails clearly."""
     get_firebase_app.cache_clear()
     settings_values = production_settings(
         FIREBASE_PROJECT_ID="example-project",
@@ -280,6 +299,7 @@ def test_missing_adc_configuration_fails_clearly():
 
 
 def test_explicit_service_account_configuration(tmp_path: Path):
+    """Verify explicit service account configuration."""
     get_firebase_app.cache_clear()
     credential_file = tmp_path / "firebase.json"
     credential_file.write_text("{}", encoding="utf-8")
@@ -312,6 +332,7 @@ def test_explicit_service_account_configuration(tmp_path: Path):
 
 
 def test_emulator_configuration_uses_anonymous_credentials():
+    """Verify emulator configuration uses anonymous credentials."""
     get_firebase_app.cache_clear()
     settings_values = Settings(
         APP_ENV="testing",
@@ -339,6 +360,7 @@ def test_emulator_configuration_uses_anonymous_credentials():
 
 
 def test_production_logging_is_json(monkeypatch):
+    """Verify production logging is json."""
     stream = io.StringIO()
     monkeypatch.setattr("app.core.logging_config.sys.stderr", stream)
 
@@ -352,6 +374,7 @@ def test_production_logging_is_json(monkeypatch):
 
 
 def test_development_logging_is_readable(monkeypatch):
+    """Verify development logging is readable."""
     stream = io.StringIO()
     monkeypatch.setattr("app.core.logging_config.sys.stderr", stream)
 
@@ -365,6 +388,7 @@ def test_development_logging_is_readable(monkeypatch):
 
 
 def test_json_exception_logging(monkeypatch):
+    """Verify json exception logging."""
     stream = io.StringIO()
     monkeypatch.setattr("app.core.logging_config.sys.stderr", stream)
 
@@ -381,24 +405,25 @@ def test_json_exception_logging(monkeypatch):
 
 
 def test_sensitive_values_are_redacted():
+    """Verify sensitive values are redacted."""
     assert redact_sensitive("Bearer secret-token") == "Bearer [REDACTED]"
     assert redact_sensitive({"password": "open sesame"})["password"] == "[REDACTED]"
     assert redact_sensitive({"api_key": "abc"})["api_key"] == "[REDACTED]"
 
 
 def test_sensitive_assignment_values_are_redacted():
+    """Verify sensitive assignment values are redacted."""
     assert redact_sensitive("password=abc token: secret-value") == (
         "password=[REDACTED] token: [REDACTED]"
     )
-    assert redact_sensitive('"fcm_token":"private-value"') == (
-        '"fcm_token":[REDACTED]'
-    )
+    assert redact_sensitive('"fcm_token":"private-value"') == ('"fcm_token":[REDACTED]')
     assert redact_sensitive("device_id=device-123 event_id=event-456") == (
         "device_id=[REDACTED] event_id=[REDACTED]"
     )
 
 
 def test_development_exception_logging_redacts_credentials(monkeypatch):
+    """Verify development exception logging redacts credentials."""
     stream = io.StringIO()
     monkeypatch.setattr("app.core.logging_config.sys.stderr", stream)
     configure_logging(app_env="development", log_level="ERROR")
@@ -414,6 +439,7 @@ def test_development_exception_logging_redacts_credentials(monkeypatch):
 
 
 def test_logging_configuration_has_no_duplicate_handlers(monkeypatch):
+    """Verify logging configuration has no duplicate handlers."""
     stream = io.StringIO()
     monkeypatch.setattr("app.core.logging_config.sys.stderr", stream)
 

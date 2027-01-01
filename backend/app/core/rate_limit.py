@@ -1,3 +1,5 @@
+"""Provide rate limit application functionality."""
+
 import math
 import threading
 import time
@@ -13,6 +15,8 @@ from app.core.config import settings
 
 @dataclass(frozen=True)
 class RateLimitPolicy:
+    """Represent RateLimitPolicy data and behavior."""
+
     name: str
     requests: int
     window_seconds: int
@@ -20,6 +24,8 @@ class RateLimitPolicy:
 
 @dataclass(frozen=True)
 class RateLimitDecision:
+    """Represent RateLimitDecision data and behavior."""
+
     allowed: bool
     limit: int
     remaining: int
@@ -53,11 +59,11 @@ class InMemoryRateLimiter:
         self._checks = 0
 
     def _remove_expired(self, now: float) -> None:
+        """Remove expired."""
         expired_keys = [
             key
             for key, (entry_window, timestamps) in self._entries.items()
-            if not timestamps
-            or timestamps[-1] <= now - entry_window
+            if not timestamps or timestamps[-1] <= now - entry_window
         ]
         for key in expired_keys:
             del self._entries[key]
@@ -67,6 +73,7 @@ class InMemoryRateLimiter:
         policy: RateLimitPolicy,
         identity: str,
     ) -> RateLimitDecision:
+        """Perform the check operation."""
         if policy.requests < 1 or policy.window_seconds < 1:
             raise ValueError("Rate-limit policies must be positive.")
         if not identity:
@@ -96,9 +103,7 @@ class InMemoryRateLimiter:
             if timestamps is not None and len(timestamps) >= policy.requests:
                 retry_after = max(
                     1,
-                    math.ceil(
-                        timestamps[0] + policy.window_seconds - now
-                    ),
+                    math.ceil(timestamps[0] + policy.window_seconds - now),
                 )
                 return RateLimitDecision(
                     allowed=False,
@@ -134,9 +139,7 @@ class InMemoryRateLimiter:
             timestamps.append(now)
             reset_after = max(
                 1,
-                math.ceil(
-                    timestamps[0] + policy.window_seconds - now
-                ),
+                math.ceil(timestamps[0] + policy.window_seconds - now),
             )
             return RateLimitDecision(
                 allowed=True,
@@ -147,11 +150,13 @@ class InMemoryRateLimiter:
             )
 
     def clear(self) -> None:
+        """Perform the clear operation."""
         with self._lock:
             self._entries.clear()
             self._checks = 0
 
     def cleanup(self) -> None:
+        """Perform the cleanup operation."""
         now = self._clock()
         with self._lock:
             self._remove_expired(now)
@@ -184,6 +189,7 @@ WRITE_POLICY = RateLimitPolicy(
 
 
 def _identity_from_user(user: Any) -> str:
+    """Perform the identity from user operation."""
     if isinstance(user, dict):
         firebase_user = user.get("firebase_user")
         if isinstance(firebase_user, dict) and firebase_user.get("uid"):
@@ -202,6 +208,7 @@ def _identity_from_user(user: Any) -> str:
 def _client_ip(request: Request) -> str:
     # Forwarded headers are deliberately ignored unless a trusted proxy layer
     # is explicitly configured outside this application.
+    """Perform the client ip operation."""
     if request.client is None or not request.client.host:
         return "unknown"
     return request.client.host
@@ -211,6 +218,7 @@ def _enforce_limit(
     policy: RateLimitPolicy,
     identity: str,
 ) -> RateLimitDecision:
+    """Perform the enforce limit operation."""
     decision = rate_limiter.check(policy, identity)
     if not decision.allowed:
         raise HTTPException(
@@ -238,10 +246,12 @@ def rate_limit_dependency(
     """Create a FastAPI dependency keyed by verified UID or socket IP."""
 
     if identity_dependency is None:
+
         async def enforce_by_ip(
             request: Request,
             response: Response,
         ) -> None:
+            """Perform the enforce by ip operation."""
             if settings.RATE_LIMIT_ENABLED:
                 decision = _enforce_limit(policy, _client_ip(request))
                 _set_rate_limit_headers(response, decision)
@@ -253,6 +263,7 @@ def rate_limit_dependency(
         response: Response,
         user: Any = Depends(identity_dependency),
     ) -> None:
+        """Perform the enforce by user operation."""
         if settings.RATE_LIMIT_ENABLED:
             decision = _enforce_limit(policy, _identity_from_user(user))
             _set_rate_limit_headers(response, decision)
@@ -265,6 +276,7 @@ def _set_rate_limit_headers(
     response: Response,
     decision: RateLimitDecision,
 ) -> None:
+    """Perform the set rate limit headers operation."""
     response.headers["X-RateLimit-Limit"] = str(decision.limit)
     response.headers["X-RateLimit-Remaining"] = str(decision.remaining)
     response.headers["X-RateLimit-Reset"] = str(

@@ -1,3 +1,5 @@
+"""Provide test postgres models functionality and tests."""
+
 import asyncio
 import os
 from pathlib import Path
@@ -28,6 +30,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def alembic_config() -> Config:
+    """Perform the alembic config operation."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("sqlalchemy.url", DATABASE_URL)
     config.attributes["configure_logger"] = False
@@ -35,6 +38,7 @@ def alembic_config() -> Config:
 
 
 def test_latest_migration_has_one_head_and_declares_reversal():
+    """Verify latest migration has one head and declares reversal."""
     config = alembic_config()
     scripts = ScriptDirectory.from_config(config)
 
@@ -46,20 +50,39 @@ def test_latest_migration_has_one_head_and_declares_reversal():
 
 
 def test_phase2_metadata_contains_expected_tables():
+    """Verify phase2 metadata contains expected tables."""
     expected = {
-        "users", "campuses", "campus_assignments", "auth_sessions",
-        "refresh_tokens", "queues", "queue_entries", "queue_counters",
-        "lost_found_reports", "lost_found_images", "lost_found_claims",
-        "lost_found_matches", "announcements", "events", "event_registrations",
-        "notifications", "notification_preferences", "user_devices",
+        "users",
+        "campuses",
+        "campus_assignments",
+        "auth_sessions",
+        "refresh_tokens",
+        "queues",
+        "queue_entries",
+        "queue_counters",
+        "lost_found_reports",
+        "lost_found_images",
+        "lost_found_claims",
+        "lost_found_matches",
+        "announcements",
+        "events",
+        "event_registrations",
+        "notifications",
+        "notification_preferences",
+        "user_devices",
         "password_reset_tokens",
-        "notification_outbox", "notification_deliveries", "audit_logs",
+        "notification_outbox",
+        "notification_deliveries",
+        "audit_logs",
     }
     assert expected.issubset(set(Base.metadata.tables))
 
 
 def test_disposable_postgres_schema_and_unique_queue_entry_constraint():
+    """Verify disposable postgres schema and unique queue entry constraint."""
+
     async def exercise():
+        """Perform the exercise operation."""
         engine = create_async_engine(DATABASE_URL, pool_pre_ping=True)
         factory = async_sessionmaker(engine, expire_on_commit=False)
 
@@ -147,7 +170,10 @@ def test_disposable_postgres_schema_and_unique_queue_entry_constraint():
 
 
 def test_disposable_postgres_checks_event_capacity_and_registered_count():
+    """Verify disposable postgres checks event capacity and registered count."""
+
     async def exercise():
+        """Perform the exercise operation."""
         engine = create_async_engine(DATABASE_URL, pool_pre_ping=True)
         factory = async_sessionmaker(engine, expire_on_commit=False)
 
@@ -178,7 +204,11 @@ def test_disposable_postgres_checks_event_capacity_and_registered_count():
                         :campus_id, NOW(), NOW()
                     )
                 """),
-                {"user_id": user_id, "campus_id": campus_id, "email": f"event-{uuid4().hex}@example.test"},
+                {
+                    "user_id": user_id,
+                    "campus_id": campus_id,
+                    "email": f"event-{uuid4().hex}@example.test",
+                },
             )
 
             with pytest.raises(IntegrityError):

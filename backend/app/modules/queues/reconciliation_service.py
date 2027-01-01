@@ -1,3 +1,5 @@
+"""Provide reconciliation service application functionality."""
+
 from typing import Any
 
 from firebase_admin import firestore
@@ -16,28 +18,31 @@ QUEUE_AUDIT_COLLECTION = "queue_audit_logs"
 
 
 class QueueCounterReconciliationError(Exception):
+    """Represent QueueCounterReconciliationError data and behavior."""
+
     pass
 
 
-class QueueCounterReconciliationNotFoundError(
-    QueueCounterReconciliationError
-):
+class QueueCounterReconciliationNotFoundError(QueueCounterReconciliationError):
+    """Represent QueueCounterReconciliationNotFoundError data and behavior."""
+
     pass
 
 
-class QueueCounterReconciliationPermissionError(
-    QueueCounterReconciliationError
-):
+class QueueCounterReconciliationPermissionError(QueueCounterReconciliationError):
+    """Represent QueueCounterReconciliationPermissionError data and behavior."""
+
     pass
 
 
-class QueueCounterReconciliationConflictError(
-    QueueCounterReconciliationError
-):
+class QueueCounterReconciliationConflictError(QueueCounterReconciliationError):
+    """Represent QueueCounterReconciliationConflictError data and behavior."""
+
     pass
 
 
 def _non_negative_int(value: Any) -> int | None:
+    """Perform the non negative int operation."""
     if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
         return value
     return None
@@ -52,10 +57,7 @@ def reconcile_queue_counters(
     """Report or explicitly repair the bounded counters for one queue."""
 
     profile = campus_user.get("profile") or {}
-    if (
-        profile.get("role") != "ADMIN"
-        or profile.get("status") != "ACTIVE"
-    ):
+    if profile.get("role") != "ADMIN" or profile.get("status") != "ACTIVE":
         raise QueueCounterReconciliationPermissionError(
             "Only active administrators can reconcile queue counters."
         )
@@ -71,18 +73,12 @@ def reconcile_queue_counters(
     counter_ref = db.collection(QUEUE_COUNTERS_COLLECTION).document(queue_id)
     queue_snapshot = queue_ref.get()
     if not queue_snapshot.exists:
-        raise QueueCounterReconciliationNotFoundError(
-            "Queue does not exist."
-        )
+        raise QueueCounterReconciliationNotFoundError("Queue does not exist.")
 
     counter_snapshot = counter_ref.get()
     counter_data = counter_snapshot.to_dict() if counter_snapshot.exists else {}
-    stored_active_count = _non_negative_int(
-        counter_data.get("activeCount")
-    )
-    stored_last_token_number = _non_negative_int(
-        counter_data.get("lastTokenNumber")
-    )
+    stored_active_count = _non_negative_int(counter_data.get("activeCount"))
+    stored_last_token_number = _non_negative_int(counter_data.get("lastTokenNumber"))
 
     entries = list(
         db.collection(QUEUE_ENTRIES_COLLECTION)
@@ -102,9 +98,8 @@ def reconcile_queue_counters(
         tokens = [
             token
             for entry in inspected_entries
-            if (token := _non_negative_int(
-                (entry.to_dict() or {}).get("tokenNumber")
-            )) is not None
+            if (token := _non_negative_int((entry.to_dict() or {}).get("tokenNumber")))
+            is not None
         ]
         highest_token_number = max(tokens, default=0)
         needs_repair = (
@@ -126,11 +121,10 @@ def reconcile_queue_counters(
 
         @firestore.transactional
         def repair_transaction(transaction):
+            """Perform the repair transaction operation."""
             current_counter = counter_ref.get(transaction=transaction)
             current_update_time = (
-                current_counter.update_time
-                if current_counter.exists
-                else None
+                current_counter.update_time if current_counter.exists else None
             )
             if (
                 current_counter.exists != counter_snapshot.exists
@@ -140,17 +134,9 @@ def reconcile_queue_counters(
                     "Queue counter changed during reconciliation; rerun the report."
                 )
 
-            current_data = (
-                current_counter.to_dict()
-                if current_counter.exists
-                else {}
-            )
-            current_active_count = _non_negative_int(
-                current_data.get("activeCount")
-            )
-            current_last_token = _non_negative_int(
-                current_data.get("lastTokenNumber")
-            )
+            current_data = current_counter.to_dict() if current_counter.exists else {}
+            current_active_count = _non_negative_int(current_data.get("activeCount"))
+            current_last_token = _non_negative_int(current_data.get("lastTokenNumber"))
             if (
                 current_active_count != stored_active_count
                 or current_last_token != stored_last_token_number

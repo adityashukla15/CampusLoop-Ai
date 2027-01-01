@@ -1,9 +1,13 @@
-﻿from datetime import date
+"""Provide analytics schemas application functionality."""
+
+from datetime import date
 
 from pydantic import BaseModel, Field
 
 
 class QueueDailyAnalytics(BaseModel):
+    """Represent QueueDailyAnalytics data and behavior."""
+
     date: date
     total_entries: int = Field(ge=0)
     completed_count: int = Field(ge=0)
@@ -13,6 +17,8 @@ class QueueDailyAnalytics(BaseModel):
 
 
 class QueueAnalyticsResponse(BaseModel):
+    """Represent QueueAnalyticsResponse data and behavior."""
+
     queue_id: str
     campus_id: str
     period_days: int = Field(ge=1, le=90)

@@ -1,3 +1,5 @@
+"""Provide base application functionality."""
+
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
@@ -17,6 +19,8 @@ NAMING_CONVENTION = {
 
 
 class TimestampMixin:
+    """Represent TimestampMixin data and behavior."""
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
@@ -31,4 +35,6 @@ class TimestampMixin:
 
 
 class UUIDMixin:
+    """Represent UUIDMixin data and behavior."""
+
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)

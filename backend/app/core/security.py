@@ -1,4 +1,6 @@
-﻿from typing import Any
+"""Provide security application functionality."""
+
+from typing import Any
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -14,6 +16,7 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def authentication_error(code: str, message: str) -> HTTPException:
+    """Perform the authentication error operation."""
     return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail={
@@ -71,9 +74,7 @@ def get_current_user(
             **decoded_token,
             "uid": uid,
             "email": decoded_token.get("email"),
-            "email_verified": bool(
-                decoded_token.get("email_verified", False)
-            ),
+            "email_verified": bool(decoded_token.get("email_verified", False)),
         }
 
     except auth.ExpiredIdTokenError:
@@ -123,7 +124,6 @@ def get_current_user(
                 "message": "Authentication service is not configured.",
             },
         ) from None
-
 
 
 def get_active_campus_user(
@@ -179,6 +179,7 @@ def require_roles(*allowed_roles: UserRole):
     def role_checker(
         campus_user: dict[str, Any] = Depends(get_active_campus_user),
     ) -> dict[str, Any]:
+        """Perform the role checker operation."""
         profile = campus_user["profile"]
         current_role = profile.get("role")
 

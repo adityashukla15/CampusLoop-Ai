@@ -1,3 +1,5 @@
+"""Provide auth v2 application functionality."""
+
 from datetime import datetime, timezone
 import logging
 
@@ -37,10 +39,14 @@ write_rate_limit = rate_limit_dependency(WRITE_POLICY)
 
 
 def http_error(exc: AuthV2Error) -> HTTPException:
-    return HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message})
+    """Perform the http error operation."""
+    return HTTPException(
+        status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}
+    )
 
 
 def set_auth_cookies(response: Response, raw_refresh: str) -> None:
+    """Perform the set auth cookies operation."""
     csrf_token = generate_token()
     max_age = settings.AUTH_V2_REFRESH_TOKEN_DAYS * 24 * 60 * 60
     response.set_cookie(
@@ -63,7 +69,10 @@ def set_auth_cookies(response: Response, raw_refresh: str) -> None:
     )
 
 
-def validate_json_request(data: dict, model: type, aliases: tuple[str, ...] = ()) -> object:
+def validate_json_request(
+    data: dict, model: type, aliases: tuple[str, ...] = ()
+) -> object:
+    """Validate json request."""
     if len(aliases) == 1 and aliases[0] in data:
         data = data[aliases[0]]
     try:
@@ -79,12 +88,21 @@ def validate_json_request(data: dict, model: type, aliases: tuple[str, ...] = ()
 
 
 def clear_auth_cookies(response: Response) -> None:
+    """Perform the clear auth cookies operation."""
     response.delete_cookie(settings.AUTH_V2_COOKIE_NAME, path="/api/v1/auth-v2")
     response.delete_cookie(settings.AUTH_V2_CSRF_COOKIE_NAME, path="/")
 
 
-@router.post("/register", response_model=AuthV2TokenResponse, dependencies=[Depends(auth_rate_limit)], status_code=201)
-async def register(request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+@router.post(
+    "/register",
+    response_model=AuthV2TokenResponse,
+    dependencies=[Depends(auth_rate_limit)],
+    status_code=201,
+)
+async def register(
+    request: Request, response: Response, db: AsyncSession = Depends(get_db)
+):
+    """Perform the register operation."""
     data = await request.json()
     registration = validate_json_request(data, RegistrationRequest, ("registration",))
     service = AuthV2Service(db)
@@ -113,12 +131,21 @@ async def register(request: Request, response: Response, db: AsyncSession = Depe
     }
 
 
-@router.post("/login", response_model=AuthV2TokenResponse, dependencies=[Depends(auth_rate_limit)])
-async def login(request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+@router.post(
+    "/login",
+    response_model=AuthV2TokenResponse,
+    dependencies=[Depends(auth_rate_limit)],
+)
+async def login(
+    request: Request, response: Response, db: AsyncSession = Depends(get_db)
+):
+    """Perform the login operation."""
     data = await request.json()
     credentials = validate_json_request(data, LoginRequest, ("credentials",))
     try:
-        user, session, access_token, refresh_token = await AuthV2Service(db).login(str(credentials.email).lower(), credentials.password)
+        user, session, access_token, refresh_token = await AuthV2Service(db).login(
+            str(credentials.email).lower(), credentials.password
+        )
     except AuthV2Error as exc:
         raise http_error(exc) from exc
 
@@ -130,13 +157,28 @@ async def login(request: Request, response: Response, db: AsyncSession = Depends
     }
 
 
-@router.post("/refresh", response_model=AuthV2TokenResponse, dependencies=[Depends(require_auth_v2_csrf), Depends(auth_rate_limit)])
-async def refresh(request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+@router.post(
+    "/refresh",
+    response_model=AuthV2TokenResponse,
+    dependencies=[Depends(require_auth_v2_csrf), Depends(auth_rate_limit)],
+)
+async def refresh(
+    request: Request, response: Response, db: AsyncSession = Depends(get_db)
+):
+    """Perform the refresh operation."""
     raw_refresh = request.cookies.get(settings.AUTH_V2_COOKIE_NAME)
     if not raw_refresh:
-        raise HTTPException(status_code=401, detail={"code": "INVALID_REFRESH_TOKEN", "message": "Refresh token is missing."})
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "INVALID_REFRESH_TOKEN",
+                "message": "Refresh token is missing.",
+            },
+        )
     try:
-        user, session, access_token, refresh_token = await AuthV2Service(db).rotate_refresh(raw_refresh)
+        user, session, access_token, refresh_token = await AuthV2Service(
+            db
+        ).rotate_refresh(raw_refresh)
     except AuthV2Error as exc:
         clear_auth_cookies(response)
         raise http_error(exc) from exc
@@ -149,12 +191,23 @@ async def refresh(request: Request, response: Response, db: AsyncSession = Depen
     }
 
 
-@router.post("/logout", dependencies=[Depends(require_auth_v2_csrf), Depends(auth_rate_limit)])
-async def logout(request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+@router.post(
+    "/logout", dependencies=[Depends(require_auth_v2_csrf), Depends(auth_rate_limit)]
+)
+async def logout(
+    request: Request, response: Response, db: AsyncSession = Depends(get_db)
+):
+    """Perform the logout operation."""
     raw_refresh = request.cookies.get(settings.AUTH_V2_COOKIE_NAME)
     if not raw_refresh:
         clear_auth_cookies(response)
-        raise HTTPException(status_code=401, detail={"code": "INVALID_REFRESH_TOKEN", "message": "Refresh token is missing."})
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "INVALID_REFRESH_TOKEN",
+                "message": "Refresh token is missing.",
+            },
+        )
     try:
         await AuthV2Service(db).logout(raw_refresh)
     except AuthV2Error as exc:
@@ -164,7 +217,12 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
 
 
 @router.post("/logout-all", dependencies=[Depends(write_rate_limit)])
-async def logout_all(response: Response, user: User = Depends(get_auth_v2_user), db: AsyncSession = Depends(get_db)):
+async def logout_all(
+    response: Response,
+    user: User = Depends(get_auth_v2_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Perform the logout all operation."""
     revoked = await AuthV2Service(db).logout_all(user.id)
     clear_auth_cookies(response)
     return {"revoked_sessions": revoked}
@@ -172,16 +230,34 @@ async def logout_all(response: Response, user: User = Depends(get_auth_v2_user),
 
 @router.get("/profile", response_model=AuthProfileResponse)
 async def get_profile(user: User = Depends(get_auth_v2_user)):
+    """Return profile."""
     return user
 
 
-@router.patch("/profile", response_model=AuthProfileResponse, dependencies=[Depends(write_rate_limit)])
-async def update_profile(request: Request, user: User = Depends(get_auth_v2_user), db: AsyncSession = Depends(get_db)):
+@router.patch(
+    "/profile",
+    response_model=AuthProfileResponse,
+    dependencies=[Depends(write_rate_limit)],
+)
+async def update_profile(
+    request: Request,
+    user: User = Depends(get_auth_v2_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update profile."""
     data = await request.json()
-    profile_update = validate_json_request(data, ProfileUpdateRequest, ("profile_update",))
+    profile_update = validate_json_request(
+        data, ProfileUpdateRequest, ("profile_update",)
+    )
     updates = profile_update.model_dump(exclude_unset=True)
     if not updates:
-        raise HTTPException(status_code=422, detail={"code": "NO_PROFILE_CHANGES", "message": "At least one field must be provided."})
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "NO_PROFILE_CHANGES",
+                "message": "At least one field must be provided.",
+            },
+        )
     for field, value in updates.items():
         setattr(user, field, value)
     await db.commit()
@@ -190,14 +266,19 @@ async def update_profile(request: Request, user: User = Depends(get_auth_v2_user
 
 
 @router.get("/sessions")
-async def list_sessions(user: User = Depends(get_auth_v2_user), db: AsyncSession = Depends(get_db)):
+async def list_sessions(
+    user: User = Depends(get_auth_v2_user), db: AsyncSession = Depends(get_db)
+):
+    """List sessions."""
     now = datetime.now(timezone.utc)
     result = await db.execute(
-        select(AuthSession).where(
+        select(AuthSession)
+        .where(
             AuthSession.user_id == user.id,
             AuthSession.revoked_at.is_(None),
             AuthSession.expires_at > now,
-        ).order_by(AuthSession.created_at.desc())
+        )
+        .order_by(AuthSession.created_at.desc())
     )
     sessions = result.scalars().all()
     return {
@@ -216,8 +297,11 @@ async def list_sessions(user: User = Depends(get_auth_v2_user), db: AsyncSession
 
 @router.post("/password-reset/request", dependencies=[Depends(auth_rate_limit)])
 async def request_password_reset(request: Request, db: AsyncSession = Depends(get_db)):
+    """Perform the request password reset operation."""
     data = await request.json()
-    reset_request = validate_json_request(data, PasswordResetRequest, ("reset_request",))
+    reset_request = validate_json_request(
+        data, PasswordResetRequest, ("reset_request",)
+    )
     service = AuthV2Service(db)
     raw_token = await service.request_password_reset(str(reset_request.email).lower())
     if raw_token is not None:
@@ -239,15 +323,23 @@ async def request_password_reset(request: Request, db: AsyncSession = Depends(ge
 
 @router.post("/password-reset/confirm", dependencies=[Depends(auth_rate_limit)])
 async def confirm_password_reset(request: Request, db: AsyncSession = Depends(get_db)):
+    """Perform the confirm password reset operation."""
     try:
         data = await request.json()
-        reset_confirm = validate_json_request(data, PasswordResetConfirmRequest, ("reset_confirm",))
-        await AuthV2Service(db).confirm_password_reset(reset_confirm.token, reset_confirm.password)
+        reset_confirm = validate_json_request(
+            data, PasswordResetConfirmRequest, ("reset_confirm",)
+        )
+        await AuthV2Service(db).confirm_password_reset(
+            reset_confirm.token, reset_confirm.password
+        )
     except AuthV2Error as exc:
         raise http_error(exc) from exc
     return {"message": "Password reset completed. Existing sessions were revoked."}
 
 
 @router.get("/admin/guard-check")
-async def admin_guard_check(user: User = Depends(require_auth_v2_roles(UserRole.ADMIN))):
+async def admin_guard_check(
+    user: User = Depends(require_auth_v2_roles(UserRole.ADMIN)),
+):
+    """Perform the admin guard check operation."""
     return {"authorized": True, "role": user.role.value}

@@ -1,4 +1,6 @@
-﻿from typing import Any
+"""Provide auth application functionality."""
+
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
@@ -55,6 +57,7 @@ user_write_rate_limit = rate_limit_dependency(
 
 
 def serialize_admin_user(profile: dict[str, Any]) -> dict[str, Any]:
+    """Perform the serialize admin user operation."""
     campus_id = profile.get("campusId")
     campus = get_campus(campus_id) if campus_id else None
 
@@ -74,6 +77,7 @@ def serialize_admin_user(profile: dict[str, Any]) -> dict[str, Any]:
 
 
 def serialize_user(current_user: dict[str, Any]) -> dict[str, Any]:
+    """Perform the serialize user operation."""
     return {
         "uid": current_user.get("uid"),
         "email": current_user.get("email"),
@@ -83,6 +87,7 @@ def serialize_user(current_user: dict[str, Any]) -> dict[str, Any]:
 
 
 def serialize_profile(profile: dict[str, Any]) -> dict[str, Any]:
+    """Perform the serialize profile operation."""
     return {
         "uid": profile.get("uid"),
         "email": profile.get("email"),
@@ -94,14 +99,19 @@ def serialize_profile(profile: dict[str, Any]) -> dict[str, Any]:
         "department": profile.get("department"),
         "year": profile.get("year"),
         "campus_id": profile.get("campusId"),
-        "campus_name": (get_campus(profile.get("campusId")) or {}).get("name") if profile.get("campusId") else None,
-        "campus_is_active": (get_campus(profile.get("campusId")) or {}).get("is_active") if profile.get("campusId") else None,
+        "campus_name": (get_campus(profile.get("campusId")) or {}).get("name")
+        if profile.get("campusId")
+        else None,
+        "campus_is_active": (get_campus(profile.get("campusId")) or {}).get("is_active")
+        if profile.get("campusId")
+        else None,
         "created_at": profile.get("createdAt"),
         "updated_at": profile.get("updatedAt"),
     }
 
 
 def ensure_active_profile(profile: dict[str, Any]) -> None:
+    """Ensure active profile."""
     if profile.get("status") != UserStatus.ACTIVE.value:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -122,6 +132,7 @@ def list_users(
     start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict[str, Any] = Depends(require_roles(UserRole.ADMIN)),
 ):
+    """List users."""
     del campus_user
     try:
         profiles = list_admin_users(
@@ -145,10 +156,14 @@ def get_admin_target(
     uid: str,
     campus_user: dict[str, Any] = Depends(require_roles(UserRole.ADMIN)),
 ):
+    """Return admin target."""
     del campus_user
     profile = get_admin_user(uid)
     if profile is None:
-        raise HTTPException(status_code=404, detail={"code": "USER_NOT_FOUND", "message": "User does not exist."})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "USER_NOT_FOUND", "message": "User does not exist."},
+        )
     return serialize_admin_user(profile)
 
 
@@ -162,11 +177,18 @@ def update_admin_target(
     update: AdminUserUpdate,
     campus_user: dict[str, Any] = Depends(require_roles(UserRole.ADMIN)),
 ):
+    """Update admin target."""
     actor_uid = campus_user["firebase_user"]["uid"]
     updates = update.model_dump(exclude_unset=True)
 
     if not updates:
-        raise HTTPException(status_code=422, detail={"code": "EMPTY_ADMIN_UPDATE", "message": "Provide at least one field to update."})
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "EMPTY_ADMIN_UPDATE",
+                "message": "Provide at least one field to update.",
+            },
+        )
 
     campus_id = updates.pop("campus_id", None)
 
@@ -222,6 +244,7 @@ def update_admin_target(
 async def get_my_profile(
     current_user: dict[str, Any] = Depends(get_current_user),
 ):
+    """Return my profile."""
     return serialize_user(current_user)
 
 
@@ -232,6 +255,7 @@ async def get_my_profile(
 async def verify_authentication(
     current_user: dict[str, Any] = Depends(get_current_user),
 ):
+    """Perform the verify authentication operation."""
     return {
         "message": "Authentication successful.",
         **serialize_user(current_user),
@@ -246,6 +270,7 @@ async def verify_authentication(
 async def sync_profile(
     current_user: dict[str, Any] = Depends(get_current_user),
 ):
+    """Synchronize profile."""
     profile = sync_user_profile(current_user)
 
     ensure_active_profile(profile)
@@ -260,6 +285,7 @@ async def sync_profile(
 async def get_profile(
     campus_user: dict[str, Any] = Depends(get_active_campus_user),
 ):
+    """Return profile."""
     profile = campus_user["profile"]
 
     return serialize_profile(profile)
@@ -274,6 +300,7 @@ async def update_profile(
     profile_data: UserProfileUpdate,
     campus_user: dict[str, Any] = Depends(get_active_campus_user),
 ):
+    """Update profile."""
     current_user = campus_user["firebase_user"]
 
     updates = profile_data.model_dump(exclude_unset=True)
@@ -286,8 +313,7 @@ async def update_profile(
     }
 
     firestore_updates = {
-        field_mapping[field]: value
-        for field, value in updates.items()
+        field_mapping[field]: value for field, value in updates.items()
     }
 
     if not firestore_updates:

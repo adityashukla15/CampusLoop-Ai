@@ -42,6 +42,7 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture(scope="module")
 def db_engine():
+    """Perform the db engine operation."""
     original = (
         settings.AUTH_V2_ACCESS_TOKEN_SECRET,
         settings.AUTH_V2_REFRESH_TOKEN_SECRET,
@@ -62,9 +63,11 @@ def db_engine():
 
 @pytest.fixture(scope="module")
 def feature_client(db_engine):
+    """Perform the feature client operation."""
     factory = async_sessionmaker(db_engine, expire_on_commit=False)
 
     async def override_db():
+        """Perform the override db operation."""
         async with factory() as session:
             try:
                 yield session
@@ -81,17 +84,21 @@ def feature_client(db_engine):
 
 @pytest.fixture
 def seeded(db_engine, feature_client):
+    """Perform the seeded operation."""
     del feature_client
 
     async def setup():
+        """Perform the setup operation."""
         async with db_engine.begin() as connection:
-            await connection.execute(text(
-                "TRUNCATE TABLE audit_logs, campus_assignments, auth_sessions, refresh_tokens, "
-                "lost_found_claims, lost_found_matches, lost_found_images, lost_found_reports, "
-                "queue_entries, queue_counters, queues, event_registrations, events, "
-                "announcements, notifications, notification_outbox, user_devices, "
-                "notification_preferences, users, campuses CASCADE"
-            ))
+            await connection.execute(
+                text(
+                    "TRUNCATE TABLE audit_logs, campus_assignments, auth_sessions, refresh_tokens, "
+                    "lost_found_claims, lost_found_matches, lost_found_images, lost_found_reports, "
+                    "queue_entries, queue_counters, queues, event_registrations, events, "
+                    "announcements, notifications, notification_outbox, user_devices, "
+                    "notification_preferences, users, campuses CASCADE"
+                )
+            )
         async with async_sessionmaker(db_engine, expire_on_commit=False)() as session:
             campus = Campus(
                 name="Feature Campus",
@@ -141,7 +148,9 @@ def seeded(db_engine, feature_client):
                 status=UserStatus.SUSPENDED,
                 campus_id=None,
             )
-            session.add_all([campus, admin, student, faculty, unassigned_admin, suspended_admin])
+            session.add_all(
+                [campus, admin, student, faculty, unassigned_admin, suspended_admin]
+            )
             await session.flush()
             student.campus_id = campus.id
             admin.campus_id = campus.id
@@ -155,7 +164,9 @@ def seeded(db_engine, feature_client):
                 )
                 session.add(auth_session)
                 await session.flush()
-                token = create_access_token(user.id, user.role.value, auth_session.id, settings)
+                token = create_access_token(
+                    user.id, user.role.value, auth_session.id, settings
+                )
                 tokens[user.role.value] = token
             for key, user in (
                 ("ADMIN_UNASSIGNED", unassigned_admin),
@@ -186,10 +197,12 @@ def seeded(db_engine, feature_client):
 
 
 def auth(token):
+    """Perform the auth operation."""
     return {"Authorization": f"Bearer {token}"}
 
 
 def test_queue_join_status_cancel_is_atomic(feature_client, seeded, monkeypatch):
+    """Verify queue join status cancel is atomic."""
     monkeypatch.setattr(
         "app.api.v1.postgres_features.predict_postgres_queue_wait",
         lambda queue_id, queue_load, estimated_service_minutes: (7, "ml"),
@@ -246,10 +259,15 @@ def test_queue_join_status_cancel_is_atomic(feature_client, seeded, monkeypatch)
         headers=auth(seeded["tokens"]["FACULTY"]),
     )
     assert faculty_cancel.status_code == 404
-    assert len(feature_client.get(
-        "/api/v1/auth-v2/queues/my-entries",
-        headers=auth(student_token),
-    ).json()) == 1
+    assert (
+        len(
+            feature_client.get(
+                "/api/v1/auth-v2/queues/my-entries",
+                headers=auth(student_token),
+            ).json()
+        )
+        == 1
+    )
 
     cancelled = feature_client.patch(
         f"/api/v1/auth-v2/queues/entries/{entry_id}/cancel",
@@ -257,10 +275,13 @@ def test_queue_join_status_cancel_is_atomic(feature_client, seeded, monkeypatch)
     )
     assert cancelled.status_code == 200
     assert cancelled.json()["status"] == "CANCELLED"
-    assert feature_client.get(
-        "/api/v1/auth-v2/queues/my-entries",
-        headers=auth(student_token),
-    ).json() == []
+    assert (
+        feature_client.get(
+            "/api/v1/auth-v2/queues/my-entries",
+            headers=auth(student_token),
+        ).json()
+        == []
+    )
 
     rejoined = feature_client.post(
         f"/api/v1/auth-v2/queues/{queue_id}/entries",
@@ -273,10 +294,13 @@ def test_queue_join_status_cancel_is_atomic(feature_client, seeded, monkeypatch)
     )
     assert admin_cancelled.status_code == 200
     assert admin_cancelled.json()["status"] == "CANCELLED"
-    assert feature_client.get(
-        "/api/v1/auth-v2/queues/my-entries",
-        headers=auth(student_token),
-    ).json() == []
+    assert (
+        feature_client.get(
+            "/api/v1/auth-v2/queues/my-entries",
+            headers=auth(student_token),
+        ).json()
+        == []
+    )
 
 
 def test_fcm_device_token_is_encrypted_and_not_exposed_in_api_or_logs(
@@ -286,6 +310,7 @@ def test_fcm_device_token_is_encrypted_and_not_exposed_in_api_or_logs(
     monkeypatch,
     caplog,
 ):
+    """Verify fcm device token is encrypted and not exposed in api or logs."""
     monkeypatch.setattr(
         settings,
         "FCM_DEVICE_TOKEN_ENCRYPTION_KEY",
@@ -313,6 +338,7 @@ def test_fcm_device_token_is_encrypted_and_not_exposed_in_api_or_logs(
     assert listed.json()["items"][0]["device_id"] == registered.json()["device_id"]
 
     async def read_device():
+        """Perform the read device operation."""
         factory = async_sessionmaker(db_engine, expire_on_commit=False)
         async with factory() as session:
             device = await session.get(
@@ -341,6 +367,7 @@ def test_fcm_device_token_is_encrypted_and_not_exposed_in_api_or_logs(
     assert rotated_token not in rotated.text
 
     async def verify_rotated_token():
+        """Perform the verify rotated token operation."""
         factory = async_sessionmaker(db_engine, expire_on_commit=False)
         async with factory() as session:
             device = await session.get(
@@ -358,6 +385,7 @@ def test_push_disabled_keeps_in_app_notifications_available(
     seeded,
     monkeypatch,
 ):
+    """Verify push disabled keeps in app notifications available."""
     monkeypatch.setattr(settings, "FCM_ENABLED", False)
     monkeypatch.setattr(settings, "WEB_PUSH_ENABLED", False)
     monkeypatch.setattr(settings, "WEB_PUSH_PUBLIC_KEY", None)
@@ -385,9 +413,10 @@ def test_push_disabled_keeps_in_app_notifications_available(
 
 
 def _web_push_subscription(endpoint="https://fcm.googleapis.com/fcm/send/synthetic"):
-    public_key = base64.urlsafe_b64encode(
-        b"\x04" + (b"p" * 64)
-    ).decode("ascii").rstrip("=")
+    """Perform the web push subscription operation."""
+    public_key = (
+        base64.urlsafe_b64encode(b"\x04" + (b"p" * 64)).decode("ascii").rstrip("=")
+    )
     auth_key = base64.urlsafe_b64encode(b"a" * 16).decode("ascii").rstrip("=")
     return {
         "endpoint": endpoint,
@@ -403,6 +432,7 @@ def test_web_push_registration_encrypts_subscription_and_checks_ownership(
     monkeypatch,
     caplog,
 ):
+    """Verify web push registration encrypts subscription and checks ownership."""
     encryption_key = "synthetic-web-push-encryption-key-at-least-32-bytes"
     monkeypatch.setattr(settings, "WEB_PUSH_ENABLED", True)
     monkeypatch.setattr(settings, "WEB_PUSH_PUBLIC_KEY", "synthetic-public-vapid-key")
@@ -425,6 +455,7 @@ def test_web_push_registration_encrypts_subscription_and_checks_ownership(
     assert public_key not in caplog.text
 
     async def read_device():
+        """Perform the read device operation."""
         factory = async_sessionmaker(db_engine, expire_on_commit=False)
         async with factory() as session:
             device = await session.get(
@@ -487,6 +518,7 @@ def test_web_push_registration_rejects_untrusted_endpoint_and_missing_provider(
     seeded,
     monkeypatch,
 ):
+    """Verify web push registration rejects untrusted endpoint and missing provider."""
     headers = auth(seeded["tokens"]["STUDENT"])
     monkeypatch.setattr(settings, "WEB_PUSH_ENABLED", True)
     monkeypatch.setattr(settings, "WEB_PUSH_PUBLIC_KEY", "synthetic-vapid-public")
@@ -512,6 +544,7 @@ def test_web_push_registration_rejects_untrusted_endpoint_and_missing_provider(
 
 
 def test_auth_v2_notifications_match_frontend_contract(feature_client, seeded):
+    """Verify auth v2 notifications match frontend contract."""
     title = f"Notification {uuid4().hex}"
     created = feature_client.post(
         "/api/v1/auth-v2/notifications",
@@ -552,6 +585,7 @@ def test_auth_v2_notifications_match_frontend_contract(feature_client, seeded):
 
 
 def test_lost_found_claim_review_and_campus_isolation(feature_client, seeded):
+    """Verify lost found claim review and campus isolation."""
     student_token = seeded["tokens"]["STUDENT"]
     admin_token = seeded["tokens"]["ADMIN"]
     report = feature_client.post(
@@ -585,7 +619,10 @@ def test_lost_found_claim_review_and_campus_isolation(feature_client, seeded):
     claim = feature_client.post(
         f"/api/v1/auth-v2/lost-found/reports/{report_id}/claims",
         headers=auth(admin_token),
-        json={"message": "This wallet belongs to the administrator.", "evidence": {"receipt": "visible"}},
+        json={
+            "message": "This wallet belongs to the administrator.",
+            "evidence": {"receipt": "visible"},
+        },
     )
     assert claim.status_code == 201
     review = feature_client.patch(
@@ -662,6 +699,7 @@ def test_image_upload_hides_provider_configuration_details(
 
 
 def test_announcement_event_and_notification_routes(feature_client, seeded):
+    """Verify announcement event and notification routes."""
     admin_token = seeded["tokens"]["ADMIN"]
     faculty_token = seeded["tokens"]["FACULTY"]
     student_token = seeded["tokens"]["STUDENT"]
@@ -772,7 +810,9 @@ def test_announcement_event_and_notification_routes(feature_client, seeded):
     )
     assert student_events.status_code == 200
     assert student_events.json() == []
-    feature_client.post(f"/api/v1/auth-v2/events/{event_id}/publish", headers=auth(admin_token))
+    feature_client.post(
+        f"/api/v1/auth-v2/events/{event_id}/publish", headers=auth(admin_token)
+    )
     registered = feature_client.post(
         f"/api/v1/auth-v2/events/{event_id}/register",
         headers=auth(student_token),
@@ -822,6 +862,7 @@ def test_announcement_categories_crud_filters_and_validates_payloads(
     feature_client,
     seeded,
 ):
+    """Verify announcement categories crud filters and validates payloads."""
     admin_token = seeded["tokens"]["ADMIN"]
     categories = [
         "GENERAL",
@@ -944,6 +985,7 @@ def test_admin_lists_do_not_require_campus_but_suspended_accounts_are_rejected(
     feature_client,
     seeded,
 ):
+    """Verify admin lists do not require campus but suspended accounts are rejected."""
     endpoints = (
         "/api/v1/auth-v2/queues",
         "/api/v1/auth-v2/events",
@@ -967,10 +1009,12 @@ def test_database_admin_role_is_used_even_if_access_token_claim_is_stale(
     seeded,
     db_engine,
 ):
+    """Verify database admin role is used even if access token claim is stale."""
     token = seeded["tokens"]["STUDENT"]
     assert decode_access_token(token, settings)["role"] == "STUDENT"
 
     async def promote_user():
+        """Perform the promote user operation."""
         async with async_sessionmaker(db_engine, expire_on_commit=False)() as session:
             student = await session.get(User, seeded["student"].id)
             student.role = UserRole.ADMIN
@@ -990,6 +1034,7 @@ def test_admin_queue_counter_reconciliation_is_explicit_and_audited(
     seeded,
     db_engine,
 ):
+    """Verify admin queue counter reconciliation is explicit and audited."""
     queue = feature_client.post(
         "/api/v1/auth-v2/queues",
         headers=auth(seeded["tokens"]["ADMIN"]),
@@ -1004,6 +1049,7 @@ def test_admin_queue_counter_reconciliation_is_explicit_and_audited(
     assert joined.status_code == 201
 
     async def corrupt_counter():
+        """Perform the corrupt counter operation."""
         async with async_sessionmaker(db_engine, expire_on_commit=False)() as session:
             counter = await session.get(QueueCounter, queue_id)
             counter.waiting_count = 0
@@ -1037,6 +1083,7 @@ def test_admin_queue_counter_reconciliation_is_explicit_and_audited(
     assert repaired.json()["repaired"] is True
 
     async def check_repair_and_audit():
+        """Perform the check repair and audit operation."""
         async with async_sessionmaker(db_engine, expire_on_commit=False)() as session:
             counter = await session.get(QueueCounter, queue_id)
             audit = await session.scalar(
@@ -1059,6 +1106,7 @@ def test_admin_event_registration_reconciliation_is_audited(
     seeded,
     db_engine,
 ):
+    """Verify admin event registration reconciliation is audited."""
     now = datetime.now(timezone.utc)
     event = feature_client.post(
         "/api/v1/auth-v2/events",
@@ -1088,6 +1136,7 @@ def test_admin_event_registration_reconciliation_is_audited(
     assert registered.status_code == 201
 
     async def corrupt_count():
+        """Perform the corrupt count operation."""
         async with async_sessionmaker(db_engine, expire_on_commit=False)() as session:
             item = await session.get(Event, event_id)
             item.registered_count = 0
@@ -1110,16 +1159,21 @@ def test_admin_event_registration_reconciliation_is_audited(
     assert reconciled.json()["changed"] is True
 
     async def check_event_and_audit():
+        """Perform the check event and audit operation."""
         async with async_sessionmaker(db_engine, expire_on_commit=False)() as session:
             item = await session.get(Event, event_id)
             registrations = (
-                await session.execute(
-                    select(EventRegistration).where(
-                        EventRegistration.event_id == event_id,
-                        EventRegistration.cancelled_at.is_(None),
+                (
+                    await session.execute(
+                        select(EventRegistration).where(
+                            EventRegistration.event_id == event_id,
+                            EventRegistration.cancelled_at.is_(None),
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             audit = await session.scalar(
                 select(AuditLog).where(
                     AuditLog.entity_type == "event",
@@ -1139,10 +1193,12 @@ def test_admin_outbox_route_uses_postgres_worker_and_rejects_students(
     seeded,
     monkeypatch,
 ):
+    """Verify admin outbox route uses postgres worker and rejects students."""
     monkeypatch.setattr(settings, "FCM_ENABLED", True)
     calls = []
 
     async def fake_processor(batch_size):
+        """Perform the fake processor operation."""
         calls.append(batch_size)
         return {
             "processed": 2,

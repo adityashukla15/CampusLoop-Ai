@@ -1,4 +1,6 @@
-﻿from functools import partial
+"""Provide test queue alert api functionality and tests."""
+
+from functools import partial
 from unittest.mock import patch
 
 import pytest
@@ -32,9 +34,7 @@ ALERT_RESPONSE = {
     "recipients_targeted": 12,
     "notifications_processed": 12,
     "historical_average_wait_seconds": 420.0,
-    "historical_recommendations": [
-        "Consider adding another staff member."
-    ],
+    "historical_recommendations": ["Consider adding another staff member."],
 }
 
 
@@ -52,13 +52,18 @@ AUTH_HEADERS = {
 
 
 def test_staff_can_evaluate_alerts_for_own_campus(authenticated_client):
-    with authenticate_role("STAFF"), patch(
-        "app.api.v1.queues.get_queue",
-        return_value=QUEUE_RESPONSE,
-    ), patch(
-        "app.api.v1.queues.evaluate_queue_alerts",
-        return_value=ALERT_RESPONSE,
-    ) as mock_evaluate:
+    """Verify staff can evaluate alerts for own campus."""
+    with (
+        authenticate_role("STAFF"),
+        patch(
+            "app.api.v1.queues.get_queue",
+            return_value=QUEUE_RESPONSE,
+        ),
+        patch(
+            "app.api.v1.queues.evaluate_queue_alerts",
+            return_value=ALERT_RESPONSE,
+        ) as mock_evaluate,
+    ):
         response = authenticated_client.post(
             "/api/v1/queues/queue-123/alerts/evaluate",
             headers=AUTH_HEADERS,
@@ -78,13 +83,18 @@ def test_staff_can_evaluate_alerts_for_own_campus(authenticated_client):
 
 
 def test_admin_can_evaluate_alerts_globally(authenticated_client):
-    with authenticate_role("ADMIN"), patch(
-        "app.api.v1.queues.get_queue",
-        return_value=QUEUE_RESPONSE,
-    ), patch(
-        "app.api.v1.queues.evaluate_queue_alerts",
-        return_value=ALERT_RESPONSE,
-    ) as mock_evaluate:
+    """Verify admin can evaluate alerts globally."""
+    with (
+        authenticate_role("ADMIN"),
+        patch(
+            "app.api.v1.queues.get_queue",
+            return_value=QUEUE_RESPONSE,
+        ),
+        patch(
+            "app.api.v1.queues.evaluate_queue_alerts",
+            return_value=ALERT_RESPONSE,
+        ) as mock_evaluate,
+    ):
         response = authenticated_client.post(
             "/api/v1/queues/queue-123/alerts/evaluate",
             headers=AUTH_HEADERS,
@@ -101,13 +111,18 @@ def test_admin_can_evaluate_alerts_globally(authenticated_client):
 
 
 def test_custom_alert_thresholds_are_passed_to_service(authenticated_client):
-    with authenticate_role("STAFF"), patch(
-        "app.api.v1.queues.get_queue",
-        return_value=QUEUE_RESPONSE,
-    ), patch(
-        "app.api.v1.queues.evaluate_queue_alerts",
-        return_value=ALERT_RESPONSE,
-    ) as mock_evaluate:
+    """Verify custom alert thresholds are passed to service."""
+    with (
+        authenticate_role("STAFF"),
+        patch(
+            "app.api.v1.queues.get_queue",
+            return_value=QUEUE_RESPONSE,
+        ),
+        patch(
+            "app.api.v1.queues.evaluate_queue_alerts",
+            return_value=ALERT_RESPONSE,
+        ) as mock_evaluate,
+    ):
         response = authenticated_client.post(
             "/api/v1/queues/queue-123/alerts/evaluate"
             "?delay_threshold_minutes=45"
@@ -126,9 +141,13 @@ def test_custom_alert_thresholds_are_passed_to_service(authenticated_client):
 
 
 def test_student_cannot_evaluate_queue_alerts(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.queues.evaluate_queue_alerts",
-    ) as mock_evaluate:
+    """Verify student cannot evaluate queue alerts."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.queues.evaluate_queue_alerts",
+        ) as mock_evaluate,
+    ):
         response = authenticated_client.post(
             "/api/v1/queues/queue-123/alerts/evaluate",
             headers=AUTH_HEADERS,
@@ -141,17 +160,22 @@ def test_student_cannot_evaluate_queue_alerts(authenticated_client):
 def test_staff_cannot_evaluate_alerts_for_another_campus(
     authenticated_client,
 ):
+    """Verify staff cannot evaluate alerts for another campus."""
     other_campus_queue = {
         **QUEUE_RESPONSE,
         "campus_id": "another-campus",
     }
 
-    with authenticate_role("STAFF"), patch(
-        "app.api.v1.queues.get_queue",
-        return_value=other_campus_queue,
-    ), patch(
-        "app.api.v1.queues.evaluate_queue_alerts",
-    ) as mock_evaluate:
+    with (
+        authenticate_role("STAFF"),
+        patch(
+            "app.api.v1.queues.get_queue",
+            return_value=other_campus_queue,
+        ),
+        patch(
+            "app.api.v1.queues.evaluate_queue_alerts",
+        ) as mock_evaluate,
+    ):
         response = authenticated_client.post(
             "/api/v1/queues/queue-123/alerts/evaluate",
             headers=AUTH_HEADERS,
@@ -162,12 +186,17 @@ def test_staff_cannot_evaluate_alerts_for_another_campus(
 
 
 def test_missing_queue_returns_404(authenticated_client):
-    with authenticate_role("STAFF"), patch(
-        "app.api.v1.queues.get_queue",
-        return_value=None,
-    ), patch(
-        "app.api.v1.queues.evaluate_queue_alerts",
-    ) as mock_evaluate:
+    """Verify missing queue returns 404."""
+    with (
+        authenticate_role("STAFF"),
+        patch(
+            "app.api.v1.queues.get_queue",
+            return_value=None,
+        ),
+        patch(
+            "app.api.v1.queues.evaluate_queue_alerts",
+        ) as mock_evaluate,
+    ):
         response = authenticated_client.post(
             "/api/v1/queues/missing-queue/alerts/evaluate",
             headers=AUTH_HEADERS,
@@ -191,6 +220,7 @@ def test_invalid_alert_thresholds_return_422(
     authenticated_client,
     query,
 ):
+    """Verify invalid alert thresholds return 422."""
     with authenticate_role("STAFF"):
         response = authenticated_client.post(
             f"/api/v1/queues/queue-123/alerts/evaluate{query}",
@@ -201,6 +231,7 @@ def test_invalid_alert_thresholds_return_422(
 
 
 def test_unauthenticated_user_cannot_evaluate_alerts(authenticated_client):
+    """Verify unauthenticated user cannot evaluate alerts."""
     response = authenticated_client.post(
         "/api/v1/queues/queue-123/alerts/evaluate",
     )

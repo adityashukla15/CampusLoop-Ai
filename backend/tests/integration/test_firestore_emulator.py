@@ -1,3 +1,5 @@
+"""Provide test firestore emulator functionality and tests."""
+
 import os
 from datetime import date, datetime, timedelta, timezone
 import time
@@ -40,9 +42,7 @@ from app.modules.queues.schemas import QueueCreate
 
 
 TEST_PROJECT_ID = "demo-campusloop-emulator"
-RUN_EMULATOR_TESTS = (
-    os.environ.get("RUN_FIRESTORE_EMULATOR_TESTS") == "1"
-)
+RUN_EMULATOR_TESTS = os.environ.get("RUN_FIRESTORE_EMULATOR_TESTS") == "1"
 
 pytestmark = pytest.mark.skipif(
     not RUN_EMULATOR_TESTS,
@@ -52,6 +52,7 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture
 def emulator_firestore(monkeypatch):
+    """Perform the emulator firestore operation."""
     monkeypatch.setattr(app_settings, "FCM_ENABLED", True)
     host = os.environ.get("FIRESTORE_EMULATOR_HOST", "").strip()
     if not host:
@@ -63,35 +64,24 @@ def emulator_firestore(monkeypatch):
         "127.0.0.1:9099",
     ).strip()
     if not auth_host:
-        pytest.fail(
-            "FIREBASE_AUTH_EMULATOR_HOST is required for emulator tests."
-        )
+        pytest.fail("FIREBASE_AUTH_EMULATOR_HOST is required for emulator tests.")
 
     parsed_host = urlsplit(f"//{host}")
     if parsed_host.hostname not in {"localhost", "127.0.0.1", "::1"}:
-        pytest.fail(
-            "Firestore emulator tests require a loopback emulator host."
-        )
+        pytest.fail("Firestore emulator tests require a loopback emulator host.")
     parsed_auth_host = urlsplit(f"//{auth_host}")
     if parsed_auth_host.hostname not in {"localhost", "127.0.0.1", "::1"}:
-        pytest.fail(
-            "Firebase Auth emulator tests require a loopback emulator host."
-        )
+        pytest.fail("Firebase Auth emulator tests require a loopback emulator host.")
 
     configured_project = os.environ.get("FIREBASE_PROJECT_ID")
     if configured_project and configured_project != TEST_PROJECT_ID:
-        pytest.fail(
-            "FIREBASE_PROJECT_ID must be the dedicated emulator test project."
-        )
+        pytest.fail("FIREBASE_PROJECT_ID must be the dedicated emulator test project.")
 
     try:
         existing_app = firebase_admin.get_app()
     except ValueError:
         existing_app = None
-    if (
-        existing_app is not None
-        and existing_app.project_id != TEST_PROJECT_ID
-    ):
+    if existing_app is not None and existing_app.project_id != TEST_PROJECT_ID:
         pytest.fail(
             "Refusing to use a Firebase app outside the dedicated emulator test project."
         )
@@ -115,16 +105,11 @@ def emulator_firestore(monkeypatch):
     firestore_database.get_firestore_client.cache_clear()
     firebase_app = firebase_core.get_firebase_app()
     firebase_credential = firebase_app.credential
-    if (
-        firebase_credential is None
-        or not isinstance(
-            firebase_credential.get_credential(),
-            AnonymousCredentials,
-        )
+    if firebase_credential is None or not isinstance(
+        firebase_credential.get_credential(),
+        AnonymousCredentials,
     ):
-        pytest.fail(
-            "Firestore emulator tests require anonymous Firebase credentials."
-        )
+        pytest.fail("Firestore emulator tests require anonymous Firebase credentials.")
     db = firestore_database.get_firestore_client()
     if db.project != TEST_PROJECT_ID:
         pytest.fail(
@@ -169,9 +154,9 @@ def emulator_firestore(monkeypatch):
                 .stream()
             ):
                 audit.reference.delete()
-            db.collection(
-                lost_found_service.REPORTS_COLLECTION
-            ).document(report_id).delete()
+            db.collection(lost_found_service.REPORTS_COLLECTION).document(
+                report_id
+            ).delete()
 
         for queue_id in data["queue_ids"]:
             for entry in (
@@ -180,36 +165,33 @@ def emulator_firestore(monkeypatch):
                 .stream()
             ):
                 entry.reference.delete()
-                active_id = (
-                    entry.to_dict().get("studentUid")
-                    and queue_entry_service._active_entry_document_id(
-                        queue_id,
-                        entry.to_dict()["studentUid"],
-                    )
+                active_id = entry.to_dict().get(
+                    "studentUid"
+                ) and queue_entry_service._active_entry_document_id(
+                    queue_id,
+                    entry.to_dict()["studentUid"],
                 )
                 if active_id:
                     db.collection(
                         queue_entry_service.QUEUE_ACTIVE_ENTRIES_COLLECTION
                     ).document(active_id).delete()
-            db.collection(
-                queue_entry_service.QUEUE_COUNTERS_COLLECTION
-            ).document(queue_id).delete()
-            db.collection(queue_service.QUEUES_COLLECTION).document(
+            db.collection(queue_entry_service.QUEUE_COUNTERS_COLLECTION).document(
                 queue_id
             ).delete()
+            db.collection(queue_service.QUEUES_COLLECTION).document(queue_id).delete()
 
         for campus_id in data["campus_ids"]:
-            campus_ref = db.collection(
-                campus_service.CAMPUSES_COLLECTION
-            ).document(campus_id)
+            campus_ref = db.collection(campus_service.CAMPUSES_COLLECTION).document(
+                campus_id
+            )
             campus_snapshot = campus_ref.get()
             if campus_snapshot.exists:
                 campus_data = campus_snapshot.to_dict()
                 code = campus_data.get("code")
                 if code:
-                    db.collection(
-                        campus_service.CAMPUS_CODES_COLLECTION
-                    ).document(code).delete()
+                    db.collection(campus_service.CAMPUS_CODES_COLLECTION).document(
+                        code
+                    ).delete()
             campus_ref.delete()
             for audit in (
                 db.collection(campus_service.AUDIT_COLLECTION)
@@ -240,9 +222,9 @@ def emulator_firestore(monkeypatch):
                 .stream()
             ):
                 notification.reference.delete()
-                db.collection(
-                    notification_service.OUTBOX_COLLECTION
-                ).document(notification.id).delete()
+                db.collection(notification_service.OUTBOX_COLLECTION).document(
+                    notification.id
+                ).delete()
 
         for device_id in data["device_ids"]:
             db.collection(notification_service.DEVICES_COLLECTION).document(
@@ -250,12 +232,12 @@ def emulator_firestore(monkeypatch):
             ).delete()
 
         for notification_id in data["notification_ids"]:
-            db.collection(
-                notification_service.NOTIFICATIONS_COLLECTION
-            ).document(notification_id).delete()
-            db.collection(
-                notification_service.OUTBOX_COLLECTION
-            ).document(notification_id).delete()
+            db.collection(notification_service.NOTIFICATIONS_COLLECTION).document(
+                notification_id
+            ).delete()
+            db.collection(notification_service.OUTBOX_COLLECTION).document(
+                notification_id
+            ).delete()
 
         firestore_database.get_firestore_client.cache_clear()
         firebase_core.get_firebase_app.cache_clear()
@@ -264,6 +246,7 @@ def emulator_firestore(monkeypatch):
 
 
 def _campus_user(uid: str, campus_id: str, role: str = "STUDENT"):
+    """Perform the campus user operation."""
     return {
         "firebase_user": {"uid": uid},
         "profile": {
@@ -276,6 +259,7 @@ def _campus_user(uid: str, campus_id: str, role: str = "STUDENT"):
 
 
 def _event_document(campus_id: str, created_by: str) -> dict:
+    """Perform the event document operation."""
     starts_at = datetime.now(timezone.utc) + timedelta(hours=2)
     created_at = datetime.now(timezone.utc)
     return {
@@ -298,6 +282,7 @@ def _event_document(campus_id: str, created_by: str) -> dict:
 
 
 def test_user_profile_persists_and_can_be_retrieved(emulator_firestore):
+    """Verify user profile persists and can be retrieved."""
     db = emulator_firestore["db"]
     uid = f"step7-user-{uuid4().hex}"
     emulator_firestore["user_ids"].add(uid)
@@ -318,6 +303,7 @@ def test_user_profile_persists_and_can_be_retrieved(emulator_firestore):
 
 
 def test_firebase_auth_emulator_creates_and_deletes_user(emulator_firestore):
+    """Verify firebase auth emulator creates and deletes user."""
     firebase_app = emulator_firestore["firebase_app"]
     uid = f"step7-auth-{uuid4().hex}"
     emulator_firestore["auth_user_ids"].add(uid)
@@ -342,6 +328,7 @@ def test_firebase_auth_emulator_creates_and_deletes_user(emulator_firestore):
 def test_authentication_and_rbac_use_emulator_token_and_profile(
     emulator_firestore,
 ):
+    """Verify authentication and rbac use emulator token and profile."""
     auth_host = os.environ["FIREBASE_AUTH_EMULATOR_HOST"]
     email = f"step7-auth-{uuid4().hex}@example.invalid"
     password = f"Emulator-{uuid4().hex}-Password"
@@ -389,11 +376,7 @@ def test_authentication_and_rbac_use_emulator_token_and_profile(
     assert denied.status_code == 403
     assert denied.json()["detail"]["code"] == "INSUFFICIENT_PERMISSIONS"
 
-    user_ref = (
-        emulator_firestore["db"]
-        .collection("users")
-        .document(uid)
-    )
+    user_ref = emulator_firestore["db"].collection("users").document(uid)
     user_ref.update({"role": "ADMIN"})
 
     allowed = client.get(
@@ -413,6 +396,7 @@ def test_authentication_and_rbac_use_emulator_token_and_profile(
 def test_campus_assignment_updates_profile_and_writes_audit(
     emulator_firestore,
 ):
+    """Verify campus assignment updates profile and writes audit."""
     db = emulator_firestore["db"]
     uid = f"step7-user-{uuid4().hex}"
     emulator_firestore["user_ids"].add(uid)
@@ -452,9 +436,7 @@ def test_campus_assignment_updates_profile_and_writes_audit(
             },
         ).model_dump()
     )
-    emulator_firestore["campus_ids"].update(
-        {first["id"], second["id"]}
-    )
+    emulator_firestore["campus_ids"].update({first["id"], second["id"]})
 
     result = campus_service.assign_user_to_campus(
         campus_id=first["id"],
@@ -485,15 +467,14 @@ def test_campus_assignment_updates_profile_and_writes_audit(
 def test_queue_join_status_and_lifecycle_persist_in_emulator(
     emulator_firestore,
 ):
+    """Verify queue join status and lifecycle persist in emulator."""
     db = emulator_firestore["db"]
     campus_id = f"step7-campus-{uuid4().hex}"
     student_uid = f"step7-user-{uuid4().hex}"
     emulator_firestore["campus_ids"].add(campus_id)
     emulator_firestore["user_ids"].add(student_uid)
 
-    db.collection(campus_service.CAMPUSES_COLLECTION).document(
-        campus_id
-    ).set(
+    db.collection(campus_service.CAMPUSES_COLLECTION).document(campus_id).set(
         {
             "name": "Queue Emulator Campus",
             "code": f"Q{uuid4().hex[:8]}",
@@ -521,9 +502,13 @@ def test_queue_join_status_and_lifecycle_persist_in_emulator(
     emulator_firestore["entry_ids"].add(entry_id)
 
     assert entry["status"] == "WAITING"
-    assert db.collection(
-        queue_entry_service.QUEUE_COUNTERS_COLLECTION
-    ).document(queue_id).get().to_dict()["activeCount"] == 1
+    assert (
+        db.collection(queue_entry_service.QUEUE_COUNTERS_COLLECTION)
+        .document(queue_id)
+        .get()
+        .to_dict()["activeCount"]
+        == 1
+    )
 
     status = queue_prediction_service.get_queue_status(
         queue_id,
@@ -543,25 +528,28 @@ def test_queue_join_status_and_lifecycle_persist_in_emulator(
         campus_id,
     )
     assert completed["status"] == "COMPLETED"
-    assert db.collection(
-        queue_entry_service.QUEUE_COUNTERS_COLLECTION
-    ).document(queue_id).get().to_dict()["activeCount"] == 0
+    assert (
+        db.collection(queue_entry_service.QUEUE_COUNTERS_COLLECTION)
+        .document(queue_id)
+        .get()
+        .to_dict()["activeCount"]
+        == 0
+    )
 
 
 def test_lost_found_report_isolated_by_campus(emulator_firestore):
+    """Verify lost found report isolated by campus."""
     db = emulator_firestore["db"]
     campus_id = f"step7-campus-{uuid4().hex}"
     other_campus_id = f"step7-campus-{uuid4().hex}"
     reporter_uid = f"step7-user-{uuid4().hex}"
-    emulator_firestore["campus_ids"].update(
-        {campus_id, other_campus_id}
-    )
+    emulator_firestore["campus_ids"].update({campus_id, other_campus_id})
     emulator_firestore["user_ids"].add(reporter_uid)
 
     for campus in (campus_id, other_campus_id):
-        db.collection(campus_service.CAMPUSES_COLLECTION).document(
-            campus
-        ).set({"name": "Lost Found Campus", "isActive": True})
+        db.collection(campus_service.CAMPUSES_COLLECTION).document(campus).set(
+            {"name": "Lost Found Campus", "isActive": True}
+        )
 
     report = lost_found_service.create_report(
         reporter_uid,
@@ -578,10 +566,13 @@ def test_lost_found_report_isolated_by_campus(emulator_firestore):
     )
     emulator_firestore["lost_report_ids"].add(report["id"])
 
-    assert lost_found_service.get_report(
-        report["id"],
-        campus_id,
-    )["id"] == report["id"]
+    assert (
+        lost_found_service.get_report(
+            report["id"],
+            campus_id,
+        )["id"]
+        == report["id"]
+    )
 
     with pytest.raises(lost_found_service.ReportCampusMismatchError):
         lost_found_service.get_report(
@@ -591,18 +582,19 @@ def test_lost_found_report_isolated_by_campus(emulator_firestore):
 
 
 def test_event_listing_is_isolated_to_the_users_campus(emulator_firestore):
+    """Verify event listing is isolated to the users campus."""
     db = emulator_firestore["db"]
     campus_id = f"step7-campus-{uuid4().hex}"
     other_campus_id = f"step7-campus-{uuid4().hex}"
     event_ids = [f"step7-event-{uuid4().hex}" for _ in range(2)]
     emulator_firestore["event_ids"].update(event_ids)
 
-    db.collection(event_service.EVENTS_COLLECTION).document(
-        event_ids[0]
-    ).set(_event_document(campus_id, "campus-admin"))
-    db.collection(event_service.EVENTS_COLLECTION).document(
-        event_ids[1]
-    ).set(_event_document(other_campus_id, "other-admin"))
+    db.collection(event_service.EVENTS_COLLECTION).document(event_ids[0]).set(
+        _event_document(campus_id, "campus-admin")
+    )
+    db.collection(event_service.EVENTS_COLLECTION).document(event_ids[1]).set(
+        _event_document(other_campus_id, "other-admin")
+    )
 
     visible = event_service.list_events(
         _campus_user("step7-student", campus_id),
@@ -637,6 +629,7 @@ def test_event_listing_is_isolated_to_the_users_campus(emulator_firestore):
 
 
 def test_event_creation_and_update_persist_utc_timestamps(emulator_firestore):
+    """Verify event creation and update persist utc timestamps."""
     db = emulator_firestore["db"]
     campus_id = f"step7-campus-{uuid4().hex}"
     uid = f"step7-user-{uuid4().hex}"
@@ -709,15 +702,14 @@ def test_event_creation_and_update_persist_utc_timestamps(emulator_firestore):
 def test_event_registration_transaction_enforces_capacity(
     emulator_firestore,
 ):
+    """Verify event registration transaction enforces capacity."""
     db = emulator_firestore["db"]
     event_id = f"step7-event-{uuid4().hex}"
     campus_id = f"step7-campus-{uuid4().hex}"
     first_uid = f"step7-user-{uuid4().hex}"
     second_uid = f"step7-user-{uuid4().hex}"
     emulator_firestore["event_ids"].add(event_id)
-    event_ref = db.collection(event_service.EVENTS_COLLECTION).document(
-        event_id
-    )
+    event_ref = db.collection(event_service.EVENTS_COLLECTION).document(event_id)
     event_ref.set(_event_document(campus_id, first_uid))
 
     registration = event_service.register_for_event(
@@ -741,6 +733,7 @@ def test_event_registration_transaction_enforces_capacity(
 def test_notification_outbox_persists_and_schedules_retry(
     emulator_firestore,
 ):
+    """Verify notification outbox persists and schedules retry."""
     notification_data = NotificationCreate(
         user_id=f"step7-user-{uuid4().hex}",
         type=NotificationType.SYSTEM,
@@ -749,9 +742,7 @@ def test_notification_outbox_persists_and_schedules_retry(
         event_key=f"step7-event-key-{uuid4().hex}",
         data={},
     )
-    notification = notification_service.create_notification(
-        notification_data
-    )
+    notification = notification_service.create_notification(notification_data)
     notification_id = notification["id"]
     emulator_firestore["notification_ids"].add(notification_id)
     job_ref = (
@@ -760,9 +751,7 @@ def test_notification_outbox_persists_and_schedules_retry(
         .document(notification_id)
     )
 
-    assert job_ref.get().to_dict()["status"] == (
-        notification_service.OUTBOX_PENDING
-    )
+    assert job_ref.get().to_dict()["status"] == (notification_service.OUTBOX_PENDING)
 
     with (
         patch(
@@ -780,9 +769,7 @@ def test_notification_outbox_persists_and_schedules_retry(
             ),
         ),
     ):
-        result = notification_service.process_notification_outbox(
-            batch_size=1
-        )
+        result = notification_service.process_notification_outbox(batch_size=1)
 
     job = job_ref.get().to_dict()
     assert result["retried"] == 1
@@ -797,6 +784,7 @@ def test_firestore_device_tokens_are_encrypted_and_legacy_tokens_remain_delivera
     monkeypatch,
     caplog,
 ):
+    """Verify firestore device tokens are encrypted and legacy tokens remain deliverable."""
     user_id = f"step7-user-{uuid4().hex}"
     emulator_firestore["user_ids"].add(user_id)
     monkeypatch.setattr(
@@ -833,12 +821,14 @@ def test_firestore_device_tokens_are_encrypted_and_legacy_tokens_remain_delivera
         emulator_firestore["db"]
         .collection(notification_service.DEVICES_COLLECTION)
         .document(legacy_device_id)
-        .set({
-            "userId": user_id,
-            "token": legacy_token,
-            "platform": "ANDROID",
-            "isActive": True,
-        })
+        .set(
+            {
+                "userId": user_id,
+                "token": legacy_token,
+                "platform": "ANDROID",
+                "isActive": True,
+            }
+        )
     )
 
     captured_tokens = []

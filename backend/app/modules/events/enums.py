@@ -1,7 +1,11 @@
-﻿from enum import Enum
+"""Provide enums application functionality."""
+
+from enum import Enum
 
 
 class EventStatus(str, Enum):
+    """Represent EventStatus data and behavior."""
+
     DRAFT = "DRAFT"
     PUBLISHED = "PUBLISHED"
     CANCELLED = "CANCELLED"
@@ -9,6 +13,8 @@ class EventStatus(str, Enum):
 
 
 class EventCategory(str, Enum):
+    """Represent EventCategory data and behavior."""
+
     ACADEMIC = "ACADEMIC"
     WORKSHOP = "WORKSHOP"
     HACKATHON = "HACKATHON"

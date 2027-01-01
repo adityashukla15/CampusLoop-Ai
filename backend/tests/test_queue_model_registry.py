@@ -1,3 +1,5 @@
+"""Provide test queue model registry functionality and tests."""
+
 from concurrent.futures import ThreadPoolExecutor
 
 import joblib
@@ -14,14 +16,18 @@ from app.modules.queues.training import FEATURE_COLUMNS
 
 
 class FakeModel:
+    """Represent FakeModel data and behavior."""
+
     def __init__(self, prediction=100.0):
         self.prediction = prediction
 
     def predict(self, features):
+        """Predict the requested value."""
         return [self.prediction for _ in features]
 
 
 def make_approved_result(queue_id="queue-123"):
+    """Perform the make approved result operation."""
     return {
         "status": "approved",
         "queue_id": queue_id,
@@ -40,6 +46,7 @@ def make_approved_result(queue_id="queue-123"):
 
 
 def test_artifact_path_hashes_queue_id(tmp_path):
+    """Verify artifact path hashes queue id."""
     first = _get_artifact_path("queue-123", tmp_path)
     second = _get_artifact_path("queue-456", tmp_path)
 
@@ -49,11 +56,13 @@ def test_artifact_path_hashes_queue_id(tmp_path):
 
 
 def test_artifact_path_rejects_empty_queue_id(tmp_path):
+    """Verify artifact path rejects empty queue id."""
     with pytest.raises(ValueError):
         _get_artifact_path("", tmp_path)
 
 
 def test_default_artifact_directory_is_inside_backend():
+    """Verify default artifact directory is inside backend."""
     artifact_dir = settings.ML_ARTIFACTS_DIR
 
     assert artifact_dir.name == ".artifacts"
@@ -61,6 +70,7 @@ def test_default_artifact_directory_is_inside_backend():
 
 
 def test_artifact_directory_can_be_configured_and_rejects_empty_value(tmp_path):
+    """Verify artifact directory can be configured and rejects empty value."""
     configured = Settings(
         APP_ENV="testing",
         ML_ARTIFACTS_DIR=tmp_path,
@@ -73,6 +83,7 @@ def test_artifact_directory_can_be_configured_and_rejects_empty_value(tmp_path):
 
 
 def test_save_and_load_approved_model(tmp_path):
+    """Verify save and load approved model."""
     result = make_approved_result()
 
     artifact_path = save_approved_model(result, tmp_path)
@@ -93,6 +104,7 @@ def test_save_and_load_approved_model(tmp_path):
 
 
 def test_saves_and_selects_immutable_model_versions(tmp_path):
+    """Verify saves and selects immutable model versions."""
     first_path = save_approved_model(make_approved_result(), tmp_path)
     first = load_approved_model("queue-123", tmp_path)
     second_result = make_approved_result()
@@ -111,15 +123,12 @@ def test_saves_and_selects_immutable_model_versions(tmp_path):
     assert current["model"].predict([[1, 5, 10, 2]]) == [250.0]
     assert selected_first["model_version"] == first["model_version"]
     assert selected_first["model"].predict([[1, 5, 10, 2]]) == [100.0]
-    assert load_approved_model(
-        "queue-123", tmp_path, model_version="unknown"
-    ) is None
-    assert load_approved_model(
-        "queue-123", tmp_path, model_version=""
-    ) is None
+    assert load_approved_model("queue-123", tmp_path, model_version="unknown") is None
+    assert load_approved_model("queue-123", tmp_path, model_version="") is None
 
 
 def test_save_rejects_unapproved_model(tmp_path):
+    """Verify save rejects unapproved model."""
     result = make_approved_result()
     result["status"] = "rejected"
 
@@ -128,6 +137,7 @@ def test_save_rejects_unapproved_model(tmp_path):
 
 
 def test_save_rejects_missing_model(tmp_path):
+    """Verify save rejects missing model."""
     result = make_approved_result()
     result["model"] = None
 
@@ -136,10 +146,12 @@ def test_save_rejects_missing_model(tmp_path):
 
 
 def test_load_returns_none_when_artifact_is_missing(tmp_path):
+    """Verify load returns none when artifact is missing."""
     assert load_approved_model("missing-queue", tmp_path) is None
 
 
 def test_load_returns_none_for_corrupted_artifact(tmp_path):
+    """Verify load returns none for corrupted artifact."""
     artifact_path = _get_artifact_path("queue-123", tmp_path)
     artifact_path.parent.mkdir(parents=True, exist_ok=True)
     artifact_path.write_text("not a valid joblib artifact", encoding="utf-8")
@@ -148,6 +160,7 @@ def test_load_returns_none_for_corrupted_artifact(tmp_path):
 
 
 def test_load_rejects_artifact_that_fails_checksum_validation(tmp_path):
+    """Verify load rejects artifact that fails checksum validation."""
     artifact_path = save_approved_model(make_approved_result(), tmp_path)
     artifact_path.write_bytes(b"corrupted after save")
 
@@ -155,6 +168,7 @@ def test_load_rejects_artifact_that_fails_checksum_validation(tmp_path):
 
 
 def test_load_returns_none_for_corrupted_manifest(tmp_path):
+    """Verify load returns none for corrupted manifest."""
     save_approved_model(make_approved_result(), tmp_path)
     manifest_path = tmp_path / (
         f"{_get_artifact_path('queue-123', tmp_path).stem}.json"
@@ -165,6 +179,7 @@ def test_load_returns_none_for_corrupted_manifest(tmp_path):
 
 
 def test_load_rechecks_artifact_integrity_after_cache_hit(tmp_path):
+    """Verify load rechecks artifact integrity after cache hit."""
     artifact_path = save_approved_model(make_approved_result(), tmp_path)
 
     assert load_approved_model("queue-123", tmp_path) is not None
@@ -174,15 +189,19 @@ def test_load_rechecks_artifact_integrity_after_cache_hit(tmp_path):
 
 
 def test_load_supports_existing_legacy_artifact(tmp_path):
+    """Verify load supports existing legacy artifact."""
     legacy_path = _get_artifact_path("queue-123", tmp_path)
     legacy_path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({
-        "status": "approved",
-        "queue_id": "queue-123",
-        "model": FakeModel(),
-        "feature_columns": FEATURE_COLUMNS.copy(),
-        "trained_at_utc": "2026-01-01T00:00:00+00:00",
-    }, legacy_path)
+    joblib.dump(
+        {
+            "status": "approved",
+            "queue_id": "queue-123",
+            "model": FakeModel(),
+            "feature_columns": FEATURE_COLUMNS.copy(),
+            "trained_at_utc": "2026-01-01T00:00:00+00:00",
+        },
+        legacy_path,
+    )
 
     loaded = load_approved_model("queue-123", tmp_path)
 
@@ -191,14 +210,18 @@ def test_load_supports_existing_legacy_artifact(tmp_path):
 
 
 def test_legacy_artifact_is_integrity_checked_after_migration(tmp_path):
+    """Verify legacy artifact is integrity checked after migration."""
     legacy_path = _get_artifact_path("queue-123", tmp_path)
     legacy_path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({
-        "status": "approved",
-        "queue_id": "queue-123",
-        "model": FakeModel(),
-        "feature_columns": FEATURE_COLUMNS.copy(),
-    }, legacy_path)
+    joblib.dump(
+        {
+            "status": "approved",
+            "queue_id": "queue-123",
+            "model": FakeModel(),
+            "feature_columns": FEATURE_COLUMNS.copy(),
+        },
+        legacy_path,
+    )
 
     assert load_approved_model("queue-123", tmp_path) is not None
     legacy_path.write_bytes(b"corrupted after migration")
@@ -207,29 +230,33 @@ def test_legacy_artifact_is_integrity_checked_after_migration(tmp_path):
 
 
 def test_new_version_keeps_legacy_artifact_selectable(tmp_path):
+    """Verify new version keeps legacy artifact selectable."""
     legacy_path = _get_artifact_path("queue-123", tmp_path)
     legacy_path.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({
-        "status": "approved",
-        "queue_id": "queue-123",
-        "model": FakeModel(75.0),
-        "feature_columns": FEATURE_COLUMNS.copy(),
-    }, legacy_path)
+    joblib.dump(
+        {
+            "status": "approved",
+            "queue_id": "queue-123",
+            "model": FakeModel(75.0),
+            "feature_columns": FEATURE_COLUMNS.copy(),
+        },
+        legacy_path,
+    )
 
     save_approved_model(make_approved_result(), tmp_path)
-    legacy = load_approved_model(
-        "queue-123", tmp_path, model_version="legacy"
-    )
+    legacy = load_approved_model("queue-123", tmp_path, model_version="legacy")
 
     assert legacy is not None
     assert legacy["model"].predict([[1, 5, 10, 2]]) == [75.0]
 
 
 def test_failed_manifest_publish_preserves_current_version(tmp_path, monkeypatch):
+    """Verify failed manifest publish preserves current version."""
     first_path = save_approved_model(make_approved_result(), tmp_path)
     first = load_approved_model("queue-123", tmp_path)
 
     def fail_manifest_write(_path, _contents):
+        """Perform the fail manifest write operation."""
         raise OSError("manifest write failed")
 
     monkeypatch.setattr(
@@ -248,6 +275,7 @@ def test_failed_manifest_publish_preserves_current_version(tmp_path, monkeypatch
 
 
 def test_concurrent_saves_keep_all_versions_selectable(tmp_path):
+    """Verify concurrent saves keep all versions selectable."""
     results = [
         make_approved_result(),
         make_approved_result(),
@@ -276,6 +304,7 @@ def test_concurrent_saves_keep_all_versions_selectable(tmp_path):
 
 
 def test_load_rejects_artifact_with_mismatched_queue_id(tmp_path):
+    """Verify load rejects artifact with mismatched queue id."""
     artifact_path = _get_artifact_path("queue-123", tmp_path)
     artifact_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -292,6 +321,7 @@ def test_load_rejects_artifact_with_mismatched_queue_id(tmp_path):
 
 
 def test_load_rejects_artifact_with_wrong_feature_columns(tmp_path):
+    """Verify load rejects artifact with wrong feature columns."""
     result = make_approved_result()
     artifact_path = save_approved_model(result, tmp_path)
 

@@ -1,3 +1,5 @@
+"""Provide test postgres backup restore integration functionality and tests."""
+
 import asyncio
 import os
 import subprocess
@@ -64,37 +66,50 @@ SNAPSHOT_MODELS = (
 
 
 def _database_url(admin_url: str, database: str) -> str:
-    return make_url(admin_url).set(database=database).render_as_string(hide_password=False)
+    """Perform the database url operation."""
+    return (
+        make_url(admin_url).set(database=database).render_as_string(hide_password=False)
+    )
 
 
 def _assert_loopback_testing_target(admin_url: str) -> None:
+    """Perform the assert loopback testing target operation."""
     parsed = make_url(admin_url)
     if os.environ.get("APP_ENV") != "testing":
         pytest.fail("Integration test requires APP_ENV=testing.")
     if parsed.host not in {"127.0.0.1", "::1", "localhost"}:
         pytest.fail("Integration test requires a loopback PostgreSQL host.")
     if parsed.database != "campusloop_backup_admin_test":
-        pytest.fail("Integration test requires the dedicated backup admin test database.")
+        pytest.fail(
+            "Integration test requires the dedicated backup admin test database."
+        )
 
 
 async def _create_database(admin_url: str, database: str) -> None:
+    """Create database."""
     engine = create_async_engine(admin_url, poolclass=NullPool)
     try:
         async with engine.connect() as connection:
-            connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
+            connection = await connection.execution_options(
+                isolation_level="AUTOCOMMIT"
+            )
             await connection.exec_driver_sql(f'CREATE DATABASE "{database}"')
     finally:
         await engine.dispose()
 
 
 def _subprocess_env(**overrides: str) -> dict[str, str]:
+    """Perform the subprocess env operation."""
     environment = os.environ.copy()
     environment.update(overrides)
     environment["APP_ENV"] = "testing"
     return environment
 
 
-def _run_without_secret_output(arguments: list[str], *, cwd: Path, env: dict[str, str]) -> None:
+def _run_without_secret_output(
+    arguments: list[str], *, cwd: Path, env: dict[str, str]
+) -> None:
+    """Perform the run without secret output operation."""
     result = subprocess.run(
         arguments,
         cwd=cwd,
@@ -124,6 +139,7 @@ def _run_without_secret_output(arguments: list[str], *, cwd: Path, env: dict[str
 
 
 def _normalize(value):
+    """Perform the normalize operation."""
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, (datetime, date)):
@@ -138,13 +154,17 @@ def _normalize(value):
 
 
 async def _snapshot(database_url: str) -> tuple[dict[str, list[dict]], list[str]]:
+    """Perform the snapshot operation."""
     engine = create_async_engine(database_url, poolclass=NullPool)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         async with factory() as session:
             snapshot = {}
             for model in SNAPSHOT_MODELS:
-                primary_keys = [getattr(model, column.name) for column in model.__table__.primary_key]
+                primary_keys = [
+                    getattr(model, column.name)
+                    for column in model.__table__.primary_key
+                ]
                 result = await session.execute(select(model).order_by(*primary_keys))
                 rows = result.scalars().all()
                 snapshot[model.__tablename__] = [
@@ -155,14 +175,23 @@ async def _snapshot(database_url: str) -> tuple[dict[str, list[dict]], list[str]
                     for row in rows
                 ]
             revisions = (
-                await session.execute(text("SELECT version_num FROM alembic_version ORDER BY version_num"))
-            ).scalars().all()
+                (
+                    await session.execute(
+                        text(
+                            "SELECT version_num FROM alembic_version ORDER BY version_num"
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
             return snapshot, list(revisions)
     finally:
         await engine.dispose()
 
 
 async def _seed_application_rows(database_url: str) -> None:
+    """Perform the seed application rows operation."""
     moment = datetime(2026, 12, 29, 12, 15, tzinfo=timezone.utc)
     campus_one_id, campus_two_id = uuid4(), uuid4()
     student_id, faculty_id, staff_id, admin_id = (uuid4() for _ in range(4))
@@ -405,9 +434,12 @@ async def _seed_application_rows(database_url: str) -> None:
 def test_postgresql_custom_backup_restores_application_data_and_relationships(
     tmp_path,
 ):
+    """Verify postgresql custom backup restores application data and relationships."""
     admin_url = os.environ.get("BACKUP_TEST_ADMIN_URL", "")
     if not admin_url:
-        pytest.fail("BACKUP_TEST_ADMIN_URL is required for the disposable integration test.")
+        pytest.fail(
+            "BACKUP_TEST_ADMIN_URL is required for the disposable integration test."
+        )
     _assert_loopback_testing_target(admin_url)
 
     suffix = uuid4().hex[:12]
@@ -507,12 +539,14 @@ def test_postgresql_custom_backup_restores_application_data_and_relationships(
     assert restored_snapshot == source_snapshot
     assert restored_revisions == source_revisions
     assert len(restored_snapshot["queue_entries"]) == 1
-    assert restored_snapshot["queue_entries"][0]["queue_id"] == source_snapshot[
-        "queue_entries"
-    ][0]["queue_id"]
-    assert restored_snapshot["campus_assignments"][0]["actor_user_id"] == source_snapshot[
-        "campus_assignments"
-    ][0]["actor_user_id"]
+    assert (
+        restored_snapshot["queue_entries"][0]["queue_id"]
+        == source_snapshot["queue_entries"][0]["queue_id"]
+    )
+    assert (
+        restored_snapshot["campus_assignments"][0]["actor_user_id"]
+        == source_snapshot["campus_assignments"][0]["actor_user_id"]
+    )
 
     _run_without_secret_output(
         [
@@ -529,6 +563,7 @@ def test_postgresql_custom_backup_restores_application_data_and_relationships(
 
     # Query the restored database through the same SQLAlchemy async stack used by the app.
     async def verify_application_queries():
+        """Perform the verify application queries operation."""
         engine = create_async_engine(target_url, poolclass=NullPool)
         try:
             async with engine.connect() as connection:
@@ -544,8 +579,8 @@ def test_postgresql_custom_backup_restores_application_data_and_relationships(
 
     unavailable_directory = tmp_path / "unavailable-database"
     unavailable_directory.mkdir()
-    unavailable_url = make_url(source_url).set(port=1).render_as_string(
-        hide_password=False
+    unavailable_url = (
+        make_url(source_url).set(port=1).render_as_string(hide_password=False)
     )
     unavailable_result = subprocess.run(
         [

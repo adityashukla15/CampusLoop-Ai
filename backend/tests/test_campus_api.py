@@ -1,10 +1,13 @@
-﻿from functools import partial
+"""Provide test campus api functionality and tests."""
+
+from functools import partial
 from unittest.mock import patch
 
 import pytest
 
 from api_test_support import user_profile_patch
 from app.main import app
+
 TEST_USER = {
     "uid": "campus-test-user",
     "email": "campus@example.com",
@@ -45,10 +48,14 @@ authenticate_role = partial(user_profile_patch, TEST_USER)
     ["STUDENT", "FACULTY", "STAFF"],
 )
 def test_active_users_can_list_campuses(authenticated_client, role):
-    with authenticate_role(role), patch(
-        "app.api.v1.campuses.list_campuses",
-        return_value=[CAMPUS_RESPONSE],
-    ) as mock_list:
+    """Verify active users can list campuses."""
+    with (
+        authenticate_role(role),
+        patch(
+            "app.api.v1.campuses.list_campuses",
+            return_value=[CAMPUS_RESPONSE],
+        ) as mock_list,
+    ):
         response = authenticated_client.get(
             "/api/v1/campuses",
             headers={"Authorization": "Bearer valid-test-token"},
@@ -60,10 +67,14 @@ def test_active_users_can_list_campuses(authenticated_client, role):
 
 
 def test_non_admin_cannot_list_inactive_campuses(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.campuses.list_campuses",
-        return_value=[CAMPUS_RESPONSE],
-    ) as mock_list:
+    """Verify non admin cannot list inactive campuses."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.campuses.list_campuses",
+            return_value=[CAMPUS_RESPONSE],
+        ) as mock_list,
+    ):
         response = authenticated_client.get(
             "/api/v1/campuses?active_only=false",
             headers={"Authorization": "Bearer valid-test-token"},
@@ -74,10 +85,14 @@ def test_non_admin_cannot_list_inactive_campuses(authenticated_client):
 
 
 def test_admin_can_list_inactive_campuses(authenticated_client):
-    with authenticate_role("ADMIN"), patch(
-        "app.api.v1.campuses.list_campuses",
-        return_value=[CAMPUS_RESPONSE],
-    ) as mock_list:
+    """Verify admin can list inactive campuses."""
+    with (
+        authenticate_role("ADMIN"),
+        patch(
+            "app.api.v1.campuses.list_campuses",
+            return_value=[CAMPUS_RESPONSE],
+        ) as mock_list,
+    ):
         response = authenticated_client.get(
             "/api/v1/campuses?active_only=false",
             headers={"Authorization": "Bearer valid-test-token"},
@@ -88,10 +103,14 @@ def test_admin_can_list_inactive_campuses(authenticated_client):
 
 
 def test_admin_can_create_campus(authenticated_client):
-    with authenticate_role("ADMIN"), patch(
-        "app.api.v1.campuses.create_campus",
-        return_value=CAMPUS_RESPONSE,
-    ) as mock_create:
+    """Verify admin can create campus."""
+    with (
+        authenticate_role("ADMIN"),
+        patch(
+            "app.api.v1.campuses.create_campus",
+            return_value=CAMPUS_RESPONSE,
+        ) as mock_create,
+    ):
         response = authenticated_client.post(
             "/api/v1/campuses",
             json=CAMPUS_PAYLOAD,
@@ -104,9 +123,13 @@ def test_admin_can_create_campus(authenticated_client):
 
 
 def test_student_cannot_create_campus(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.campuses.create_campus",
-    ) as mock_create:
+    """Verify student cannot create campus."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.campuses.create_campus",
+        ) as mock_create,
+    ):
         response = authenticated_client.post(
             "/api/v1/campuses",
             json=CAMPUS_PAYLOAD,
@@ -119,11 +142,15 @@ def test_student_cannot_create_campus(authenticated_client):
 
 
 def test_duplicate_campus_code_returns_409(authenticated_client):
+    """Verify duplicate campus code returns 409."""
     from app.modules.campuses.service import CampusCodeAlreadyExistsError
 
-    with authenticate_role("ADMIN"), patch(
-        "app.api.v1.campuses.create_campus",
-        side_effect=CampusCodeAlreadyExistsError,
+    with (
+        authenticate_role("ADMIN"),
+        patch(
+            "app.api.v1.campuses.create_campus",
+            side_effect=CampusCodeAlreadyExistsError,
+        ),
     ):
         response = authenticated_client.post(
             "/api/v1/campuses",
@@ -136,9 +163,13 @@ def test_duplicate_campus_code_returns_409(authenticated_client):
 
 
 def test_active_user_can_get_campus(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.campuses.get_campus",
-        return_value=CAMPUS_RESPONSE,
+    """Verify active user can get campus."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.campuses.get_campus",
+            return_value=CAMPUS_RESPONSE,
+        ),
     ):
         response = authenticated_client.get(
             "/api/v1/campuses/campus-123",
@@ -150,9 +181,13 @@ def test_active_user_can_get_campus(authenticated_client):
 
 
 def test_missing_campus_returns_404(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.campuses.get_campus",
-        return_value=None,
+    """Verify missing campus returns 404."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.campuses.get_campus",
+            return_value=None,
+        ),
     ):
         response = authenticated_client.get(
             "/api/v1/campuses/missing-campus",
@@ -164,14 +199,18 @@ def test_missing_campus_returns_404(authenticated_client):
 
 
 def test_student_cannot_get_inactive_campus(authenticated_client):
+    """Verify student cannot get inactive campus."""
     inactive_campus = {
         **CAMPUS_RESPONSE,
         "is_active": False,
     }
 
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.campuses.get_campus",
-        return_value=inactive_campus,
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.campuses.get_campus",
+            return_value=inactive_campus,
+        ),
     ):
         response = authenticated_client.get(
             "/api/v1/campuses/campus-123",
@@ -182,14 +221,18 @@ def test_student_cannot_get_inactive_campus(authenticated_client):
 
 
 def test_admin_can_get_inactive_campus(authenticated_client):
+    """Verify admin can get inactive campus."""
     inactive_campus = {
         **CAMPUS_RESPONSE,
         "is_active": False,
     }
 
-    with authenticate_role("ADMIN"), patch(
-        "app.api.v1.campuses.get_campus",
-        return_value=inactive_campus,
+    with (
+        authenticate_role("ADMIN"),
+        patch(
+            "app.api.v1.campuses.get_campus",
+            return_value=inactive_campus,
+        ),
     ):
         response = authenticated_client.get(
             "/api/v1/campuses/campus-123",
@@ -200,15 +243,19 @@ def test_admin_can_get_inactive_campus(authenticated_client):
 
 
 def test_admin_can_update_campus(authenticated_client):
+    """Verify admin can update campus."""
     updated_campus = {
         **CAMPUS_RESPONSE,
         "name": "Updated University",
     }
 
-    with authenticate_role("ADMIN"), patch(
-        "app.api.v1.campuses.update_campus",
-        return_value=updated_campus,
-    ) as mock_update:
+    with (
+        authenticate_role("ADMIN"),
+        patch(
+            "app.api.v1.campuses.update_campus",
+            return_value=updated_campus,
+        ) as mock_update,
+    ):
         response = authenticated_client.patch(
             "/api/v1/campuses/campus-123",
             json={"name": "Updated University"},
@@ -224,9 +271,13 @@ def test_admin_can_update_campus(authenticated_client):
 
 
 def test_student_cannot_update_campus(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.campuses.update_campus",
-    ) as mock_update:
+    """Verify student cannot update campus."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.campuses.update_campus",
+        ) as mock_update,
+    ):
         response = authenticated_client.patch(
             "/api/v1/campuses/campus-123",
             json={"name": "Updated University"},
@@ -238,9 +289,13 @@ def test_student_cannot_update_campus(authenticated_client):
 
 
 def test_suspended_admin_cannot_create_campus(authenticated_client):
-    with authenticate_role("ADMIN", "SUSPENDED"), patch(
-        "app.api.v1.campuses.create_campus",
-    ) as mock_create:
+    """Verify suspended admin cannot create campus."""
+    with (
+        authenticate_role("ADMIN", "SUSPENDED"),
+        patch(
+            "app.api.v1.campuses.create_campus",
+        ) as mock_create,
+    ):
         response = authenticated_client.post(
             "/api/v1/campuses",
             json=CAMPUS_PAYLOAD,
@@ -253,6 +308,7 @@ def test_suspended_admin_cannot_create_campus(authenticated_client):
 
 
 def test_unauthenticated_user_cannot_list_campuses(authenticated_client):
+    """Verify unauthenticated user cannot list campuses."""
     response = authenticated_client.get("/api/v1/campuses")
 
     assert response.status_code == 401
@@ -260,6 +316,7 @@ def test_unauthenticated_user_cannot_list_campuses(authenticated_client):
 
 
 def test_invalid_campus_limit_returns_422(authenticated_client):
+    """Verify invalid campus limit returns 422."""
     with authenticate_role("STUDENT"):
         response = authenticated_client.get(
             "/api/v1/campuses?limit=500",
@@ -268,17 +325,22 @@ def test_invalid_campus_limit_returns_422(authenticated_client):
 
     assert response.status_code == 422
 
+
 def test_admin_can_assign_user_to_campus(authenticated_client):
+    """Verify admin can assign user to campus."""
     expected_response = {
         "uid": "student-456",
         "campus_id": "campus-123",
         "campus_name": "Techno India University",
     }
 
-    with authenticate_role("ADMIN"), patch(
-        "app.api.v1.campuses.assign_user_to_campus",
-        return_value=expected_response,
-    ) as mock_assign:
+    with (
+        authenticate_role("ADMIN"),
+        patch(
+            "app.api.v1.campuses.assign_user_to_campus",
+            return_value=expected_response,
+        ) as mock_assign,
+    ):
         response = authenticated_client.put(
             "/api/v1/campuses/campus-123/members/student-456",
             headers={"Authorization": "Bearer valid-test-token"},
@@ -294,9 +356,13 @@ def test_admin_can_assign_user_to_campus(authenticated_client):
 
 
 def test_student_cannot_assign_user_to_campus(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.campuses.assign_user_to_campus",
-    ) as mock_assign:
+    """Verify student cannot assign user to campus."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.campuses.assign_user_to_campus",
+        ) as mock_assign,
+    ):
         response = authenticated_client.put(
             "/api/v1/campuses/campus-123/members/student-456",
             headers={"Authorization": "Bearer valid-test-token"},
@@ -308,11 +374,15 @@ def test_student_cannot_assign_user_to_campus(authenticated_client):
 
 
 def test_assign_user_to_missing_campus_returns_404(authenticated_client):
+    """Verify assign user to missing campus returns 404."""
     from app.modules.campuses.service import CampusNotFoundError
 
-    with authenticate_role("ADMIN"), patch(
-        "app.api.v1.campuses.assign_user_to_campus",
-        side_effect=CampusNotFoundError,
+    with (
+        authenticate_role("ADMIN"),
+        patch(
+            "app.api.v1.campuses.assign_user_to_campus",
+            side_effect=CampusNotFoundError,
+        ),
     ):
         response = authenticated_client.put(
             "/api/v1/campuses/missing-campus/members/student-456",
@@ -324,11 +394,15 @@ def test_assign_user_to_missing_campus_returns_404(authenticated_client):
 
 
 def test_assign_missing_user_returns_404(authenticated_client):
+    """Verify assign missing user returns 404."""
     from app.modules.campuses.service import UserNotFoundError
 
-    with authenticate_role("ADMIN"), patch(
-        "app.api.v1.campuses.assign_user_to_campus",
-        side_effect=UserNotFoundError,
+    with (
+        authenticate_role("ADMIN"),
+        patch(
+            "app.api.v1.campuses.assign_user_to_campus",
+            side_effect=UserNotFoundError,
+        ),
     ):
         response = authenticated_client.put(
             "/api/v1/campuses/campus-123/members/missing-user",
@@ -340,11 +414,15 @@ def test_assign_missing_user_returns_404(authenticated_client):
 
 
 def test_assign_user_to_inactive_campus_returns_409(authenticated_client):
+    """Verify assign user to inactive campus returns 409."""
     from app.modules.campuses.service import CampusInactiveError
 
-    with authenticate_role("ADMIN"), patch(
-        "app.api.v1.campuses.assign_user_to_campus",
-        side_effect=CampusInactiveError,
+    with (
+        authenticate_role("ADMIN"),
+        patch(
+            "app.api.v1.campuses.assign_user_to_campus",
+            side_effect=CampusInactiveError,
+        ),
     ):
         response = authenticated_client.put(
             "/api/v1/campuses/campus-123/members/student-456",

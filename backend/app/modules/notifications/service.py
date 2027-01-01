@@ -1,4 +1,4 @@
-﻿"""Notification persistence and retrieval using Firestore."""
+"""Notification persistence and retrieval using Firestore."""
 
 import hashlib
 import logging
@@ -83,7 +83,6 @@ def serialize_notification(
     }
 
 
-
 def create_notification_with_status(
     notification_data: NotificationCreate,
 ) -> tuple[dict[str, Any], bool]:
@@ -96,14 +95,8 @@ def create_notification_with_status(
         notification_data.event_key,
     )
 
-    notification_ref = (
-        db.collection(NOTIFICATIONS_COLLECTION)
-        .document(notification_id)
-    )
-    outbox_ref = (
-        db.collection(OUTBOX_COLLECTION)
-        .document(notification_id)
-    )
+    notification_ref = db.collection(NOTIFICATIONS_COLLECTION).document(notification_id)
+    outbox_ref = db.collection(OUTBOX_COLLECTION).document(notification_id)
 
     now = datetime.now(timezone.utc)
     document_data = {
@@ -134,6 +127,7 @@ def create_notification_with_status(
 
     @firestore.transactional
     def create_transaction(tx):
+        """Create transaction."""
         nonlocal created
         created = False
         existing_notification = notification_ref.get(transaction=tx)
@@ -151,9 +145,7 @@ def create_notification_with_status(
     snapshot = notification_ref.get()
 
     if not snapshot.exists:
-        raise RuntimeError(
-            "Notification creation could not be verified."
-        )
+        raise RuntimeError("Notification creation could not be verified.")
 
     notification = serialize_notification(
         snapshot.id,
@@ -168,9 +160,7 @@ def create_notification(
 ) -> dict[str, Any]:
     """Create an in-app notification once per user and event key."""
 
-    notification, _ = create_notification_with_status(
-        notification_data
-    )
+    notification, _ = create_notification_with_status(notification_data)
     return notification
 
 
@@ -184,18 +174,13 @@ def create_notification_safely(
     """
 
     try:
-        notification, _created = create_notification_with_status(
-            notification_data
-        )
+        notification, _created = create_notification_with_status(notification_data)
     except Exception:
-        logger.exception(
-            "Queue event notification could not be delivered."
-        )
+        logger.exception("Queue event notification could not be delivered.")
         return None
 
     # FCM is delivered by the bounded outbox worker, never in the request path.
     return notification
-
 
 
 def list_notifications(
@@ -205,11 +190,7 @@ def list_notifications(
 ) -> list[dict[str, Any]]:
     """List the newest notifications belonging to one user."""
 
-    if (
-        isinstance(limit, bool)
-        or not isinstance(limit, int)
-        or not 1 <= limit <= 100
-    ):
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("Notification limit must be between 1 and 100.")
 
     db = get_firestore_client()
@@ -252,9 +233,7 @@ def count_notifications(user_id: str) -> int:
     db = get_firestore_client()
 
     aggregation = (
-        db.collection(NOTIFICATIONS_COLLECTION)
-        .where("userId", "==", user_id)
-        .count()
+        db.collection(NOTIFICATIONS_COLLECTION).where("userId", "==", user_id).count()
     )
 
     result = aggregation.get()
@@ -285,20 +264,12 @@ def mark_notification_as_read(
 
     db = get_firestore_client()
 
-    notification_ref = (
-        db.collection(NOTIFICATIONS_COLLECTION)
-        .document(notification_id)
-    )
+    notification_ref = db.collection(NOTIFICATIONS_COLLECTION).document(notification_id)
 
     snapshot = notification_ref.get()
 
-    if (
-        not snapshot.exists
-        or snapshot.to_dict().get("userId") != user_id
-    ):
-        raise NotificationNotFoundError(
-            "Notification does not exist."
-        )
+    if not snapshot.exists or snapshot.to_dict().get("userId") != user_id:
+        raise NotificationNotFoundError("Notification does not exist.")
 
     notification_data = snapshot.to_dict()
 
@@ -418,10 +389,7 @@ def register_device(
     device_id = _device_document_id(device_data.token)
     encrypted_token = encrypt_device_token(device_data.token)
 
-    device_ref = (
-        db.collection(DEVICES_COLLECTION)
-        .document(device_id)
-    )
+    device_ref = db.collection(DEVICES_COLLECTION).document(device_id)
 
     existing = device_ref.get()
 
@@ -453,13 +421,8 @@ def register_device(
         except AlreadyExists as exc:
             # The deterministic document was created concurrently.
             conflicting = device_ref.get()
-            if (
-                not conflicting.exists
-                or conflicting.to_dict().get("userId") != user_id
-            ):
-                raise ValueError(
-                    "This device token is already registered."
-                ) from exc
+            if not conflicting.exists or conflicting.to_dict().get("userId") != user_id:
+                raise ValueError("This device token is already registered.") from exc
             _reactivate_device(
                 device_ref,
                 device_data.platform.value,
@@ -487,10 +450,7 @@ def list_user_devices(
 
     db = get_firestore_client()
 
-    query = (
-        db.collection(DEVICES_COLLECTION)
-        .where("userId", "==", user_id)
-    )
+    query = db.collection(DEVICES_COLLECTION).where("userId", "==", user_id)
     query = apply_document_id_cursor(
         query,
         db,
@@ -500,10 +460,7 @@ def list_user_devices(
     )
     snapshots = query.limit(limit).stream()
 
-    return [
-        serialize_device(snapshot.id, snapshot.to_dict())
-        for snapshot in snapshots
-    ]
+    return [serialize_device(snapshot.id, snapshot.to_dict()) for snapshot in snapshots]
 
 
 def remove_device(user_id: str, device_id: str) -> None:
@@ -511,20 +468,15 @@ def remove_device(user_id: str, device_id: str) -> None:
 
     db = get_firestore_client()
 
-    device_ref = (
-        db.collection(DEVICES_COLLECTION)
-        .document(device_id)
-    )
+    device_ref = db.collection(DEVICES_COLLECTION).document(device_id)
 
     snapshot = device_ref.get()
 
-    if (
-        not snapshot.exists
-        or snapshot.to_dict().get("userId") != user_id
-    ):
+    if not snapshot.exists or snapshot.to_dict().get("userId") != user_id:
         raise DeviceNotFoundError("Device does not exist.")
 
     device_ref.delete()
+
 
 logger = logging.getLogger(__name__)
 
@@ -564,15 +516,13 @@ def _delivery_was_sent(
     notification_id: str,
     device_id: str,
 ) -> bool:
+    """Perform the delivery was sent operation."""
     snapshot = (
         db.collection(DELIVERY_COLLECTION)
         .document(_delivery_document_id(notification_id, device_id))
         .get()
     )
-    return bool(
-        snapshot.exists
-        and (snapshot.to_dict() or {}).get("status") == "SENT"
-    )
+    return bool(snapshot.exists and (snapshot.to_dict() or {}).get("status") == "SENT")
 
 
 def _record_delivery_status(
@@ -611,9 +561,7 @@ def _record_delivery_status(
 
         (
             db.collection(DELIVERY_COLLECTION)
-            .document(
-                _delivery_document_id(notification_id, device_id)
-            )
+            .document(_delivery_document_id(notification_id, device_id))
             .set(delivery_data, merge=True)
         )
     except Exception as exc:
@@ -845,6 +793,7 @@ def send_push_notification(
 
 
 def _eligible_timestamp(value: Any, cutoff: datetime) -> bool:
+    """Perform the eligible timestamp operation."""
     if not isinstance(value, datetime):
         return False
     if value.tzinfo is None or value.utcoffset() is None:
@@ -867,6 +816,7 @@ def _claim_outbox_job(
 
     @firestore.transactional
     def claim_transaction(tx):
+        """Perform the claim transaction operation."""
         nonlocal claimed, exhausted
         claimed = None
         exhausted = False
@@ -937,6 +887,7 @@ def _finish_outbox_job(
 
     @firestore.transactional
     def finish_transaction(tx):
+        """Perform the finish transaction operation."""
         snapshot = job_ref.get(transaction=tx)
         if not snapshot.exists:
             return False
@@ -971,12 +922,12 @@ def _retry_or_fail_outbox_job(
     now: datetime,
     claim_token: str,
 ) -> bool | None:
+    """Perform the retry or fail outbox job operation."""
     exhausted = attempts >= settings.NOTIFICATION_OUTBOX_MAX_ATTEMPTS
     if retryable and not exhausted:
         exponent = min(attempts - 1, 30)
         delay = min(
-            settings.NOTIFICATION_OUTBOX_BASE_BACKOFF_SECONDS
-            * (2**exponent),
+            settings.NOTIFICATION_OUTBOX_BASE_BACKOFF_SECONDS * (2**exponent),
             settings.NOTIFICATION_OUTBOX_MAX_BACKOFF_SECONDS,
         )
         finished = _finish_outbox_job(
@@ -993,9 +944,7 @@ def _retry_or_fail_outbox_job(
         OUTBOX_FAILED,
         claim_token=claim_token,
         lastErrorCode=(
-            "MAX_ATTEMPTS_EXCEEDED"
-            if retryable and exhausted
-            else error_code
+            "MAX_ATTEMPTS_EXCEEDED" if retryable and exhausted else error_code
         ),
     )
     return False if finished else None
@@ -1092,9 +1041,7 @@ def process_notification_outbox(
                 continue
 
             notification_snapshot = (
-                db.collection(NOTIFICATIONS_COLLECTION)
-                .document(notification_id)
-                .get()
+                db.collection(NOTIFICATIONS_COLLECTION).document(notification_id).get()
             )
             if not notification_snapshot.exists:
                 finished = _finish_outbox_job(
@@ -1129,12 +1076,11 @@ def process_notification_outbox(
                 continue
 
             notification_type = notification.get("type")
-            if (
-                not preferences.get("push_enabled", True)
-                or not preferences.get("enabled_types", {}).get(
-                    notification_type,
-                    True,
-                )
+            if not preferences.get("push_enabled", True) or not preferences.get(
+                "enabled_types", {}
+            ).get(
+                notification_type,
+                True,
             ):
                 finished = _finish_outbox_job(
                     job_ref,
@@ -1215,8 +1161,7 @@ def _default_notification_preferences() -> dict[str, Any]:
     return {
         "push_enabled": True,
         "enabled_types": {
-            notification_type.value: True
-            for notification_type in NotificationType
+            notification_type.value: True for notification_type in NotificationType
         },
         "updated_at": None,
     }
@@ -1226,11 +1171,7 @@ def get_notification_preferences(user_id: str) -> dict[str, Any]:
     """Retrieve a user's notification preferences or return defaults."""
 
     db = get_firestore_client()
-    snapshot = (
-        db.collection(PREFERENCES_COLLECTION)
-        .document(user_id)
-        .get()
-    )
+    snapshot = db.collection(PREFERENCES_COLLECTION).document(user_id).get()
 
     preferences = _default_notification_preferences()
 
@@ -1239,9 +1180,7 @@ def get_notification_preferences(user_id: str) -> dict[str, Any]:
 
     stored = snapshot.to_dict() or {}
     preferences["push_enabled"] = stored.get("pushEnabled", True)
-    preferences["enabled_types"].update(
-        stored.get("enabledTypes", {})
-    )
+    preferences["enabled_types"].update(stored.get("enabledTypes", {}))
     preferences["updated_at"] = stored.get("updatedAt")
 
     return preferences
@@ -1254,10 +1193,7 @@ def update_notification_preferences(
     """Update only the supplied notification preference fields."""
 
     db = get_firestore_client()
-    document_ref = (
-        db.collection(PREFERENCES_COLLECTION)
-        .document(user_id)
-    )
+    document_ref = db.collection(PREFERENCES_COLLECTION).document(user_id)
 
     current = get_notification_preferences(user_id)
     update_data = updates.model_dump(
@@ -1269,9 +1205,7 @@ def update_notification_preferences(
         current["push_enabled"] = update_data["push_enabled"]
 
     if "enabled_types" in update_data:
-        current["enabled_types"].update(
-            update_data["enabled_types"]
-        )
+        current["enabled_types"].update(update_data["enabled_types"])
 
     document_ref.set(
         {

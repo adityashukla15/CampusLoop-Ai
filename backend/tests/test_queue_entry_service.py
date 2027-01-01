@@ -1,3 +1,5 @@
+"""Provide test queue entry service functionality and tests."""
+
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
@@ -21,6 +23,7 @@ def make_snapshot(
     data=None,
     document_id="entry-123",
 ):
+    """Perform the make snapshot operation."""
     snapshot = MagicMock()
     snapshot.exists = exists
     snapshot.id = document_id
@@ -30,6 +33,7 @@ def make_snapshot(
 
 @pytest.fixture
 def mock_entry_firestore():
+    """Perform the mock entry firestore operation."""
     db = MagicMock()
 
     collections = {
@@ -64,24 +68,18 @@ def mock_entry_firestore():
         document_id="queue-123",
     )
 
-    references["queue_active_entries"].get.return_value = (
-        make_snapshot(exists=False)
-    )
+    references["queue_active_entries"].get.return_value = make_snapshot(exists=False)
 
-    references["queue_counters"].get.return_value = (
-        make_snapshot(exists=False)
-    )
+    references["queue_counters"].get.return_value = make_snapshot(exists=False)
 
-    references["queue_entries"].get.return_value = (
-        make_snapshot(
-            data={
-                "queueId": "queue-123",
-                "tokenNumber": 1,
-                "status": "WAITING",
-                "estimatedWaitMinutes": 0,
-                "joinedAt": NOW,
-            }
-        )
+    references["queue_entries"].get.return_value = make_snapshot(
+        data={
+            "queueId": "queue-123",
+            "tokenNumber": 1,
+            "status": "WAITING",
+            "estimatedWaitMinutes": 0,
+            "joinedAt": NOW,
+        }
     )
 
     with (
@@ -102,7 +100,12 @@ def mock_entry_firestore():
 
 
 def test_join_queue_successfully(mock_entry_firestore):
-    db, _, _, = mock_entry_firestore
+    """Verify join queue successfully."""
+    (
+        db,
+        _,
+        _,
+    ) = mock_entry_firestore
 
     result = join_queue(
         "queue-123",
@@ -126,11 +129,10 @@ def test_join_queue_successfully(mock_entry_firestore):
 
 
 def test_join_queue_rejects_missing_queue(mock_entry_firestore):
+    """Verify join queue rejects missing queue."""
     _, _, references = mock_entry_firestore
 
-    references["queues"].get.return_value = (
-        make_snapshot(exists=False)
-    )
+    references["queues"].get.return_value = make_snapshot(exists=False)
 
     with pytest.raises(QueueNotFoundError):
         join_queue(
@@ -141,6 +143,7 @@ def test_join_queue_rejects_missing_queue(mock_entry_firestore):
 
 
 def test_join_queue_rejects_different_campus(mock_entry_firestore):
+    """Verify join queue rejects different campus."""
     with pytest.raises(ValueError, match="another campus"):
         join_queue(
             "queue-123",
@@ -150,6 +153,7 @@ def test_join_queue_rejects_different_campus(mock_entry_firestore):
 
 
 def test_join_queue_rejects_inactive_queue(mock_entry_firestore):
+    """Verify join queue rejects inactive queue."""
     _, _, references = mock_entry_firestore
 
     references["queues"].get.return_value = make_snapshot(
@@ -169,6 +173,7 @@ def test_join_queue_rejects_inactive_queue(mock_entry_firestore):
 
 
 def test_join_queue_rejects_paused_queue(mock_entry_firestore):
+    """Verify join queue rejects paused queue."""
     _, _, references = mock_entry_firestore
 
     references["queues"].get.return_value = make_snapshot(
@@ -188,15 +193,14 @@ def test_join_queue_rejects_paused_queue(mock_entry_firestore):
 
 
 def test_join_queue_rejects_duplicate_active_entry(mock_entry_firestore):
+    """Verify join queue rejects duplicate active entry."""
     _, _, references = mock_entry_firestore
 
-    references["queue_active_entries"].get.return_value = (
-        make_snapshot(
-            data={
-                "status": "WAITING",
-                "entryId": "existing-entry",
-            }
-        )
+    references["queue_active_entries"].get.return_value = make_snapshot(
+        data={
+            "status": "WAITING",
+            "entryId": "existing-entry",
+        }
     )
 
     with pytest.raises(DuplicateActiveQueueEntryError):
@@ -208,6 +212,7 @@ def test_join_queue_rejects_duplicate_active_entry(mock_entry_firestore):
 
 
 def test_join_queue_rejects_full_queue(mock_entry_firestore):
+    """Verify join queue rejects full queue."""
     _, _, references = mock_entry_firestore
 
     references["queues"].get.return_value = make_snapshot(
@@ -220,13 +225,11 @@ def test_join_queue_rejects_full_queue(mock_entry_firestore):
         }
     )
 
-    references["queue_counters"].get.return_value = (
-        make_snapshot(
-            data={
-                "lastTokenNumber": 5,
-                "activeCount": 2,
-            }
-        )
+    references["queue_counters"].get.return_value = make_snapshot(
+        data={
+            "lastTokenNumber": 5,
+            "activeCount": 2,
+        }
     )
 
     with pytest.raises(QueueCapacityReachedError):
@@ -240,15 +243,14 @@ def test_join_queue_rejects_full_queue(mock_entry_firestore):
 def test_join_queue_increments_existing_token_counter(
     mock_entry_firestore,
 ):
+    """Verify join queue increments existing token counter."""
     db, _, references = mock_entry_firestore
 
-    references["queue_counters"].get.return_value = (
-        make_snapshot(
-            data={
-                "lastTokenNumber": 7,
-                "activeCount": 2,
-            }
-        )
+    references["queue_counters"].get.return_value = make_snapshot(
+        data={
+            "lastTokenNumber": 7,
+            "activeCount": 2,
+        }
     )
 
     join_queue(
@@ -270,15 +272,14 @@ def test_join_queue_increments_existing_token_counter(
 def test_join_queue_calculates_wait_from_active_count(
     mock_entry_firestore,
 ):
+    """Verify join queue calculates wait from active count."""
     db, _, references = mock_entry_firestore
 
-    references["queue_counters"].get.return_value = (
-        make_snapshot(
-            data={
-                "lastTokenNumber": 5,
-                "activeCount": 3,
-            }
-        )
+    references["queue_counters"].get.return_value = make_snapshot(
+        data={
+            "lastTokenNumber": 5,
+            "activeCount": 3,
+        }
     )
 
     join_queue(
@@ -294,14 +295,14 @@ def test_join_queue_calculates_wait_from_active_count(
     assert entry_write.args[1]["estimatedWaitMinutes"] == 15
     assert entry_write.args[1]["tokenNumber"] == 6
 
+
 def test_join_queue_captures_ml_training_features(
     mock_entry_firestore,
 ):
+    """Verify join queue captures ml training features."""
     db, _, _ = mock_entry_firestore
 
-    with patch(
-        "app.modules.queues.entry_service.datetime"
-    ) as mock_datetime:
+    with patch("app.modules.queues.entry_service.datetime") as mock_datetime:
         mock_datetime.now.return_value = NOW
 
         join_queue(
@@ -319,7 +320,9 @@ def test_join_queue_captures_ml_training_features(
     assert entry_data["joinedDayOfWeekUtc"] == NOW.weekday()
     assert entry_data["joinedAt"] == NOW
 
+
 def test_join_queue_creates_joined_notification(mock_entry_firestore):
+    """Verify join queue creates joined notification."""
     _, _, references = mock_entry_firestore
 
     references["queue_entries"].get.return_value = make_snapshot(

@@ -1,3 +1,5 @@
+"""Provide test notification providers functionality and tests."""
+
 import json
 import sys
 from types import SimpleNamespace
@@ -15,6 +17,7 @@ from app.modules.notifications.providers import (
 
 
 def _web_push_settings(**overrides):
+    """Perform the web push settings operation."""
     values = {
         "APP_ENV": "testing",
         "WEB_PUSH_ENABLED": True,
@@ -28,16 +31,21 @@ def _web_push_settings(**overrides):
 
 
 def test_web_push_adapter_sends_encrypted_payload_using_vapid(monkeypatch):
+    """Verify web push adapter sends encrypted payload using vapid."""
     captured = {}
 
     def fake_webpush(**kwargs):
+        """Perform the fake webpush operation."""
         captured.update(kwargs)
         return SimpleNamespace(status_code=201)
 
     monkeypatch.setitem(
         sys.modules,
         "pywebpush",
-        SimpleNamespace(WebPushException=type("WebPushException", (Exception,), {}), webpush=fake_webpush),
+        SimpleNamespace(
+            WebPushException=type("WebPushException", (Exception,), {}),
+            webpush=fake_webpush,
+        ),
     )
     provider = WebPushProvider(_web_push_settings())
     result = provider.send(
@@ -79,10 +87,15 @@ def test_web_push_provider_classifies_service_responses(
     invalid_subscription,
     expected_code,
 ):
+    """Verify web push provider classifies service responses."""
+
     class MockWebPushException(Exception):
+        """Represent MockWebPushException data and behavior."""
+
         response = SimpleNamespace(status_code=status_code)
 
     def fail_webpush(**_kwargs):
+        """Perform the fail webpush operation."""
         raise MockWebPushException()
 
     monkeypatch.setitem(
@@ -112,9 +125,11 @@ def test_web_push_provider_classifies_service_responses(
 
 
 def test_web_push_rejects_oversized_payload_without_provider_call(monkeypatch):
+    """Verify web push rejects oversized payload without provider call."""
     called = False
 
     def unexpected_webpush(**_kwargs):
+        """Perform the unexpected webpush operation."""
         nonlocal called
         called = True
 
@@ -144,6 +159,7 @@ def test_web_push_rejects_oversized_payload_without_provider_call(monkeypatch):
 
 
 def test_missing_web_push_configuration_is_explicit():
+    """Verify missing web push configuration is explicit."""
     config = _web_push_settings(
         WEB_PUSH_ENABLED=True,
         WEB_PUSH_PUBLIC_KEY=None,

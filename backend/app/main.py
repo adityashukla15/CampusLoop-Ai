@@ -1,4 +1,6 @@
-﻿from contextlib import asynccontextmanager
+"""Provide main application functionality."""
+
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
@@ -16,9 +18,7 @@ from app.database.session import dispose_database
 
 
 if settings.APP_COMPONENT != "api":
-    raise RuntimeError(
-        "The notification-worker component cannot start the HTTP API."
-    )
+    raise RuntimeError("The notification-worker component cannot start the HTTP API.")
 
 
 configure_logging(
@@ -29,6 +29,7 @@ configure_logging(
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    """Perform the lifespan operation."""
     yield
     await dispose_database()
 
@@ -51,6 +52,7 @@ app.include_router(
 
 @app.get("/", tags=["Root"])
 async def root():
+    """Perform the root operation."""
     return {
         "message": "Welcome to CampusLoop AI API",
         "docs": "/docs",

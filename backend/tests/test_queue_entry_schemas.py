@@ -1,3 +1,5 @@
+"""Provide test queue entry schemas functionality and tests."""
+
 from datetime import datetime, timezone
 
 import pytest
@@ -12,6 +14,7 @@ from app.modules.queues.entry_schemas import (
 
 
 def test_valid_queue_entry_response():
+    """Verify valid queue entry response."""
     entry = QueueEntryResponse(
         id="entry-123",
         queue_id="queue-123",
@@ -27,6 +30,7 @@ def test_valid_queue_entry_response():
 
 
 def test_queue_entry_rejects_invalid_token():
+    """Verify queue entry rejects invalid token."""
     with pytest.raises(ValidationError):
         QueueEntryResponse(
             id="entry-123",
@@ -39,6 +43,7 @@ def test_queue_entry_rejects_invalid_token():
 
 
 def test_queue_entry_rejects_negative_wait_time():
+    """Verify queue entry rejects negative wait time."""
     with pytest.raises(ValidationError):
         QueueEntryResponse(
             id="entry-123",
@@ -55,10 +60,12 @@ def test_queue_entry_rejects_negative_wait_time():
     ["WAITING", "SERVING", "COMPLETED", "CANCELLED"],
 )
 def test_all_queue_entry_statuses_are_valid(status):
+    """Verify all queue entry statuses are valid."""
     assert QueueEntryStatus(status).value == status
 
 
 def test_valid_queue_status_response():
+    """Verify valid queue status response."""
     result = QueueStatusResponse(
         queue_id="queue-123",
         waiting_count=4,
@@ -74,6 +81,7 @@ def test_valid_queue_status_response():
 
 
 def test_queue_status_allows_no_currently_serving_token():
+    """Verify queue status allows no currently serving token."""
     result = QueueStatusResponse(
         queue_id="queue-123",
         waiting_count=0,
@@ -87,6 +95,7 @@ def test_queue_status_allows_no_currently_serving_token():
 
 
 def test_queue_status_rejects_negative_waiting_count():
+    """Verify queue status rejects negative waiting count."""
     with pytest.raises(ValidationError):
         QueueStatusResponse(
             queue_id="queue-123",

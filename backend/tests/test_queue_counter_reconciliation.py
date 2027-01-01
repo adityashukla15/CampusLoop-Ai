@@ -1,3 +1,5 @@
+"""Provide test queue counter reconciliation functionality and tests."""
+
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,16 +16,20 @@ from app.modules.queues.reconciliation_service import (
 
 
 class Snapshot:
+    """Represent Snapshot data and behavior."""
+
     def __init__(self, data=None, exists=True, update_time="version-1"):
         self.exists = exists
         self._data = data or {}
         self.update_time = update_time
 
     def to_dict(self):
+        """Perform the to dict operation."""
         return dict(self._data)
 
 
 def admin_user(role="ADMIN", status="ACTIVE"):
+    """Perform the admin user operation."""
     return {
         "firebase_user": {"uid": "admin-1"},
         "profile": {"uid": "admin-1", "role": role, "status": status},
@@ -37,6 +43,7 @@ def reconciliation_db(
     counter_exists=True,
     transaction_counter_snapshot=None,
 ):
+    """Perform the reconciliation db operation."""
     db = MagicMock()
     collections = {
         "queues": MagicMock(),
@@ -65,6 +72,7 @@ def reconciliation_db(
 
 
 def entry(status, token):
+    """Perform the entry operation."""
     snapshot = MagicMock()
     snapshot.to_dict.return_value = {
         "status": status,
@@ -74,6 +82,7 @@ def entry(status, token):
 
 
 def test_queue_counter_reconciliation_dry_run_does_not_write():
+    """Verify queue counter reconciliation dry run does not write."""
     db, collections, _, query = reconciliation_db(
         counter_data={"activeCount": 1, "lastTokenNumber": 3},
         entries=[entry("WAITING", 3), entry("SERVING", 4)],
@@ -89,14 +98,13 @@ def test_queue_counter_reconciliation_dry_run_does_not_write():
     assert result["complete"] is True
     assert result["needs_repair"] is True
     assert result["repaired"] is False
-    query.limit.assert_called_once_with(
-        service.MAX_QUEUE_RECONCILIATION_ENTRIES + 1
-    )
+    query.limit.assert_called_once_with(service.MAX_QUEUE_RECONCILIATION_ENTRIES + 1)
     db.transaction.assert_not_called()
     collections["queue_audit_logs"].document.return_value.set.assert_not_called()
 
 
 def test_explicit_repair_updates_counters_and_writes_audit():
+    """Verify explicit repair updates counters and writes audit."""
     db, collections, counter_ref, _ = reconciliation_db(
         counter_data={"activeCount": 1, "lastTokenNumber": 3},
         entries=[entry("WAITING", 3), entry("SERVING", 4)],
@@ -123,6 +131,7 @@ def test_explicit_repair_updates_counters_and_writes_audit():
 
 
 def test_reconciliation_can_create_missing_counter_without_decreasing_token():
+    """Verify reconciliation can create missing counter without decreasing token."""
     db, _, counter_ref, _ = reconciliation_db(
         counter_exists=False,
         entries=[entry("CANCELLED", 12), entry("WAITING", 11)],
@@ -145,6 +154,7 @@ def test_reconciliation_can_create_missing_counter_without_decreasing_token():
 
 
 def test_reconciliation_refuses_counter_write_when_counter_changed():
+    """Verify reconciliation refuses counter write when counter changed."""
     newer_snapshot = Snapshot(
         {"activeCount": 5, "lastTokenNumber": 5},
         update_time="version-2",
@@ -164,13 +174,12 @@ def test_reconciliation_refuses_counter_write_when_counter_changed():
 
 
 def test_incomplete_scan_is_reported_but_never_repaired():
+    """Verify incomplete scan is reported but never repaired."""
     db, _, _, _ = reconciliation_db(
         counter_data={"activeCount": 0, "lastTokenNumber": 0},
         entries=[
             entry("WAITING", index)
-            for index in range(
-                service.MAX_QUEUE_RECONCILIATION_ENTRIES + 1
-            )
+            for index in range(service.MAX_QUEUE_RECONCILIATION_ENTRIES + 1)
         ],
     )
 
@@ -193,6 +202,7 @@ def test_incomplete_scan_is_reported_but_never_repaired():
     [admin_user(role="STAFF"), admin_user(status="SUSPENDED")],
 )
 def test_reconciliation_requires_active_admin_before_firestore(user):
+    """Verify reconciliation requires active admin before firestore."""
     with patch.object(service, "get_firestore_client") as get_db:
         with pytest.raises(QueueCounterReconciliationPermissionError):
             reconcile_queue_counters("queue-1", user)
@@ -200,37 +210,41 @@ def test_reconciliation_requires_active_admin_before_firestore(user):
 
 
 def test_admin_reconciliation_endpoint_requires_admin_and_defaults_to_dry_run():
+    """Verify admin reconciliation endpoint requires admin and defaults to dry run."""
     test_user = {
         "uid": "admin-1",
         "email": "admin@example.test",
         "email_verified": True,
     }
     client = TestClient(app)
-    with patch.object(security, "get_firebase_app", return_value=object()), patch.object(
-        security.auth, "verify_id_token", return_value=test_user
-    ), patch(
-        "app.core.security.get_user_profile",
-        return_value={
-            "uid": "admin-1",
-            "role": "ADMIN",
-            "status": "ACTIVE",
-            "campusId": "campus-1",
-        },
-    ), patch(
-        "app.api.v1.queues.reconcile_queue_counters",
-        return_value={
-            "queue_id": "queue-1",
-            "stored_active_count": 1,
-            "actual_active_count": 2,
-            "stored_last_token_number": 2,
-            "highest_token_number": 2,
-            "scanned_entries": 2,
-            "scan_limit": 5000,
-            "complete": True,
-            "needs_repair": True,
-            "repaired": False,
-        },
-    ) as reconcile:
+    with (
+        patch.object(security, "get_firebase_app", return_value=object()),
+        patch.object(security.auth, "verify_id_token", return_value=test_user),
+        patch(
+            "app.core.security.get_user_profile",
+            return_value={
+                "uid": "admin-1",
+                "role": "ADMIN",
+                "status": "ACTIVE",
+                "campusId": "campus-1",
+            },
+        ),
+        patch(
+            "app.api.v1.queues.reconcile_queue_counters",
+            return_value={
+                "queue_id": "queue-1",
+                "stored_active_count": 1,
+                "actual_active_count": 2,
+                "stored_last_token_number": 2,
+                "highest_token_number": 2,
+                "scanned_entries": 2,
+                "scan_limit": 5000,
+                "complete": True,
+                "needs_repair": True,
+                "repaired": False,
+            },
+        ) as reconcile,
+    ):
         response = client.post(
             "/api/v1/queues/queue-1/reconcile-counters",
             headers={"Authorization": "Bearer p2-reconciliation-test-token"},
@@ -244,37 +258,41 @@ def test_admin_reconciliation_endpoint_requires_admin_and_defaults_to_dry_run():
 
 
 def test_admin_reconciliation_endpoint_requires_explicit_repair_flag():
+    """Verify admin reconciliation endpoint requires explicit repair flag."""
     test_user = {
         "uid": "admin-1",
         "email": "admin@example.test",
         "email_verified": True,
     }
     client = TestClient(app)
-    with patch.object(security, "get_firebase_app", return_value=object()), patch.object(
-        security.auth, "verify_id_token", return_value=test_user
-    ), patch(
-        "app.core.security.get_user_profile",
-        return_value={
-            "uid": "admin-1",
-            "role": "ADMIN",
-            "status": "ACTIVE",
-            "campusId": "campus-1",
-        },
-    ), patch(
-        "app.api.v1.queues.reconcile_queue_counters",
-        return_value={
-            "queue_id": "queue-1",
-            "stored_active_count": 1,
-            "actual_active_count": 1,
-            "stored_last_token_number": 2,
-            "highest_token_number": 2,
-            "scanned_entries": 1,
-            "scan_limit": 5000,
-            "complete": True,
-            "needs_repair": False,
-            "repaired": False,
-        },
-    ) as reconcile:
+    with (
+        patch.object(security, "get_firebase_app", return_value=object()),
+        patch.object(security.auth, "verify_id_token", return_value=test_user),
+        patch(
+            "app.core.security.get_user_profile",
+            return_value={
+                "uid": "admin-1",
+                "role": "ADMIN",
+                "status": "ACTIVE",
+                "campusId": "campus-1",
+            },
+        ),
+        patch(
+            "app.api.v1.queues.reconcile_queue_counters",
+            return_value={
+                "queue_id": "queue-1",
+                "stored_active_count": 1,
+                "actual_active_count": 1,
+                "stored_last_token_number": 2,
+                "highest_token_number": 2,
+                "scanned_entries": 1,
+                "scan_limit": 5000,
+                "complete": True,
+                "needs_repair": False,
+                "repaired": False,
+            },
+        ) as reconcile,
+    ):
         response = client.post(
             "/api/v1/queues/queue-1/reconcile-counters",
             headers={"Authorization": "Bearer p2-reconciliation-test-token"},

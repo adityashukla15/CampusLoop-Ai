@@ -1,7 +1,11 @@
-﻿from pydantic import BaseModel, Field
+"""Provide insights schemas application functionality."""
+
+from pydantic import BaseModel, Field
 
 
 class QueueInsightsResponse(BaseModel):
+    """Represent QueueInsightsResponse data and behavior."""
+
     queue_id: str
     campus_id: str
     period_days: int = Field(ge=1, le=90)
@@ -15,6 +19,8 @@ class QueueInsightsResponse(BaseModel):
 
 
 class CampusQueueSummary(BaseModel):
+    """Represent CampusQueueSummary data and behavior."""
+
     queue_id: str
     name: str
     total_entries: int = Field(ge=0)
@@ -25,6 +31,8 @@ class CampusQueueSummary(BaseModel):
 
 
 class CampusQueueInsightsResponse(BaseModel):
+    """Represent CampusQueueInsightsResponse data and behavior."""
+
     campus_id: str
     period_days: int = Field(ge=1, le=90)
     total_queues: int = Field(ge=0)

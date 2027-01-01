@@ -1,3 +1,5 @@
+"""Provide observability application functionality."""
+
 import threading
 import time
 from collections import Counter, defaultdict
@@ -35,6 +37,7 @@ class ProcessMetrics:
         status_code: int,
         duration_seconds: float,
     ) -> None:
+        """Perform the record request operation."""
         normalized_method = (
             method
             if method
@@ -51,9 +54,7 @@ class ProcessMetrics:
             }
             else "OTHER"
         )
-        normalized_status = (
-            status_code if 100 <= status_code <= 599 else 0
-        )
+        normalized_status = status_code if 100 <= status_code <= 599 else 0
         with self._lock:
             self._request_counts[(normalized_method, normalized_status)] += 1
             latency = self._request_latency[normalized_method]
@@ -62,10 +63,12 @@ class ProcessMetrics:
             latency[2] = max(latency[2], duration_seconds)
 
     def record_dependency_check(self, name: str, healthy: bool) -> None:
+        """Perform the record dependency check operation."""
         with self._lock:
             self._dependency_checks[name] = healthy
 
     def record_ml_prediction(self, source: str) -> None:
+        """Perform the record ml prediction operation."""
         if source not in {"ml", "fallback"}:
             raise ValueError("ML prediction source is invalid.")
         with self._lock:
@@ -77,6 +80,7 @@ class ProcessMetrics:
         healthy: bool,
         timestamp_seconds: float,
     ) -> None:
+        """Perform the record worker heartbeat operation."""
         with self._lock:
             self._worker_heartbeat = {
                 "status": "healthy" if healthy else "unavailable",
@@ -84,17 +88,17 @@ class ProcessMetrics:
             }
 
     def record_worker_batch(self, outcome: str) -> None:
+        """Perform the record worker batch operation."""
         if outcome not in {"completed", "failed"}:
             raise ValueError("Worker batch outcome is invalid.")
         with self._lock:
             self._worker_batches[outcome] += 1
 
     def snapshot(self) -> dict[str, Any]:
+        """Perform the snapshot operation."""
         with self._lock:
             requests: dict[str, dict[str, int]] = {}
-            for (method, status_code), count in sorted(
-                self._request_counts.items()
-            ):
+            for (method, status_code), count in sorted(self._request_counts.items()):
                 requests.setdefault(method, {})[str(status_code)] = count
 
             latency = {
@@ -115,9 +119,7 @@ class ProcessMetrics:
                 "http_latency": latency,
                 "dependency_checks": {
                     name: "healthy" if healthy else "unavailable"
-                    for name, healthy in sorted(
-                        self._dependency_checks.items()
-                    )
+                    for name, healthy in sorted(self._dependency_checks.items())
                 },
                 "ml_predictions": dict(sorted(self._ml_predictions.items())),
                 "worker": {
@@ -153,6 +155,7 @@ class RequestObservabilityMiddleware:
         status_code = 500
 
         async def send_with_request_id(message: Message) -> None:
+            """Perform the send with request id operation."""
             nonlocal status_code
             if message["type"] == "http.response.start":
                 status_code = message["status"]

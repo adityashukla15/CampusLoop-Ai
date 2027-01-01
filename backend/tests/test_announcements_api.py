@@ -1,4 +1,6 @@
-﻿from datetime import datetime, timezone
+"""Provide test announcements api functionality and tests."""
+
+from datetime import datetime, timezone
 from functools import partial
 from unittest.mock import patch
 
@@ -47,16 +49,21 @@ authenticate_role = partial(
 
 
 def test_announcements_require_authentication(authenticated_client):
+    """Verify announcements require authentication."""
     response = authenticated_client.get("/api/v1/announcements")
 
     assert response.status_code == 401
 
 
 def test_student_feed_filters_by_student_audience(authenticated_client):
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.announcements.list_announcements",
-        return_value=[],
-    ) as mock_list:
+    """Verify student feed filters by student audience."""
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.announcements.list_announcements",
+            return_value=[],
+        ) as mock_list,
+    ):
         response = authenticated_client.get(
             "/api/v1/announcements",
             headers=HEADERS,
@@ -72,10 +79,14 @@ def test_student_feed_filters_by_student_audience(authenticated_client):
 
 
 def test_admin_feed_requests_all_campus_announcements(authenticated_client):
-    with authenticate_role("ADMIN"), patch(
-        "app.api.v1.announcements.list_announcements",
-        return_value=[],
-    ) as mock_list:
+    """Verify admin feed requests all campus announcements."""
+    with (
+        authenticate_role("ADMIN"),
+        patch(
+            "app.api.v1.announcements.list_announcements",
+            return_value=[],
+        ) as mock_list,
+    ):
         response = authenticated_client.get(
             "/api/v1/announcements",
             headers=HEADERS,
@@ -91,10 +102,14 @@ def test_admin_feed_requests_all_campus_announcements(authenticated_client):
 
 
 def test_staff_feed_filters_by_staff_audience(authenticated_client):
-    with authenticate_role("STAFF"), patch(
-        "app.api.v1.announcements.list_announcements",
-        return_value=[],
-    ) as mock_list:
+    """Verify staff feed filters by staff audience."""
+    with (
+        authenticate_role("STAFF"),
+        patch(
+            "app.api.v1.announcements.list_announcements",
+            return_value=[],
+        ) as mock_list,
+    ):
         response = authenticated_client.get(
             "/api/v1/announcements",
             headers=HEADERS,
@@ -109,14 +124,18 @@ def test_staff_feed_filters_by_staff_audience(authenticated_client):
 
 
 def test_student_cannot_create_announcement(authenticated_client):
+    """Verify student cannot create announcement."""
     payload = {
         "title": "Important notice",
         "body": "This is an important campus announcement.",
     }
 
-    with authenticate_role("STUDENT"), patch(
-        "app.api.v1.announcements.create_announcement",
-    ) as mock_create:
+    with (
+        authenticate_role("STUDENT"),
+        patch(
+            "app.api.v1.announcements.create_announcement",
+        ) as mock_create,
+    ):
         response = authenticated_client.post(
             "/api/v1/announcements",
             json=payload,
@@ -129,22 +148,26 @@ def test_student_cannot_create_announcement(authenticated_client):
 
 
 def test_faculty_can_create_announcement(authenticated_client):
+    """Verify faculty can create announcement."""
     payload = {
         "title": "Important notice",
         "body": "This is an important campus announcement.",
         "target_roles": ["STUDENT"],
     }
 
-    with authenticate_role("FACULTY"), patch(
-        "app.api.v1.announcements.create_announcement",
-        return_value={
-            **ANNOUNCEMENT_RESPONSE,
-            "status": "DRAFT",
-            "published_at": None,
-            "created_by": TEST_USER["uid"],
-            "updated_by": TEST_USER["uid"],
-        },
-    ) as mock_create:
+    with (
+        authenticate_role("FACULTY"),
+        patch(
+            "app.api.v1.announcements.create_announcement",
+            return_value={
+                **ANNOUNCEMENT_RESPONSE,
+                "status": "DRAFT",
+                "published_at": None,
+                "created_by": TEST_USER["uid"],
+                "updated_by": TEST_USER["uid"],
+            },
+        ) as mock_create,
+    ):
         response = authenticated_client.post(
             "/api/v1/announcements",
             json=payload,
@@ -159,9 +182,13 @@ def test_faculty_can_create_announcement(authenticated_client):
 def test_admin_can_view_published_announcement_outside_target_audience(
     authenticated_client,
 ):
-    with authenticate_role("ADMIN"), patch(
-        "app.api.v1.announcements.get_announcement",
-        return_value=ANNOUNCEMENT_RESPONSE,
+    """Verify admin can view published announcement outside target audience."""
+    with (
+        authenticate_role("ADMIN"),
+        patch(
+            "app.api.v1.announcements.get_announcement",
+            return_value=ANNOUNCEMENT_RESPONSE,
+        ),
     ):
         response = authenticated_client.get(
             "/api/v1/announcements/announcement-1",
@@ -175,9 +202,13 @@ def test_admin_can_view_published_announcement_outside_target_audience(
 def test_student_cannot_view_announcement_outside_target_audience(
     authenticated_client,
 ):
-    with authenticate_role("FACULTY"), patch(
-        "app.api.v1.announcements.get_announcement",
-        return_value=ANNOUNCEMENT_RESPONSE,
+    """Verify student cannot view announcement outside target audience."""
+    with (
+        authenticate_role("FACULTY"),
+        patch(
+            "app.api.v1.announcements.get_announcement",
+            return_value=ANNOUNCEMENT_RESPONSE,
+        ),
     ):
         response = authenticated_client.get(
             "/api/v1/announcements/announcement-1",
@@ -189,15 +220,19 @@ def test_student_cannot_view_announcement_outside_target_audience(
 
 
 def test_cross_campus_announcement_hides_existence(authenticated_client):
-    with user_profile_patch(
-        TEST_USER,
-        "STUDENT",
-        campus_id="campus-2",
-        include_campus_id=True,
-    ), patch(
-        "app.api.v1.announcements.get_announcement",
-        side_effect=AnnouncementCampusMismatchError(
-            "Announcement belongs to another campus."
+    """Verify cross campus announcement hides existence."""
+    with (
+        user_profile_patch(
+            TEST_USER,
+            "STUDENT",
+            campus_id="campus-2",
+            include_campus_id=True,
+        ),
+        patch(
+            "app.api.v1.announcements.get_announcement",
+            side_effect=AnnouncementCampusMismatchError(
+                "Announcement belongs to another campus."
+            ),
         ),
     ):
         response = authenticated_client.get(
@@ -212,15 +247,19 @@ def test_cross_campus_announcement_hides_existence(authenticated_client):
 def test_cross_campus_announcement_update_hides_existence(
     authenticated_client,
 ):
-    with user_profile_patch(
-        TEST_USER,
-        "FACULTY",
-        campus_id="campus-2",
-        include_campus_id=True,
-    ), patch(
-        "app.api.v1.announcements.update_announcement",
-        side_effect=AnnouncementCampusMismatchError(
-            "Announcement belongs to another campus."
+    """Verify cross campus announcement update hides existence."""
+    with (
+        user_profile_patch(
+            TEST_USER,
+            "FACULTY",
+            campus_id="campus-2",
+            include_campus_id=True,
+        ),
+        patch(
+            "app.api.v1.announcements.update_announcement",
+            side_effect=AnnouncementCampusMismatchError(
+                "Announcement belongs to another campus."
+            ),
         ),
     ):
         response = authenticated_client.patch(
@@ -237,9 +276,13 @@ def test_cross_campus_announcement_update_hides_existence(
 
 
 def test_suspended_user_cannot_access_announcements(authenticated_client):
-    with authenticate_role(status="SUSPENDED"), patch(
-        "app.api.v1.announcements.list_announcements",
-    ) as mock_list:
+    """Verify suspended user cannot access announcements."""
+    with (
+        authenticate_role(status="SUSPENDED"),
+        patch(
+            "app.api.v1.announcements.list_announcements",
+        ) as mock_list,
+    ):
         response = authenticated_client.get(
             "/api/v1/announcements",
             headers=HEADERS,

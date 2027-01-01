@@ -1,3 +1,5 @@
+"""Provide entry service application functionality."""
+
 import hashlib
 from datetime import datetime, timezone
 from typing import Any
@@ -56,18 +58,26 @@ def _notify_queue_entry_event(
 
 
 class QueueInactiveError(Exception):
+    """Represent QueueInactiveError data and behavior."""
+
     pass
 
 
 class QueuePausedError(Exception):
+    """Represent QueuePausedError data and behavior."""
+
     pass
 
 
 class QueueCapacityReachedError(Exception):
+    """Represent QueueCapacityReachedError data and behavior."""
+
     pass
 
 
 class DuplicateActiveQueueEntryError(Exception):
+    """Represent DuplicateActiveQueueEntryError data and behavior."""
+
     pass
 
 
@@ -75,6 +85,7 @@ def _active_entry_document_id(
     queue_id: str,
     student_uid: str,
 ) -> str:
+    """Perform the active entry document id operation."""
     value = f"{queue_id}:{student_uid}"
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
@@ -83,6 +94,7 @@ def serialize_queue_entry(
     entry_id: str,
     data: dict[str, Any],
 ) -> dict[str, Any]:
+    """Perform the serialize queue entry operation."""
     return {
         "id": entry_id,
         "queue_id": data["queueId"],
@@ -129,64 +141,43 @@ def join_queue(
 
     db = get_firestore_client()
 
-    queue_ref = (
-        db.collection(QUEUES_COLLECTION).document(queue_id)
-    )
+    queue_ref = db.collection(QUEUES_COLLECTION).document(queue_id)
 
-    counter_ref = (
-        db.collection(QUEUE_COUNTERS_COLLECTION).document(queue_id)
-    )
+    counter_ref = db.collection(QUEUE_COUNTERS_COLLECTION).document(queue_id)
 
     active_id = _active_entry_document_id(
         queue_id,
         student_uid,
     )
 
-    active_ref = (
-        db.collection(QUEUE_ACTIVE_ENTRIES_COLLECTION)
-        .document(active_id)
-    )
+    active_ref = db.collection(QUEUE_ACTIVE_ENTRIES_COLLECTION).document(active_id)
 
-    entry_ref = (
-        db.collection(QUEUE_ENTRIES_COLLECTION).document()
-    )
+    entry_ref = db.collection(QUEUE_ENTRIES_COLLECTION).document()
 
     transaction = db.transaction()
 
     @firestore.transactional
     def join_transaction(transaction):
-
         # All Firestore reads happen before writes.
 
-        queue_snapshot = queue_ref.get(
-            transaction=transaction
-        )
+        """Perform the join transaction operation."""
+        queue_snapshot = queue_ref.get(transaction=transaction)
 
         if not queue_snapshot.exists:
-            raise QueueNotFoundError(
-                "Queue does not exist."
-            )
+            raise QueueNotFoundError("Queue does not exist.")
 
         queue_data = queue_snapshot.to_dict()
 
         if queue_data.get("campusId") != student_campus_id:
-            raise ValueError(
-                "Queue belongs to another campus."
-            )
+            raise ValueError("Queue belongs to another campus.")
 
         if not queue_data.get("isActive", True):
-            raise QueueInactiveError(
-                "Queue is inactive."
-            )
+            raise QueueInactiveError("Queue is inactive.")
 
         if queue_data.get("isPaused", False):
-            raise QueuePausedError(
-                "Queue is paused."
-            )
+            raise QueuePausedError("Queue is paused.")
 
-        active_snapshot = active_ref.get(
-            transaction=transaction
-        )
+        active_snapshot = active_ref.get(transaction=transaction)
 
         if active_snapshot.exists:
             active_data = active_snapshot.to_dict()
@@ -199,41 +190,24 @@ def join_queue(
                     "Student already has an active entry in this queue."
                 )
 
-        counter_snapshot = counter_ref.get(
-            transaction=transaction
-        )
+        counter_snapshot = counter_ref.get(transaction=transaction)
 
-        counter_data = (
-            counter_snapshot.to_dict()
-            if counter_snapshot.exists
-            else {}
-        )
+        counter_data = counter_snapshot.to_dict() if counter_snapshot.exists else {}
 
-        last_token = counter_data.get(
-            "lastTokenNumber", 0
-        )
+        last_token = counter_data.get("lastTokenNumber", 0)
 
-        active_count = counter_data.get(
-            "activeCount", 0
-        )
+        active_count = counter_data.get("activeCount", 0)
 
         max_capacity = queue_data.get("maxCapacity")
 
-        if (
-            max_capacity is not None
-            and active_count >= max_capacity
-        ):
-            raise QueueCapacityReachedError(
-                "Queue has reached its capacity."
-            )
+        if max_capacity is not None and active_count >= max_capacity:
+            raise QueueCapacityReachedError("Queue has reached its capacity.")
 
         # Calculate next token and estimated waiting time.
 
         token_number = last_token + 1
 
-        service_minutes = queue_data.get(
-            "estimatedServiceMinutes", 5
-        )
+        service_minutes = queue_data.get("estimatedServiceMinutes", 5)
 
         estimated_wait = active_count * service_minutes
 
@@ -285,9 +259,7 @@ def join_queue(
     entry_snapshot = entry_ref.get()
 
     if not entry_snapshot.exists:
-        raise RuntimeError(
-            "Queue entry creation could not be verified."
-        )
+        raise RuntimeError("Queue entry creation could not be verified.")
 
     entry_data = entry_snapshot.to_dict()
 
@@ -304,21 +276,29 @@ def join_queue(
         entry_data,
     )
 
+
 class QueueEntryNotFoundError(Exception):
+    """Represent QueueEntryNotFoundError data and behavior."""
+
     pass
 
 
 class QueueEntryStateError(Exception):
+    """Represent QueueEntryStateError data and behavior."""
+
     pass
 
 
 class QueueEntryOwnershipError(Exception):
+    """Represent QueueEntryOwnershipError data and behavior."""
+
     pass
 
 
 class QueueEntryCampusMismatchError(Exception):
-    pass
+    """Represent QueueEntryCampusMismatchError data and behavior."""
 
+    pass
 
 
 def _notify_next_waiting_student(queue_id: str) -> None:
@@ -370,103 +350,67 @@ def _transition_queue_entry(
 
     db = get_firestore_client()
 
-    entry_ref = (
-        db.collection(QUEUE_ENTRIES_COLLECTION)
-        .document(entry_id)
-    )
+    entry_ref = db.collection(QUEUE_ENTRIES_COLLECTION).document(entry_id)
 
     transaction = db.transaction()
 
     @firestore.transactional
     def transition_transaction(transaction):
         # Read the entry first to identify its queue and student.
-        entry_snapshot = entry_ref.get(
-            transaction=transaction
-        )
+        """Perform the transition transaction operation."""
+        entry_snapshot = entry_ref.get(transaction=transaction)
 
         if not entry_snapshot.exists:
-            raise QueueEntryNotFoundError(
-                "Queue entry does not exist."
-            )
+            raise QueueEntryNotFoundError("Queue entry does not exist.")
 
         entry_data = entry_snapshot.to_dict()
 
         queue_id = entry_data["queueId"]
         entry_student_uid = entry_data["studentUid"]
 
-        if (
-            student_uid is not None
-            and entry_student_uid != student_uid
-        ):
+        if student_uid is not None and entry_student_uid != student_uid:
             raise QueueEntryOwnershipError(
                 "You can only manage your own queue entries."
             )
 
-        queue_ref = (
-            db.collection(QUEUES_COLLECTION)
-            .document(queue_id)
-        )
+        queue_ref = db.collection(QUEUES_COLLECTION).document(queue_id)
 
-        counter_ref = (
-            db.collection(QUEUE_COUNTERS_COLLECTION)
-            .document(queue_id)
-        )
+        counter_ref = db.collection(QUEUE_COUNTERS_COLLECTION).document(queue_id)
 
         active_id = _active_entry_document_id(
             queue_id,
             entry_student_uid,
         )
 
-        active_ref = (
-            db.collection(QUEUE_ACTIVE_ENTRIES_COLLECTION)
-            .document(active_id)
-        )
+        active_ref = db.collection(QUEUE_ACTIVE_ENTRIES_COLLECTION).document(active_id)
 
         # Complete all remaining reads before performing writes.
-        queue_snapshot = queue_ref.get(
-            transaction=transaction
-        )
+        queue_snapshot = queue_ref.get(transaction=transaction)
 
-        counter_snapshot = counter_ref.get(
-            transaction=transaction
-        )
+        counter_snapshot = counter_ref.get(transaction=transaction)
 
-        active_snapshot = active_ref.get(
-            transaction=transaction
-        )
+        active_snapshot = active_ref.get(transaction=transaction)
 
         if not queue_snapshot.exists:
-            raise QueueNotFoundError(
-                "Queue does not exist."
-            )
+            raise QueueNotFoundError("Queue does not exist.")
 
         queue_data = queue_snapshot.to_dict()
 
-        if (
-            campus_id is not None
-            and queue_data.get("campusId") != campus_id
-        ):
-            raise QueueEntryCampusMismatchError(
-                "Queue belongs to another campus."
-            )
+        if campus_id is not None and queue_data.get("campusId") != campus_id:
+            raise QueueEntryCampusMismatchError("Queue belongs to another campus.")
 
         current_status = entry_data.get("status")
 
         if current_status not in allowed_statuses:
             raise QueueEntryStateError(
-                f"Cannot transition entry from {current_status} "
-                f"to {target_status}."
+                f"Cannot transition entry from {current_status} to {target_status}."
             )
 
         if not counter_snapshot.exists:
-            raise QueueEntryStateError(
-                "Queue counter does not exist."
-            )
+            raise QueueEntryStateError("Queue counter does not exist.")
 
         if not active_snapshot.exists:
-            raise QueueEntryStateError(
-                "Active queue entry mapping does not exist."
-            )
+            raise QueueEntryStateError("Active queue entry mapping does not exist.")
 
         active_data = active_snapshot.to_dict()
 
@@ -474,9 +418,7 @@ def _transition_queue_entry(
             active_data.get("entryId") != entry_id
             or active_data.get("status") != current_status
         ):
-            raise QueueEntryStateError(
-                "Queue entry mapping is inconsistent."
-            )
+            raise QueueEntryStateError("Queue entry mapping is inconsistent.")
 
         counter_data = counter_snapshot.to_dict()
         active_count = counter_data.get("activeCount", 0)
@@ -487,9 +429,7 @@ def _transition_queue_entry(
         )
 
         if is_terminal and active_count < 1:
-            raise QueueEntryStateError(
-                "Queue active count is inconsistent."
-            )
+            raise QueueEntryStateError("Queue active count is inconsistent.")
 
         # All reads are complete. Prepare lifecycle timestamps.
         completed_at = None
@@ -636,11 +576,7 @@ def list_my_active_entries(
 ) -> list[dict[str, Any]]:
     """Return the student's currently active queue entries."""
 
-    if (
-        isinstance(limit, bool)
-        or not isinstance(limit, int)
-        or not 1 <= limit <= 100
-    ):
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("Active queue entry limit must be between 1 and 100.")
 
     db = get_firestore_client()

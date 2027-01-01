@@ -1,3 +1,5 @@
+"""Provide health application functionality."""
+
 import logging
 
 from fastapi import APIRouter, HTTPException, status
@@ -12,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 @router.get("/health")
 async def health_check() -> dict[str, str]:
+    """Perform the health check operation."""
     return {
         "status": "healthy",
         "application": settings.APP_NAME,
@@ -20,6 +23,7 @@ async def health_check() -> dict[str, str]:
 
 @router.get("/ready")
 async def readiness_check() -> dict[str, str]:
+    """Perform the readiness check operation."""
     if settings.APP_ENV == "production" or settings.POSTGRES_READY_CHECK_ENABLED:
         try:
             await check_database_connection(settings)

@@ -1,3 +1,5 @@
+"""Provide fcm provider application functionality."""
+
 from collections.abc import Callable
 from typing import Any
 
@@ -5,10 +7,14 @@ from app.core.config import settings
 
 
 class FCMDisabledError(RuntimeError):
+    """Represent FCMDisabledError data and behavior."""
+
     pass
 
 
 class FCMProviderUnavailable(RuntimeError):
+    """Represent FCMProviderUnavailable data and behavior."""
+
     pass
 
 
@@ -16,6 +22,7 @@ FCMProvider = Callable[[str, str, str, dict[str, Any]], dict[str, str]]
 
 
 def create_fcm_provider() -> FCMProvider:
+    """Create fcm provider."""
     if not settings.FCM_ENABLED:
         raise FCMDisabledError("FCM is disabled.")
 
@@ -34,6 +41,7 @@ def create_fcm_provider() -> FCMProvider:
         body: str,
         data: dict[str, Any],
     ) -> dict[str, str]:
+        """Perform the send operation."""
         message_id = messaging.send(
             messaging.Message(
                 token=token,

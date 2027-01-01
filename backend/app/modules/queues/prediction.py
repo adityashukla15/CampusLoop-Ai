@@ -1,3 +1,6 @@
+"""Provide prediction application functionality."""
+
+
 def predict_wait_time(
     waiting_count: int,
     serving_count: int,

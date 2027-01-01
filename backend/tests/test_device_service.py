@@ -1,4 +1,6 @@
-﻿import hashlib
+"""Provide test device service functionality and tests."""
+
+import hashlib
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -29,6 +31,7 @@ def make_snapshot(
     data=None,
     document_id="device-123",
 ):
+    """Perform the make snapshot operation."""
     snapshot = MagicMock()
     snapshot.exists = exists
     snapshot.id = document_id
@@ -40,6 +43,7 @@ def make_device_input(
     token="valid-fcm-token",
     platform=DevicePlatform.ANDROID,
 ):
+    """Perform the make device input operation."""
     return DeviceRegisterRequest(
         token=token,
         platform=platform,
@@ -48,6 +52,7 @@ def make_device_input(
 
 @pytest.fixture
 def mock_device_firestore(monkeypatch):
+    """Perform the mock device firestore operation."""
     monkeypatch.setattr(settings, "FCM_ENABLED", True)
     monkeypatch.setattr(
         settings,
@@ -75,6 +80,7 @@ def mock_device_firestore(monkeypatch):
 
 
 def test_device_document_id_is_deterministic():
+    """Verify device document id is deterministic."""
     token = "valid-fcm-token"
 
     expected = hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -85,6 +91,7 @@ def test_device_document_id_is_deterministic():
 
 
 def test_serialize_device_does_not_expose_token():
+    """Verify serialize device does not expose token."""
     result = serialize_device(
         "device-123",
         {
@@ -103,6 +110,7 @@ def test_serialize_device_does_not_expose_token():
 
 
 def test_register_new_device(mock_device_firestore, caplog):
+    """Verify register new device."""
     _, collection, document_ref = mock_device_firestore
 
     document_ref.get.side_effect = [
@@ -137,14 +145,13 @@ def test_register_new_device(mock_device_firestore, caplog):
     assert "token" not in result
     assert "valid-fcm-token" not in caplog.text
 
-    collection.document.assert_called_once_with(
-        _device_document_id("valid-fcm-token")
-    )
+    collection.document.assert_called_once_with(_device_document_id("valid-fcm-token"))
 
 
 def test_register_existing_device_updates_metadata(
     mock_device_firestore,
 ):
+    """Verify register existing device updates metadata."""
     _, _, document_ref = mock_device_firestore
 
     document_ref.get.side_effect = [
@@ -183,6 +190,7 @@ def test_register_existing_device_updates_metadata(
 def test_register_device_rejects_another_users_token(
     mock_device_firestore,
 ):
+    """Verify register device rejects another users token."""
     _, _, document_ref = mock_device_firestore
 
     document_ref.get.return_value = make_snapshot(
@@ -207,6 +215,7 @@ def test_register_device_rejects_another_users_token(
 def test_register_same_user_race_reactivates_device(
     mock_device_firestore,
 ):
+    """Verify register same user race reactivates device."""
     _, _, document_ref = mock_device_firestore
 
     document_ref.get.side_effect = [
@@ -228,9 +237,7 @@ def test_register_same_user_race_reactivates_device(
             },
         ),
     ]
-    document_ref.create.side_effect = AlreadyExists(
-        "Device document already exists."
-    )
+    document_ref.create.side_effect = AlreadyExists("Device document already exists.")
 
     result = register_device(
         "student-123",
@@ -245,6 +252,7 @@ def test_register_same_user_race_reactivates_device(
 def test_register_other_user_race_rejects_conflict(
     mock_device_firestore,
 ):
+    """Verify register other user race rejects conflict."""
     _, _, document_ref = mock_device_firestore
 
     document_ref.get.side_effect = [
@@ -258,9 +266,7 @@ def test_register_other_user_race_rejects_conflict(
             },
         ),
     ]
-    document_ref.create.side_effect = AlreadyExists(
-        "Device document already exists."
-    )
+    document_ref.create.side_effect = AlreadyExists("Device document already exists.")
 
     with pytest.raises(ValueError, match="already registered"):
         register_device(
@@ -274,6 +280,7 @@ def test_register_other_user_race_rejects_conflict(
 def test_register_device_fails_when_creation_cannot_be_verified(
     mock_device_firestore,
 ):
+    """Verify register device fails when creation cannot be verified."""
     _, _, document_ref = mock_device_firestore
 
     document_ref.get.side_effect = [
@@ -289,6 +296,7 @@ def test_register_device_fails_when_creation_cannot_be_verified(
 
 
 def test_list_user_devices(mock_device_firestore):
+    """Verify list user devices."""
     _, collection, _ = mock_device_firestore
 
     query = MagicMock()
@@ -332,6 +340,7 @@ def test_list_user_devices(mock_device_firestore):
 
 
 def test_remove_device_when_owned(mock_device_firestore):
+    """Verify remove device when owned."""
     _, _, document_ref = mock_device_firestore
 
     document_ref.get.return_value = make_snapshot(
@@ -355,6 +364,7 @@ def test_remove_device_rejects_missing_or_unowned_device(
     mock_device_firestore,
     snapshot,
 ):
+    """Verify remove device rejects missing or unowned device."""
     _, _, document_ref = mock_device_firestore
     document_ref.get.return_value = snapshot
 

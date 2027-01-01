@@ -1,3 +1,4 @@
+"""Provide providers application functionality."""
 import json
 import re
 from collections.abc import Mapping
@@ -11,6 +12,7 @@ MAX_WEB_PUSH_PAYLOAD_BYTES = 3800
 
 
 class ProviderError(RuntimeError):
+    """Represent ProviderError data and behavior."""
     def __init__(
         self,
         code: str,
@@ -28,6 +30,7 @@ class ProviderError(RuntimeError):
 
 
 class NotificationProvider(Protocol):
+    """Represent NotificationProvider data and behavior."""
     def send(
         self,
         subscription: Mapping[str, Any],
@@ -38,10 +41,12 @@ class NotificationProvider(Protocol):
 
 
 def web_push_registration_enabled(config: Settings = settings) -> bool:
+    """Perform the web push registration enabled operation."""
     return config.WEB_PUSH_ENABLED and bool(config.WEB_PUSH_PUBLIC_KEY)
 
 
 def web_push_worker_configured(config: Settings = settings) -> bool:
+    """Perform the web push worker configured operation."""
     if not web_push_registration_enabled(config):
         return False
     subject = config.WEB_PUSH_SUBJECT or ""
@@ -59,6 +64,7 @@ def web_push_worker_configured(config: Settings = settings) -> bool:
 
 
 def notification_provider_status(config: Settings = settings) -> dict[str, Any]:
+    """Perform the notification provider status operation."""
     web_push_enabled = web_push_registration_enabled(config)
     fcm_enabled = config.FCM_ENABLED
     return {
@@ -90,6 +96,7 @@ def notification_provider_status(config: Settings = settings) -> dict[str, Any]:
 
 
 class WebPushProvider:
+    """Represent WebPushProvider data and behavior."""
     def __init__(self, config: Settings = settings) -> None:
         if not web_push_worker_configured(config):
             raise ProviderError("WEB_PUSH_PROVIDER_NOT_CONFIGURED")
@@ -104,6 +111,7 @@ class WebPushProvider:
         body: str,
         data: Mapping[str, Any],
     ) -> Mapping[str, str | None]:
+        """Perform the send operation."""
         try:
             payload = json.dumps(
                 {"title": title, "body": body, "data": dict(data)},
@@ -169,6 +177,7 @@ class WebPushProvider:
 
 
 class FCMProvider:
+    """Represent FCMProvider data and behavior."""
     def send(
         self,
         subscription: Mapping[str, Any],
@@ -176,6 +185,7 @@ class FCMProvider:
         body: str,
         data: Mapping[str, Any],
     ) -> Mapping[str, str | None]:
+        """Perform the send operation."""
         token = subscription.get("token")
         if not isinstance(token, str) or not token:
             raise ProviderError(
@@ -212,6 +222,7 @@ class FCMProvider:
 def configured_notification_providers(
     config: Settings = settings,
 ) -> dict[str, NotificationProvider]:
+    """Perform the configured notification providers operation."""
     providers: dict[str, NotificationProvider] = {}
     if config.WEB_PUSH_ENABLED and web_push_worker_configured(config):
         providers["WEB_PUSH"] = WebPushProvider(config)

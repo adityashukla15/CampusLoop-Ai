@@ -1,4 +1,6 @@
-﻿from datetime import datetime, timedelta, timezone
+"""Provide test announcements service functionality and tests."""
+
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -16,6 +18,7 @@ NOW = datetime.now(timezone.utc)
 
 
 def make_snapshot(data, document_id="announcement-1", exists=True):
+    """Perform the make snapshot operation."""
     item = MagicMock()
     item.exists = exists
     item.id = document_id
@@ -24,6 +27,7 @@ def make_snapshot(data, document_id="announcement-1", exists=True):
 
 
 def manager_user(uid="faculty-1", role="FACULTY", campus_id="campus-1"):
+    """Perform the manager user operation."""
     return {
         "firebase_user": {"uid": uid},
         "profile": {
@@ -35,6 +39,7 @@ def manager_user(uid="faculty-1", role="FACULTY", campus_id="campus-1"):
 
 
 def announcement_data(**overrides):
+    """Perform the announcement data operation."""
     data = {
         "campusId": "campus-1",
         "title": "Semester examination",
@@ -55,6 +60,7 @@ def announcement_data(**overrides):
 
 
 def setup_firestore(announcement_ref=None, audit_ref=None):
+    """Perform the setup firestore operation."""
     db = MagicMock()
     announcement_collection = MagicMock()
     audit_collection = MagicMock()
@@ -81,12 +87,15 @@ def setup_firestore(announcement_ref=None, audit_ref=None):
 
 
 def transactional_identity(function):
+    """Perform the transactional identity operation."""
     return function
 
 
 # CREATE TESTS
 
+
 def test_create_announcement_sets_server_owned_fields_and_audit():
+    """Verify create announcement sets server owned fields and audit."""
     db, announcement_ref, audit_ref, _, _ = setup_firestore()
 
     announcement_ref.id = "new-announcement"
@@ -104,12 +113,15 @@ def test_create_announcement_sets_server_owned_fields_and_audit():
         "expires_at": NOW + timedelta(days=5),
     }
 
-    with patch(
-        "app.modules.announcements.service.get_firestore_client",
-        return_value=db,
-    ), patch(
-        "app.modules.announcements.service.firestore.transactional",
-        new=transactional_identity,
+    with (
+        patch(
+            "app.modules.announcements.service.get_firestore_client",
+            return_value=db,
+        ),
+        patch(
+            "app.modules.announcements.service.firestore.transactional",
+            new=transactional_identity,
+        ),
     ):
         result = service.create_announcement(manager_user(), payload)
 
@@ -134,9 +146,8 @@ def test_create_announcement_sets_server_owned_fields_and_audit():
 
 
 def test_create_announcement_rejects_student_before_firestore_access():
-    with patch(
-        "app.modules.announcements.service.get_firestore_client"
-    ) as get_db:
+    """Verify create announcement rejects student before firestore access."""
+    with patch("app.modules.announcements.service.get_firestore_client") as get_db:
         with pytest.raises(service.AnnouncementPermissionError):
             service.create_announcement(
                 manager_user(role="STUDENT"),
@@ -147,11 +158,10 @@ def test_create_announcement_rejects_student_before_firestore_access():
 
 
 def test_create_announcement_rejects_profile_without_campus():
+    """Verify create announcement rejects profile without campus."""
     user = manager_user(campus_id=None)
 
-    with patch(
-        "app.modules.announcements.service.get_firestore_client"
-    ) as get_db:
+    with patch("app.modules.announcements.service.get_firestore_client") as get_db:
         with pytest.raises(service.AnnouncementCampusRequiredError):
             service.create_announcement(user, {})
 
@@ -160,22 +170,25 @@ def test_create_announcement_rejects_profile_without_campus():
 
 # UPDATE TESTS
 
+
 def test_update_announcement_allows_creator_and_writes_audit():
+    """Verify update announcement allows creator and writes audit."""
     db, announcement_ref, audit_ref, _, _ = setup_firestore()
 
     announcement_ref.get.side_effect = [
         make_snapshot(announcement_data()),
-        make_snapshot(
-            announcement_data(title="Updated examination notice")
-        ),
+        make_snapshot(announcement_data(title="Updated examination notice")),
     ]
 
-    with patch(
-        "app.modules.announcements.service.get_firestore_client",
-        return_value=db,
-    ), patch(
-        "app.modules.announcements.service.firestore.transactional",
-        new=transactional_identity,
+    with (
+        patch(
+            "app.modules.announcements.service.get_firestore_client",
+            return_value=db,
+        ),
+        patch(
+            "app.modules.announcements.service.firestore.transactional",
+            new=transactional_identity,
+        ),
     ):
         result = service.update_announcement(
             "announcement-1",
@@ -198,18 +211,22 @@ def test_update_announcement_allows_creator_and_writes_audit():
 
 
 def test_update_announcement_rejects_another_facultys_record():
+    """Verify update announcement rejects another facultys record."""
     db, announcement_ref, _, _, _ = setup_firestore()
 
     announcement_ref.get.return_value = make_snapshot(
         announcement_data(createdBy="another-faculty")
     )
 
-    with patch(
-        "app.modules.announcements.service.get_firestore_client",
-        return_value=db,
-    ), patch(
-        "app.modules.announcements.service.firestore.transactional",
-        new=transactional_identity,
+    with (
+        patch(
+            "app.modules.announcements.service.get_firestore_client",
+            return_value=db,
+        ),
+        patch(
+            "app.modules.announcements.service.firestore.transactional",
+            new=transactional_identity,
+        ),
     ):
         with pytest.raises(service.AnnouncementPermissionError):
             service.update_announcement(
@@ -224,6 +241,7 @@ def test_update_announcement_rejects_another_facultys_record():
 
 
 def test_admin_can_update_another_creators_draft():
+    """Verify admin can update another creators draft."""
     db, announcement_ref, _, _, _ = setup_firestore()
 
     announcement_ref.get.side_effect = [
@@ -237,12 +255,15 @@ def test_admin_can_update_another_creators_draft():
         ),
     ]
 
-    with patch(
-        "app.modules.announcements.service.get_firestore_client",
-        return_value=db,
-    ), patch(
-        "app.modules.announcements.service.firestore.transactional",
-        new=transactional_identity,
+    with (
+        patch(
+            "app.modules.announcements.service.get_firestore_client",
+            return_value=db,
+        ),
+        patch(
+            "app.modules.announcements.service.firestore.transactional",
+            new=transactional_identity,
+        ),
     ):
         result = service.update_announcement(
             "announcement-1",
@@ -255,18 +276,22 @@ def test_admin_can_update_another_creators_draft():
 
 
 def test_update_announcement_rejects_cross_campus_record_without_writes():
+    """Verify update announcement rejects cross campus record without writes."""
     db, announcement_ref, _, _, _ = setup_firestore()
 
     announcement_ref.get.return_value = make_snapshot(
         announcement_data(campusId="another-campus")
     )
 
-    with patch(
-        "app.modules.announcements.service.get_firestore_client",
-        return_value=db,
-    ), patch(
-        "app.modules.announcements.service.firestore.transactional",
-        new=transactional_identity,
+    with (
+        patch(
+            "app.modules.announcements.service.get_firestore_client",
+            return_value=db,
+        ),
+        patch(
+            "app.modules.announcements.service.firestore.transactional",
+            new=transactional_identity,
+        ),
     ):
         with pytest.raises(service.AnnouncementCampusMismatchError):
             service.update_announcement(
@@ -282,7 +307,9 @@ def test_update_announcement_rejects_cross_campus_record_without_writes():
 
 # STATUS TRANSITION TESTS
 
+
 def test_publish_announcement_updates_status_and_audit():
+    """Verify publish announcement updates status and audit."""
     db, announcement_ref, _, _, _ = setup_firestore()
 
     announcement_ref.get.side_effect = [
@@ -295,12 +322,15 @@ def test_publish_announcement_updates_status_and_audit():
         ),
     ]
 
-    with patch(
-        "app.modules.announcements.service.get_firestore_client",
-        return_value=db,
-    ), patch(
-        "app.modules.announcements.service.firestore.transactional",
-        new=transactional_identity,
+    with (
+        patch(
+            "app.modules.announcements.service.get_firestore_client",
+            return_value=db,
+        ),
+        patch(
+            "app.modules.announcements.service.firestore.transactional",
+            new=transactional_identity,
+        ),
     ):
         result = service.publish_announcement(
             "announcement-1",
@@ -321,6 +351,7 @@ def test_publish_announcement_updates_status_and_audit():
 
 
 def test_publish_announcement_rejects_expired_draft_without_writes():
+    """Verify publish announcement rejects expired draft without writes."""
     db, announcement_ref, _, _, _ = setup_firestore()
 
     announcement_ref.get.return_value = make_snapshot(
@@ -330,12 +361,15 @@ def test_publish_announcement_rejects_expired_draft_without_writes():
         )
     )
 
-    with patch(
-        "app.modules.announcements.service.get_firestore_client",
-        return_value=db,
-    ), patch(
-        "app.modules.announcements.service.firestore.transactional",
-        new=transactional_identity,
+    with (
+        patch(
+            "app.modules.announcements.service.get_firestore_client",
+            return_value=db,
+        ),
+        patch(
+            "app.modules.announcements.service.firestore.transactional",
+            new=transactional_identity,
+        ),
     ):
         with pytest.raises(service.AnnouncementStateError):
             service.publish_announcement(
@@ -349,6 +383,7 @@ def test_publish_announcement_rejects_expired_draft_without_writes():
 
 
 def test_archive_announcement_updates_status_and_audit():
+    """Verify archive announcement updates status and audit."""
     db, announcement_ref, _, _, _ = setup_firestore()
 
     announcement_ref.get.side_effect = [
@@ -356,12 +391,15 @@ def test_archive_announcement_updates_status_and_audit():
         make_snapshot(announcement_data(status="ARCHIVED")),
     ]
 
-    with patch(
-        "app.modules.announcements.service.get_firestore_client",
-        return_value=db,
-    ), patch(
-        "app.modules.announcements.service.firestore.transactional",
-        new=transactional_identity,
+    with (
+        patch(
+            "app.modules.announcements.service.get_firestore_client",
+            return_value=db,
+        ),
+        patch(
+            "app.modules.announcements.service.firestore.transactional",
+            new=transactional_identity,
+        ),
     ):
         result = service.archive_announcement(
             "announcement-1",
@@ -379,7 +417,9 @@ def test_archive_announcement_updates_status_and_audit():
 
 # FEED TESTS
 
+
 def test_list_announcements_filters_expired_results():
+    """Verify list announcements filters expired results."""
     db = MagicMock()
     collection = db.collection.return_value
     query = MagicMock()
@@ -421,9 +461,7 @@ def test_list_announcements_filters_expired_results():
     assert len(results) == 1
     assert results[0]["id"] == "valid-announcement"
 
-    assert collection.where.call_args.args == (
-        "campusId", "==", "campus-1"
-    )
+    assert collection.where.call_args.args == ("campusId", "==", "campus-1")
 
     filters = [call.args for call in query.where.call_args_list]
     assert ("status", "==", "PUBLISHED") in filters
@@ -440,6 +478,7 @@ def test_list_announcements_filters_expired_results():
 
 
 def test_list_announcements_rejects_invalid_limit():
+    """Verify list announcements rejects invalid limit."""
     with pytest.raises(ValueError):
         service.list_announcements("campus-1", "STUDENT", limit=0)
 
@@ -448,6 +487,7 @@ def test_list_announcements_rejects_invalid_limit():
 
 
 def test_list_announcements_applies_limit_after_expiry_filtering():
+    """Verify list announcements applies limit after expiry filtering."""
     db = MagicMock()
     collection = db.collection.return_value
     query = MagicMock()
@@ -506,6 +546,7 @@ def test_list_announcements_applies_limit_after_expiry_filtering():
 
 
 def test_list_announcements_fetches_next_page_when_first_page_is_expired():
+    """Verify list announcements fetches next page when first page is expired."""
     db = MagicMock()
     collection = db.collection.return_value
     query = MagicMock()
@@ -523,8 +564,7 @@ def test_list_announcements_fetches_next_page_when_first_page_is_expired():
         publishedAt=NOW,
     )
     first_page = [
-        make_snapshot(expired_data, f"expired-{index}")
-        for index in range(100)
+        make_snapshot(expired_data, f"expired-{index}") for index in range(100)
     ]
 
     valid_one = announcement_data(

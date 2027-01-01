@@ -1,3 +1,5 @@
+"""Provide test device api functionality and tests."""
+
 from functools import partial
 from unittest.mock import patch
 
@@ -41,14 +43,19 @@ authenticate_profile = partial(
 
 
 def auth_headers():
+    """Perform the auth headers operation."""
     return {"Authorization": "Bearer valid-test-token"}
 
 
 def test_register_device(authenticated_client):
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.register_device",
-        return_value=DEVICE_RESPONSE,
-    ) as mock_register:
+    """Verify register device."""
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.register_device",
+            return_value=DEVICE_RESPONSE,
+        ) as mock_register,
+    ):
         response = authenticated_client.post(
             "/api/v1/notifications/devices",
             json={
@@ -73,6 +80,7 @@ def test_register_device_returns_disabled_when_fcm_is_off(
     authenticated_client,
     monkeypatch,
 ):
+    """Verify register device returns disabled when fcm is off."""
     monkeypatch.setattr("app.core.config.settings.FCM_ENABLED", False)
     with authenticate_profile():
         response = authenticated_client.post(
@@ -89,9 +97,13 @@ def test_register_device_returns_disabled_when_fcm_is_off(
 def test_register_device_returns_409_for_token_owned_by_another_user(
     authenticated_client,
 ):
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.register_device",
-        side_effect=ValueError("This device token is already registered."),
+    """Verify register device returns 409 for token owned by another user."""
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.register_device",
+            side_effect=ValueError("This device token is already registered."),
+        ),
     ):
         response = authenticated_client.post(
             "/api/v1/notifications/devices",
@@ -103,17 +115,19 @@ def test_register_device_returns_409_for_token_owned_by_another_user(
         )
 
     assert response.status_code == 409
-    assert response.json()["detail"]["code"] == (
-        "DEVICE_TOKEN_ALREADY_REGISTERED"
-    )
+    assert response.json()["detail"]["code"] == ("DEVICE_TOKEN_ALREADY_REGISTERED")
 
 
 def test_register_device_returns_503_when_token_encryption_is_unavailable(
     authenticated_client,
 ):
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.register_device",
-        side_effect=DeviceTokenEncryptionError("Encryption key is missing."),
+    """Verify register device returns 503 when token encryption is unavailable."""
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.register_device",
+            side_effect=DeviceTokenEncryptionError("Encryption key is missing."),
+        ),
     ):
         response = authenticated_client.post(
             "/api/v1/notifications/devices",
@@ -130,6 +144,7 @@ def test_register_device_returns_503_when_token_encryption_is_unavailable(
 
 
 def test_list_my_devices(authenticated_client):
+    """Verify list my devices."""
     devices = [
         DEVICE_RESPONSE,
         {
@@ -139,10 +154,13 @@ def test_list_my_devices(authenticated_client):
         },
     ]
 
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.list_user_devices",
-        return_value=devices,
-    ) as mock_list:
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.list_user_devices",
+            return_value=devices,
+        ) as mock_list,
+    ):
         response = authenticated_client.get(
             "/api/v1/notifications/devices",
             headers=auth_headers(),
@@ -156,9 +174,13 @@ def test_list_my_devices(authenticated_client):
 
 
 def test_list_devices_does_not_expose_tokens(authenticated_client):
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.list_user_devices",
-        return_value=[DEVICE_RESPONSE],
+    """Verify list devices does not expose tokens."""
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.list_user_devices",
+            return_value=[DEVICE_RESPONSE],
+        ),
     ):
         response = authenticated_client.get(
             "/api/v1/notifications/devices",
@@ -171,18 +193,20 @@ def test_list_devices_does_not_expose_tokens(authenticated_client):
 
 
 def test_delete_my_device(authenticated_client):
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.remove_device",
-    ) as mock_remove:
+    """Verify delete my device."""
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.remove_device",
+        ) as mock_remove,
+    ):
         response = authenticated_client.delete(
             "/api/v1/notifications/devices/device-123",
             headers=auth_headers(),
         )
 
     assert response.status_code == 200
-    assert response.json() == {
-        "message": "Device removed successfully."
-    }
+    assert response.json() == {"message": "Device removed successfully."}
 
     mock_remove.assert_called_once_with(
         user_id=TEST_USER["uid"],
@@ -191,9 +215,13 @@ def test_delete_my_device(authenticated_client):
 
 
 def test_delete_device_returns_404_when_not_owned(authenticated_client):
-    with authenticate_profile(), patch(
-        "app.api.v1.notifications.remove_device",
-        side_effect=DeviceNotFoundError(),
+    """Verify delete device returns 404 when not owned."""
+    with (
+        authenticate_profile(),
+        patch(
+            "app.api.v1.notifications.remove_device",
+            side_effect=DeviceNotFoundError(),
+        ),
     ):
         response = authenticated_client.delete(
             "/api/v1/notifications/devices/other-users-device",
@@ -205,6 +233,7 @@ def test_delete_device_returns_404_when_not_owned(authenticated_client):
 
 
 def test_device_endpoints_require_authentication(authenticated_client):
+    """Verify device endpoints require authentication."""
     response = authenticated_client.get(
         "/api/v1/notifications/devices",
     )
@@ -214,9 +243,13 @@ def test_device_endpoints_require_authentication(authenticated_client):
 
 
 def test_device_endpoints_require_active_profile(authenticated_client):
-    with authenticate_profile(status="SUSPENDED"), patch(
-        "app.api.v1.notifications.list_user_devices",
-    ) as mock_list:
+    """Verify device endpoints require active profile."""
+    with (
+        authenticate_profile(status="SUSPENDED"),
+        patch(
+            "app.api.v1.notifications.list_user_devices",
+        ) as mock_list,
+    ):
         response = authenticated_client.get(
             "/api/v1/notifications/devices",
             headers=auth_headers(),
@@ -240,6 +273,7 @@ def test_register_device_rejects_invalid_payload(
     authenticated_client,
     payload,
 ):
+    """Verify register device rejects invalid payload."""
     with authenticate_profile():
         response = authenticated_client.post(
             "/api/v1/notifications/devices",

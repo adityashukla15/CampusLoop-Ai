@@ -1,3 +1,5 @@
+"""Provide test email delivery functionality and tests."""
+
 from unittest.mock import patch
 
 import pytest
@@ -8,6 +10,7 @@ from app.core.email import EmailDeliveryError, _send_password_reset_email
 
 
 def test_password_reset_email_uses_configured_tls_and_reset_url():
+    """Verify password reset email uses configured tls and reset url."""
     configuration = Settings(
         APP_ENV="testing",
         FRONTEND_URL="https://campus.example.test",
@@ -36,6 +39,7 @@ def test_password_reset_email_uses_configured_tls_and_reset_url():
 
 
 def test_password_reset_email_reports_smtp_failure_without_credentials():
+    """Verify password reset email reports smtp failure without credentials."""
     configuration = Settings(
         APP_ENV="testing",
         FRONTEND_URL="https://campus.example.test",

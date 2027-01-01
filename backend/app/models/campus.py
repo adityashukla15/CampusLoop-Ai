@@ -1,3 +1,5 @@
+"""Provide campus application functionality."""
+
 from datetime import datetime
 from uuid import UUID
 
@@ -10,6 +12,8 @@ from app.models.base import TimestampMixin, UUIDMixin
 
 
 class Campus(UUIDMixin, TimestampMixin, Base):
+    """Represent Campus data and behavior."""
+
     __tablename__ = "campuses"
 
     name: Mapped[str] = mapped_column(String(150), nullable=False)
@@ -41,12 +45,28 @@ class Campus(UUIDMixin, TimestampMixin, Base):
 
 
 class CampusAssignment(UUIDMixin, TimestampMixin, Base):
+    """Represent CampusAssignment data and behavior."""
+
     __tablename__ = "campus_assignments"
 
-    user_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    campus_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("campuses.id", ondelete="CASCADE"), nullable=False, index=True)
-    actor_user_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
-    previous_campus_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("campuses.id", ondelete="SET NULL"))
+    user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    campus_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("campuses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    actor_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    previous_campus_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("campuses.id", ondelete="SET NULL")
+    )
     reason: Mapped[str | None] = mapped_column(String(500))
 
     campus: Mapped["Campus"] = relationship(

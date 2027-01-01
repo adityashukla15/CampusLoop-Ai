@@ -1,4 +1,6 @@
-﻿import logging
+"""Provide alert service application functionality."""
+
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
@@ -55,17 +57,9 @@ def evaluate_queue_alerts(
 
     db = get_firestore_client()
 
-    counter_snapshot = (
-        db.collection(QUEUE_COUNTERS_COLLECTION)
-        .document(queue_id)
-        .get()
-    )
+    counter_snapshot = db.collection(QUEUE_COUNTERS_COLLECTION).document(queue_id).get()
 
-    counter_data = (
-        counter_snapshot.to_dict()
-        if counter_snapshot.exists
-        else {}
-    )
+    counter_data = counter_snapshot.to_dict() if counter_snapshot.exists else {}
 
     active_count = int(
         counter_data.get(
@@ -82,9 +76,7 @@ def evaluate_queue_alerts(
     capacity_utilization = None
 
     if max_capacity is not None and max_capacity > 0:
-        capacity_utilization = (
-            active_count / max_capacity
-        ) * 100
+        capacity_utilization = (active_count / max_capacity) * 100
 
     triggered_alerts: list[tuple[NotificationType, str, str]] = []
 
@@ -108,10 +100,7 @@ def evaluate_queue_alerts(
             (
                 NotificationType.QUEUE_OVERLOADED,
                 "Queue is nearing capacity",
-                (
-                    f"{queue['name']} is at "
-                    f"{capacity_utilization:.0f}% of its capacity."
-                ),
+                (f"{queue['name']} is at {capacity_utilization:.0f}% of its capacity."),
             )
         )
 
@@ -140,8 +129,7 @@ def evaluate_queue_alerts(
                 title=title,
                 body=body,
                 event_key=(
-                    f"queue-alert:{queue_id}:"
-                    f"{notification_type.value}:{utc_day}"
+                    f"queue-alert:{queue_id}:{notification_type.value}:{utc_day}"
                 ),
                 data={
                     "queue_id": queue_id,
@@ -168,12 +156,8 @@ def evaluate_queue_alerts(
             days=7,
         )
 
-        historical_average_wait = (
-            historical_insights["average_wait_seconds"]
-        )
-        historical_recommendations = (
-            historical_insights["recommendations"]
-        )
+        historical_average_wait = historical_insights["average_wait_seconds"]
+        historical_recommendations = historical_insights["recommendations"]
 
     except Exception:
         logger.exception(
@@ -190,9 +174,7 @@ def evaluate_queue_alerts(
         estimated_wait_minutes=estimated_wait,
         prediction_source=prediction_source,
         capacity_utilization_percent=capacity_utilization,
-        triggered_alerts=[
-            alert[0].value for alert in triggered_alerts
-        ],
+        triggered_alerts=[alert[0].value for alert in triggered_alerts],
         recipients_targeted=len(recipient_uids),
         notifications_processed=notifications_processed,
         historical_average_wait_seconds=historical_average_wait,

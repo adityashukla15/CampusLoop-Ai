@@ -1,4 +1,6 @@
-﻿from fastapi import APIRouter, Depends, HTTPException, Query, status
+"""Provide queues application functionality."""
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.rate_limit import (
     QUEUE_WRITE_POLICY,
@@ -68,6 +70,7 @@ from app.modules.queues.entry_service import (
     list_my_active_entries,
     start_serving,
 )
+
 router = APIRouter(
     prefix="/queues",
     tags=["Queue Management"],
@@ -83,6 +86,7 @@ write_rate_limit = rate_limit_dependency(
 
 
 def get_profile_campus_id(campus_user: dict) -> str:
+    """Return profile campus id."""
     campus_id = campus_user["profile"].get("campusId")
 
     if not campus_id:
@@ -98,6 +102,7 @@ def get_profile_campus_id(campus_user: dict) -> str:
 
 
 def ensure_queue_access(queue: dict, campus_user: dict) -> None:
+    """Ensure queue access."""
     profile = campus_user["profile"]
 
     if profile.get("role") == UserRole.ADMIN.value:
@@ -124,10 +129,9 @@ def ensure_queue_access(queue: dict, campus_user: dict) -> None:
 def create_new_queue(
     queue_data: QueueCreate,
     campus_id: str | None = Query(default=None),
-    campus_user: dict = Depends(
-        require_roles(UserRole.ADMIN, UserRole.STAFF)
-    ),
+    campus_user: dict = Depends(require_roles(UserRole.ADMIN, UserRole.STAFF)),
 ):
+    """Create new queue."""
     profile = campus_user["profile"]
 
     if profile.get("role") == UserRole.ADMIN.value:
@@ -178,6 +182,7 @@ def get_all_queues(
     start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return all queues."""
     profile = campus_user["profile"]
     is_admin = profile.get("role") == UserRole.ADMIN.value
 
@@ -211,6 +216,7 @@ def reconcile_existing_queue_counters(
     payload: QueueCounterReconciliationRequest,
     campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
 ):
+    """Perform the reconcile existing queue counters operation."""
     try:
         return reconcile_queue_counters(
             queue_id,
@@ -247,6 +253,7 @@ def join_queue_entry(
     queue_id: str,
     campus_user: dict = Depends(require_roles(UserRole.STUDENT)),
 ):
+    """Perform the join queue entry operation."""
     student_campus_id = get_profile_campus_id(campus_user)
 
     try:
@@ -273,17 +280,26 @@ def join_queue_entry(
     except DuplicateActiveQueueEntryError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "DUPLICATE_ACTIVE_ENTRY", "message": "You already have an active entry in this queue."},
+            detail={
+                "code": "DUPLICATE_ACTIVE_ENTRY",
+                "message": "You already have an active entry in this queue.",
+            },
         ) from exc
     except QueueCapacityReachedError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "QUEUE_CAPACITY_REACHED", "message": "This queue has reached capacity."},
+            detail={
+                "code": "QUEUE_CAPACITY_REACHED",
+                "message": "This queue has reached capacity.",
+            },
         ) from exc
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "CAMPUS_MISMATCH", "message": "This queue belongs to another campus."},
+            detail={
+                "code": "CAMPUS_MISMATCH",
+                "message": "This queue belongs to another campus.",
+            },
         ) from exc
 
 
@@ -296,6 +312,7 @@ def get_my_queue_entries(
     start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(require_roles(UserRole.STUDENT)),
 ):
+    """Return my queue entries."""
     try:
         if limit == 50 and start_after is None:
             return list_my_active_entries(
@@ -322,6 +339,7 @@ def cancel_my_queue_entry(
     entry_id: str,
     campus_user: dict = Depends(require_roles(UserRole.STUDENT)),
 ):
+    """Perform the cancel my queue entry operation."""
     try:
         return cancel_queue_entry(
             entry_id=entry_id,
@@ -330,17 +348,26 @@ def cancel_my_queue_entry(
     except QueueEntryNotFoundError as exc:
         raise HTTPException(
             status_code=404,
-            detail={"code": "ENTRY_NOT_FOUND", "message": "Queue entry does not exist."},
+            detail={
+                "code": "ENTRY_NOT_FOUND",
+                "message": "Queue entry does not exist.",
+            },
         ) from exc
     except QueueEntryOwnershipError as exc:
         raise HTTPException(
             status_code=403,
-            detail={"code": "ENTRY_NOT_OWNED", "message": "You cannot cancel another student's entry."},
+            detail={
+                "code": "ENTRY_NOT_OWNED",
+                "message": "You cannot cancel another student's entry.",
+            },
         ) from exc
     except QueueEntryStateError as exc:
         raise HTTPException(
             status_code=409,
-            detail={"code": "INVALID_ENTRY_STATE", "message": "Only waiting entries can be cancelled."},
+            detail={
+                "code": "INVALID_ENTRY_STATE",
+                "message": "Only waiting entries can be cancelled.",
+            },
         ) from exc
 
 
@@ -353,6 +380,7 @@ def serve_queue_entry(
     entry_id: str,
     campus_user: dict = Depends(require_roles(UserRole.STAFF, UserRole.ADMIN)),
 ):
+    """Perform the serve queue entry operation."""
     profile = campus_user["profile"]
     is_admin = profile.get("role") == UserRole.ADMIN.value
     campus_id = None if is_admin else get_profile_campus_id(campus_user)
@@ -365,17 +393,26 @@ def serve_queue_entry(
     except (QueueEntryNotFoundError, QueueNotFoundError) as exc:
         raise HTTPException(
             status_code=404,
-            detail={"code": "ENTRY_NOT_FOUND", "message": "Queue entry or its queue does not exist."},
+            detail={
+                "code": "ENTRY_NOT_FOUND",
+                "message": "Queue entry or its queue does not exist.",
+            },
         ) from exc
     except QueueEntryCampusMismatchError as exc:
         raise HTTPException(
             status_code=403,
-            detail={"code": "CAMPUS_MISMATCH", "message": "This entry belongs to another campus."},
+            detail={
+                "code": "CAMPUS_MISMATCH",
+                "message": "This entry belongs to another campus.",
+            },
         ) from exc
     except QueueEntryStateError as exc:
         raise HTTPException(
             status_code=409,
-            detail={"code": "INVALID_ENTRY_STATE", "message": "Only waiting entries can be served."},
+            detail={
+                "code": "INVALID_ENTRY_STATE",
+                "message": "Only waiting entries can be served.",
+            },
         ) from exc
 
 
@@ -388,6 +425,7 @@ def complete_serving_entry(
     entry_id: str,
     campus_user: dict = Depends(require_roles(UserRole.STAFF, UserRole.ADMIN)),
 ):
+    """Perform the complete serving entry operation."""
     profile = campus_user["profile"]
     is_admin = profile.get("role") == UserRole.ADMIN.value
     campus_id = None if is_admin else get_profile_campus_id(campus_user)
@@ -400,18 +438,29 @@ def complete_serving_entry(
     except (QueueEntryNotFoundError, QueueNotFoundError) as exc:
         raise HTTPException(
             status_code=404,
-            detail={"code": "ENTRY_NOT_FOUND", "message": "Queue entry or its queue does not exist."},
+            detail={
+                "code": "ENTRY_NOT_FOUND",
+                "message": "Queue entry or its queue does not exist.",
+            },
         ) from exc
     except QueueEntryCampusMismatchError as exc:
         raise HTTPException(
             status_code=403,
-            detail={"code": "CAMPUS_MISMATCH", "message": "This entry belongs to another campus."},
+            detail={
+                "code": "CAMPUS_MISMATCH",
+                "message": "This entry belongs to another campus.",
+            },
         ) from exc
     except QueueEntryStateError as exc:
         raise HTTPException(
             status_code=409,
-            detail={"code": "INVALID_ENTRY_STATE", "message": "Only serving entries can be completed."},
+            detail={
+                "code": "INVALID_ENTRY_STATE",
+                "message": "Only serving entries can be completed.",
+            },
         ) from exc
+
+
 @router.get(
     "/{queue_id}/analytics",
     response_model=QueueAnalyticsResponse,
@@ -421,12 +470,11 @@ def get_queue_analytics_endpoint(
     days: int = Query(default=7, ge=1, le=90),
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return queue analytics endpoint."""
     profile = campus_user["profile"]
     is_admin = profile.get("role") == UserRole.ADMIN.value
 
-    campus_id = (
-        None if is_admin else get_profile_campus_id(campus_user)
-    )
+    campus_id = None if is_admin else get_profile_campus_id(campus_user)
 
     try:
         return get_queue_analytics(
@@ -453,12 +501,11 @@ def get_queue_status_endpoint(
     queue_id: str,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return queue status endpoint."""
     profile = campus_user["profile"]
     is_admin = profile.get("role") == UserRole.ADMIN.value
 
-    campus_id = (
-        None if is_admin else get_profile_campus_id(campus_user)
-    )
+    campus_id = None if is_admin else get_profile_campus_id(campus_user)
 
     try:
         return get_queue_status(
@@ -485,8 +532,6 @@ def get_queue_status_endpoint(
         ) from exc
 
 
-
-
 @router.post(
     "/{queue_id}/train-model",
     dependencies=[Depends(write_rate_limit)],
@@ -495,6 +540,7 @@ def train_queue_model(
     queue_id: str,
     campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
 ):
+    """Perform the train queue model operation."""
     queue = get_queue(queue_id)
 
     if queue is None:
@@ -513,16 +559,10 @@ def train_queue_model(
         save_approved_model(result)
         artifact_saved = True
 
-    response = {
-        key: value
-        for key, value in result.items()
-        if key != "model"
-    }
+    response = {key: value for key, value in result.items() if key != "model"}
     response["artifact_saved"] = artifact_saved
 
     return response
-
-
 
 
 @router.get(
@@ -534,6 +574,7 @@ def get_campus_queue_insights_endpoint(
     campus_id: str | None = Query(default=None, min_length=1),
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return campus queue insights endpoint."""
     profile = campus_user["profile"]
     is_admin = profile.get("role") == UserRole.ADMIN.value
 
@@ -583,12 +624,11 @@ def get_queue_insights_endpoint(
     days: int = Query(default=7, ge=1, le=90),
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return queue insights endpoint."""
     profile = campus_user["profile"]
     is_admin = profile.get("role") == UserRole.ADMIN.value
 
-    campus_id = (
-        None if is_admin else get_profile_campus_id(campus_user)
-    )
+    campus_id = None if is_admin else get_profile_campus_id(campus_user)
 
     try:
         return get_queue_insights(
@@ -614,6 +654,7 @@ def get_queue_by_id(
     queue_id: str,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return queue by id."""
     queue = get_queue(queue_id)
 
     if queue is None:
@@ -638,10 +679,9 @@ def get_queue_by_id(
 def update_existing_queue(
     queue_id: str,
     queue_data: QueueUpdate,
-    campus_user: dict = Depends(
-        require_roles(UserRole.ADMIN, UserRole.STAFF)
-    ),
+    campus_user: dict = Depends(require_roles(UserRole.ADMIN, UserRole.STAFF)),
 ):
+    """Update existing queue."""
     profile = campus_user["profile"]
     is_admin = profile.get("role") == UserRole.ADMIN.value
 
@@ -681,10 +721,9 @@ def update_existing_queue(
 def pause_or_resume_queue(
     queue_id: str,
     is_paused: bool = Query(...),
-    campus_user: dict = Depends(
-        require_roles(UserRole.ADMIN, UserRole.STAFF)
-    ),
+    campus_user: dict = Depends(require_roles(UserRole.ADMIN, UserRole.STAFF)),
 ):
+    """Perform the pause or resume queue operation."""
     profile = campus_user["profile"]
     is_admin = profile.get("role") == UserRole.ADMIN.value
 
@@ -715,6 +754,7 @@ def pause_or_resume_queue(
             },
         ) from exc
 
+
 @router.post(
     "/{queue_id}/alerts/evaluate",
     response_model=QueueAlertEvaluationResponse,
@@ -724,16 +764,13 @@ def evaluate_queue_alerts_endpoint(
     queue_id: str,
     delay_threshold_minutes: int = Query(default=30, ge=1, le=240),
     overload_threshold_percent: int = Query(default=80, ge=1, le=100),
-    campus_user: dict = Depends(
-        require_roles(UserRole.ADMIN, UserRole.STAFF)
-    ),
+    campus_user: dict = Depends(require_roles(UserRole.ADMIN, UserRole.STAFF)),
 ):
+    """Perform the evaluate queue alerts endpoint operation."""
     profile = campus_user["profile"]
     is_admin = profile.get("role") == UserRole.ADMIN.value
 
-    campus_id = (
-        None if is_admin else get_profile_campus_id(campus_user)
-    )
+    campus_id = None if is_admin else get_profile_campus_id(campus_user)
 
     queue = get_queue(queue_id)
 

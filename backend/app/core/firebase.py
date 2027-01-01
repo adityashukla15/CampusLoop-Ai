@@ -1,3 +1,5 @@
+"""Provide firebase application functionality."""
+
 from functools import lru_cache
 import logging
 import os
@@ -16,7 +18,10 @@ logger = logging.getLogger(__name__)
 
 
 class _AnonymousFirebaseCredential(credentials.Base):
+    """Represent AnonymousFirebaseCredential data and behavior."""
+
     def get_credential(self):
+        """Return credential."""
         return AnonymousCredentials()
 
 
@@ -33,14 +38,8 @@ def get_firebase_app():
     )
 
     if emulator_enabled:
-        firestore_host = (
-            settings.FIRESTORE_EMULATOR_HOST
-            or "127.0.0.1:8080"
-        )
-        auth_host = (
-            settings.FIREBASE_AUTH_EMULATOR_HOST
-            or "127.0.0.1:9099"
-        )
+        firestore_host = settings.FIRESTORE_EMULATOR_HOST or "127.0.0.1:8080"
+        auth_host = settings.FIREBASE_AUTH_EMULATOR_HOST or "127.0.0.1:9099"
         os.environ["FIRESTORE_EMULATOR_HOST"] = firestore_host
         os.environ["FIREBASE_AUTH_EMULATOR_HOST"] = auth_host
 
@@ -77,9 +76,7 @@ def get_firebase_app():
         try:
             firebase_credential = credentials.Certificate(str(credential_path))
         except (ValueError, OSError) as exc:
-            logger.warning(
-                "Firebase service account credentials could not be loaded."
-            )
+            logger.warning("Firebase service account credentials could not be loaded.")
             raise RuntimeError(
                 "Firebase service account credentials are invalid or unreadable."
             ) from exc
@@ -90,8 +87,7 @@ def get_firebase_app():
             None,
         )
         project_matches = bool(
-            credential_project_id
-            and credential_project_id == project_id
+            credential_project_id and credential_project_id == project_id
         )
         logger.info(
             "Firebase credential project matches configuration=%s",
@@ -105,9 +101,7 @@ def get_firebase_app():
         try:
             firebase_credential = credentials.ApplicationDefault()
         except (ValueError, OSError, GoogleAuthError) as exc:
-            raise RuntimeError(
-                "Firebase ADC credentials are unavailable."
-            ) from exc
+            raise RuntimeError("Firebase ADC credentials are unavailable.") from exc
 
     options = {"projectId": project_id}
 
@@ -120,9 +114,7 @@ def get_firebase_app():
         existing_project_id = getattr(existing_app, "project_id", None)
         if existing_project_id and existing_project_id != project_id:
             logger.warning("Firebase Admin project mismatch detected.")
-            raise RuntimeError(
-                "Firebase Admin is initialized for a different project."
-            )
+            raise RuntimeError("Firebase Admin is initialized for a different project.")
         return existing_app
 
     try:

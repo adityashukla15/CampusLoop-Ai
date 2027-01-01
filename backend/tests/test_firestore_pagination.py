@@ -1,3 +1,5 @@
+"""Provide test firestore pagination functionality and tests."""
+
 from unittest.mock import MagicMock
 
 import pytest
@@ -9,6 +11,7 @@ from app.core.firestore_pagination import (
 
 
 def test_document_cursor_uses_stable_id_order_and_snapshot_cursor():
+    """Verify document cursor uses stable id order and snapshot cursor."""
     db = MagicMock()
     query = MagicMock()
     cursor = MagicMock()
@@ -42,6 +45,7 @@ def test_document_cursor_rejects_missing_or_out_of_scope_documents(
     exists,
     data,
 ):
+    """Verify document cursor rejects missing or out of scope documents."""
     db = MagicMock()
     query = MagicMock()
     cursor = MagicMock()
@@ -62,6 +66,7 @@ def test_document_cursor_rejects_missing_or_out_of_scope_documents(
 
 
 def test_document_cursor_applies_required_filter_order_before_id():
+    """Verify document cursor applies required filter order before id."""
     db = MagicMock()
     query = MagicMock()
     query.order_by.return_value = query

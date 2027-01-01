@@ -1,3 +1,4 @@
+"""Provide test postgres backup tools functionality and tests."""
 import hashlib
 import json
 import secrets
@@ -16,6 +17,7 @@ FIXED_TIME = datetime(2026, 12, 29, 12, 0, tzinfo=timezone.utc)
 
 
 def _backup_filename(created_at: datetime, suffix: str) -> str:
+    """Perform the backup filename operation."""
     timestamp = created_at.strftime("%Y%m%dT%H%M%S%fZ")
     return f"campusloop-testdb-{timestamp}-{suffix:0>12}.dump"
 
@@ -27,6 +29,7 @@ def _write_pair(
     content: bytes = b"synthetic custom archive",
     suffix: str = "a1b2c3d4e5f6",
 ) -> tuple[Path, Path]:
+    """Perform the write pair operation."""
     archive = directory / _backup_filename(created_at, suffix)
     archive.write_bytes(content)
     manifest = {
@@ -46,6 +49,7 @@ def _write_pair(
 
 
 def _mock_archive_listing(monkeypatch):
+    """Perform the mock archive listing operation."""
     monkeypatch.setattr(postgres_backup_common, "find_pg_tool", lambda _name: "pg_restore")
     monkeypatch.setattr(
         postgres_backup_common,
@@ -57,6 +61,7 @@ def _mock_archive_listing(monkeypatch):
 
 
 def _connection(password: str | None = None) -> PgConnection:
+    """Perform the connection operation."""
     return PgConnection(
         uri="postgresql://backup_user@127.0.0.1:5432/campusloop_test",
         password=password,
@@ -67,6 +72,7 @@ def _connection(password: str | None = None) -> PgConnection:
 
 
 def _mock_create_dependencies(monkeypatch, tmp_path, password: str):
+    """Perform the mock create dependencies operation."""
     conn = _connection(password)
     monkeypatch.setattr(
         postgres_backup,
@@ -94,6 +100,7 @@ def _mock_create_dependencies(monkeypatch, tmp_path, password: str):
     password_environment_values = []
 
     def run(command, **kwargs):
+        """Perform the run operation."""
         commands.append((command, kwargs))
         if kwargs["env"].get("PGPASSWORD"):
             password_environment_values.append(kwargs["env"]["PGPASSWORD"])
@@ -113,6 +120,7 @@ def _mock_create_dependencies(monkeypatch, tmp_path, password: str):
 def test_backup_creates_verified_manifest_without_exposing_credentials(
     monkeypatch, tmp_path
 ):
+    """Verify backup creates verified manifest without exposing credentials."""
     password = secrets.token_urlsafe(32)
     conn, commands, password_environment_values = _mock_create_dependencies(monkeypatch, tmp_path, password)
 
@@ -133,6 +141,7 @@ def test_backup_creates_verified_manifest_without_exposing_credentials(
 
 
 def test_backup_does_not_overwrite_existing_archive(monkeypatch, tmp_path):
+    """Verify backup does not overwrite existing archive."""
     password = secrets.token_urlsafe(32)
     _mock_create_dependencies(monkeypatch, tmp_path, password)
     existing, sidecar = _write_pair(tmp_path, created_at=FIXED_TIME)
@@ -152,12 +161,16 @@ def test_backup_does_not_overwrite_existing_archive(monkeypatch, tmp_path):
 
 
 def test_backup_creation_refuses_same_timestamp_and_uuid(monkeypatch, tmp_path):
+    """Verify backup creation refuses same timestamp and uuid."""
     password = secrets.token_urlsafe(32)
     _mock_create_dependencies(monkeypatch, tmp_path, password)
 
     class FixedDateTime(datetime):
+        """Represent FixedDateTime data and behavior."""
+
         @classmethod
         def now(cls, tz=None):
+            """Perform the now operation."""
             return cls(2026, 12, 29, 12, 0, tzinfo=tz)
 
     monkeypatch.setattr(postgres_backup, "datetime", FixedDateTime)
@@ -181,6 +194,7 @@ def test_backup_creation_refuses_same_timestamp_and_uuid(monkeypatch, tmp_path):
 
 
 def test_database_unavailable_fails_without_publishing_backup(monkeypatch, tmp_path):
+    """Verify database unavailable fails without publishing backup."""
     password = secrets.token_urlsafe(32)
     _conn, _commands, _passwords = _mock_create_dependencies(monkeypatch, tmp_path, password)
     monkeypatch.setattr(
@@ -201,6 +215,7 @@ def test_database_unavailable_fails_without_publishing_backup(monkeypatch, tmp_p
 def test_backup_requires_matching_postgresql_client_major(
     monkeypatch, tmp_path
 ):
+    """Verify backup requires matching postgresql client major."""
     password = secrets.token_urlsafe(32)
     _conn, _commands, _passwords = _mock_create_dependencies(
         monkeypatch, tmp_path, password
@@ -223,6 +238,7 @@ def test_backup_requires_matching_postgresql_client_major(
 
 
 def test_invalid_manifest_is_rejected(tmp_path):
+    """Verify invalid manifest is rejected."""
     archive = tmp_path / "invalid.dump"
     archive.write_bytes(b"not an accepted backup name")
 
@@ -231,6 +247,7 @@ def test_invalid_manifest_is_rejected(tmp_path):
 
 
 def test_checksum_mismatch_is_rejected_before_archive_listing(monkeypatch, tmp_path):
+    """Verify checksum mismatch is rejected before archive listing."""
     archive, _sidecar = _write_pair(tmp_path, created_at=FIXED_TIME)
     original = archive.read_bytes()
     archive.write_bytes(b"x" + original[1:])
@@ -245,6 +262,7 @@ def test_checksum_mismatch_is_rejected_before_archive_listing(monkeypatch, tmp_p
 
 
 def test_verify_command_checks_manifest_checksum_and_archive(monkeypatch, tmp_path, capsys):
+    """Verify verify command checks manifest checksum and archive."""
     _mock_archive_listing(monkeypatch)
     archive, _sidecar = _write_pair(tmp_path, created_at=FIXED_TIME)
 
@@ -255,11 +273,13 @@ def test_verify_command_checks_manifest_checksum_and_archive(monkeypatch, tmp_pa
 
 
 def test_corrupt_archive_fails_archive_listing(monkeypatch, tmp_path):
+    """Verify corrupt archive fails archive listing."""
     archive, _sidecar = _write_pair(
         tmp_path, created_at=FIXED_TIME, content=b"corrupt archive"
     )
 
     def reject_listing(command, **_kwargs):
+        """Perform the reject listing operation."""
         raise BackupError("pg_restore archive verification failed with exit code 1.")
 
     monkeypatch.setattr(postgres_backup_common, "find_pg_tool", lambda _name: "pg_restore")
@@ -272,6 +292,7 @@ def test_corrupt_archive_fails_archive_listing(monkeypatch, tmp_path):
 def test_retention_dry_run_reports_old_verified_backup_without_deleting(
     monkeypatch, tmp_path, capsys
 ):
+    """Verify retention dry run reports old verified backup without deleting."""
     _mock_archive_listing(monkeypatch)
     old_archive, old_sidecar = _write_pair(
         tmp_path, created_at=FIXED_TIME - timedelta(days=30), suffix="111111111111"
@@ -300,6 +321,7 @@ def test_retention_dry_run_reports_old_verified_backup_without_deleting(
 def test_retention_preserves_only_verified_backup_and_never_deletes_last(
     monkeypatch, tmp_path
 ):
+    """Verify retention preserves only verified backup and never deletes last."""
     _mock_archive_listing(monkeypatch)
     old_archive, old_sidecar = _write_pair(
         tmp_path, created_at=FIXED_TIME - timedelta(days=60), suffix="333333333333"
@@ -342,13 +364,17 @@ def test_retention_preserves_only_verified_backup_and_never_deletes_last(
 
 
 def test_retention_does_not_follow_symlink_entries(monkeypatch, tmp_path):
+    """Verify retention does not follow symlink entries."""
     class SymlinkEntry:
+        """Represent SymlinkEntry data and behavior."""
         name = "campusloop-testdb-20261229T120000000000Z-666666666666.dump.manifest.json"
 
         def is_symlink(self):
+            """Perform the is symlink operation."""
             return True
 
     class ScandirResult:
+        """Represent ScandirResult data and behavior."""
         def __enter__(self):
             return iter([SymlinkEntry()])
 
@@ -368,6 +394,7 @@ def test_retention_does_not_follow_symlink_entries(monkeypatch, tmp_path):
 def test_restore_refuses_production_environment_before_touching_target(
     monkeypatch, tmp_path
 ):
+    """Verify restore refuses production environment before touching target."""
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv(
         "RESTORE_DATABASE_URL",
@@ -388,6 +415,7 @@ def test_restore_refuses_production_environment_before_touching_target(
 
 
 def test_restore_refuses_mismatched_pg_restore_major(monkeypatch, tmp_path):
+    """Verify restore refuses mismatched pg restore major."""
     archive, _sidecar = _write_pair(tmp_path, created_at=FIXED_TIME)
     monkeypatch.setenv("APP_ENV", "testing")
     monkeypatch.setenv(
@@ -427,6 +455,7 @@ def test_restore_refuses_mismatched_pg_restore_major(monkeypatch, tmp_path):
 def test_restore_refuses_nonempty_target_without_running_restore(
     monkeypatch, tmp_path
 ):
+    """Verify restore refuses nonempty target without running restore."""
     archive, _sidecar = _write_pair(tmp_path, created_at=FIXED_TIME)
     target_url = "postgresql+asyncpg://user@127.0.0.1:5432/campusloop_backup_restore"
     source_url = "postgresql+asyncpg://user@127.0.0.1:5432/campusloop_backup_source"

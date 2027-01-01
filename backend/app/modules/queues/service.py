@@ -1,3 +1,5 @@
+"""Provide service application functionality."""
+
 from typing import Any
 
 from firebase_admin import firestore
@@ -11,18 +13,26 @@ CAMPUSES_COLLECTION = "campuses"
 
 
 class QueueNotFoundError(Exception):
+    """Represent QueueNotFoundError data and behavior."""
+
     pass
 
 
 class QueueCampusMismatchError(Exception):
+    """Represent QueueCampusMismatchError data and behavior."""
+
     pass
 
 
 class CampusNotFoundError(Exception):
+    """Represent CampusNotFoundError data and behavior."""
+
     pass
 
 
 class CampusInactiveError(Exception):
+    """Represent CampusInactiveError data and behavior."""
+
     pass
 
 
@@ -58,9 +68,7 @@ def create_queue(
         "campusId": campus_id,
         "name": queue_data["name"],
         "description": queue_data.get("description"),
-        "estimatedServiceMinutes": queue_data.get(
-            "estimated_service_minutes", 5
-        ),
+        "estimatedServiceMinutes": queue_data.get("estimated_service_minutes", 5),
         "maxCapacity": queue_data.get("max_capacity"),
         "isActive": True,
         "isPaused": False,
@@ -72,6 +80,7 @@ def create_queue(
 
     @firestore.transactional
     def create_transaction(transaction):
+        """Create transaction."""
         campus_snapshot = campus_ref.get(transaction=transaction)
 
         if not campus_snapshot.exists:
@@ -112,11 +121,7 @@ def list_queues(
 ) -> list[dict[str, Any]]:
     """List queues with optional campus and active-status filters."""
 
-    if (
-        isinstance(limit, bool)
-        or not isinstance(limit, int)
-        or not 1 <= limit <= 100
-    ):
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("Queue limit must be between 1 and 100.")
 
     db = get_firestore_client()
@@ -141,10 +146,7 @@ def list_queues(
 
     snapshots = query.limit(limit).stream()
 
-    return [
-        serialize_queue(snapshot.id, snapshot.to_dict())
-        for snapshot in snapshots
-    ]
+    return [serialize_queue(snapshot.id, snapshot.to_dict()) for snapshot in snapshots]
 
 
 def update_queue(
@@ -168,25 +170,20 @@ def update_queue(
         "is_active": "isActive",
     }
 
-    payload = {
-        field_mapping[key]: value
-        for key, value in update_data.items()
-    }
+    payload = {field_mapping[key]: value for key, value in update_data.items()}
     payload["updatedAt"] = firestore.SERVER_TIMESTAMP
 
     transaction = db.transaction()
 
     @firestore.transactional
     def update_transaction(transaction):
+        """Update transaction."""
         snapshot = queue_ref.get(transaction=transaction)
 
         if not snapshot.exists:
             raise QueueNotFoundError("Queue does not exist.")
 
-        if (
-            campus_id is not None
-            and snapshot.to_dict().get("campusId") != campus_id
-        ):
+        if campus_id is not None and snapshot.to_dict().get("campusId") != campus_id:
             raise QueueCampusMismatchError("Queue belongs to another campus.")
 
         transaction.update(queue_ref, payload)
@@ -218,15 +215,13 @@ def set_queue_paused(
 
     @firestore.transactional
     def pause_transaction(transaction):
+        """Perform the pause transaction operation."""
         snapshot = queue_ref.get(transaction=transaction)
 
         if not snapshot.exists:
             raise QueueNotFoundError("Queue does not exist.")
 
-        if (
-            campus_id is not None
-            and snapshot.to_dict().get("campusId") != campus_id
-        ):
+        if campus_id is not None and snapshot.to_dict().get("campusId") != campus_id:
             raise QueueCampusMismatchError("Queue belongs to another campus.")
 
         transaction.update(

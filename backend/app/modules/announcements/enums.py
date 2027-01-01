@@ -1,7 +1,11 @@
-﻿from enum import Enum
+"""Provide enums application functionality."""
+
+from enum import Enum
 
 
 class AudienceRole(str, Enum):
+    """Represent AudienceRole data and behavior."""
+
     STUDENT = "STUDENT"
     FACULTY = "FACULTY"
     STAFF = "STAFF"
@@ -9,6 +13,8 @@ class AudienceRole(str, Enum):
 
 
 class AnnouncementPriority(str, Enum):
+    """Represent AnnouncementPriority data and behavior."""
+
     LOW = "LOW"
     NORMAL = "NORMAL"
     HIGH = "HIGH"
@@ -16,12 +22,16 @@ class AnnouncementPriority(str, Enum):
 
 
 class AnnouncementStatus(str, Enum):
+    """Represent AnnouncementStatus data and behavior."""
+
     DRAFT = "DRAFT"
     PUBLISHED = "PUBLISHED"
     ARCHIVED = "ARCHIVED"
 
 
 class AnnouncementCategory(str, Enum):
+    """Represent AnnouncementCategory data and behavior."""
+
     GENERAL = "GENERAL"
     ACADEMIC = "ACADEMIC"
     EXAMINATION = "EXAMINATION"

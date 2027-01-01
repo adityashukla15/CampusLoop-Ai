@@ -1,3 +1,5 @@
+"""Provide events application functionality."""
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.rate_limit import (
@@ -60,6 +62,7 @@ MANAGER_DEPENDENCY = require_roles(
 
 
 def _not_found(message: str = "Event does not exist.") -> None:
+    """Perform the not found operation."""
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
         detail={"code": "EVENT_NOT_FOUND", "message": message},
@@ -67,6 +70,7 @@ def _not_found(message: str = "Event does not exist.") -> None:
 
 
 def _map_event_error(exc: Exception, *, hide_campus_mismatch: bool = True):
+    """Perform the map event error operation."""
     if isinstance(exc, EventNotFoundError):
         _not_found(str(exc))
 
@@ -136,6 +140,7 @@ def create_new_event(
     payload: EventCreate,
     campus_user: dict = Depends(MANAGER_DEPENDENCY),
 ):
+    """Create new event."""
     try:
         return create_event(campus_user, payload)
     except (
@@ -151,6 +156,7 @@ def get_campus_events(
     start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return campus events."""
     try:
         if start_after is None:
             return list_events(campus_user, limit=limit)
@@ -172,6 +178,7 @@ def retrieve_event(
     event_id: str,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Perform the retrieve event operation."""
     try:
         event = get_event(event_id, campus_user)
     except (
@@ -207,6 +214,7 @@ def update_existing_event(
     payload: EventUpdate,
     campus_user: dict = Depends(MANAGER_DEPENDENCY),
 ):
+    """Update existing event."""
     try:
         return update_event(
             event_id,
@@ -232,6 +240,7 @@ def publish_existing_event(
     event_id: str,
     campus_user: dict = Depends(MANAGER_DEPENDENCY),
 ):
+    """Perform the publish existing event operation."""
     try:
         return publish_event(event_id, campus_user)
     except (
@@ -253,6 +262,7 @@ def cancel_existing_event(
     event_id: str,
     campus_user: dict = Depends(MANAGER_DEPENDENCY),
 ):
+    """Perform the cancel existing event operation."""
     try:
         return cancel_event(event_id, campus_user)
     except (
@@ -274,6 +284,7 @@ def complete_existing_event(
     event_id: str,
     campus_user: dict = Depends(MANAGER_DEPENDENCY),
 ):
+    """Perform the complete existing event operation."""
     try:
         return complete_event(event_id, campus_user)
     except (
@@ -295,6 +306,7 @@ def reconcile_existing_event_registration_count(
     event_id: str,
     campus_user: dict = Depends(require_roles(UserRole.ADMIN)),
 ):
+    """Perform the reconcile existing event registration count operation."""
     try:
         return reconcile_event_registration_count(
             event_id,
@@ -319,6 +331,7 @@ def register_current_user(
     event_id: str,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Perform the register current user operation."""
     try:
         return register_for_event(event_id, campus_user)
     except (
@@ -343,6 +356,7 @@ def cancel_current_registration(
     event_id: str,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Perform the cancel current registration operation."""
     try:
         return cancel_event_registration(event_id, campus_user)
     except (
@@ -365,6 +379,7 @@ def get_current_registration(
     event_id: str,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return current registration."""
     try:
         return get_event_registration_status(event_id, campus_user)
     except (
@@ -386,6 +401,7 @@ def get_event_attendees(
     start_after: str | None = Query(default=None, min_length=1, max_length=128),
     campus_user: dict = Depends(MANAGER_DEPENDENCY),
 ):
+    """Return event attendees."""
     try:
         if start_after is None:
             return list_event_attendees(

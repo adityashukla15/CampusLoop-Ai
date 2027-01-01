@@ -1,4 +1,6 @@
-﻿from unittest.mock import patch
+"""Provide test queue insights service functionality and tests."""
+
+from unittest.mock import patch
 
 import pytest
 
@@ -18,6 +20,7 @@ def make_analytics(
     average_service_seconds=300,
     completion_rate_percent=100.0,
 ):
+    """Perform the make analytics operation."""
     return {
         "queue_id": "queue-123",
         "campus_id": "campus-123",
@@ -48,6 +51,7 @@ def make_analytics(
 
 
 def test_get_peak_hour_returns_busiest_hour():
+    """Verify get peak hour returns busiest hour."""
     distribution = [0] * 24
     distribution[10] = 3
     distribution[14] = 5
@@ -56,6 +60,7 @@ def test_get_peak_hour_returns_busiest_hour():
 
 
 def test_get_peak_hour_returns_first_hour_on_tie():
+    """Verify get peak hour returns first hour on tie."""
     distribution = [0] * 24
     distribution[8] = 4
     distribution[12] = 4
@@ -64,16 +69,19 @@ def test_get_peak_hour_returns_first_hour_on_tie():
 
 
 def test_get_peak_hour_returns_none_for_empty_distribution():
+    """Verify get peak hour returns none for empty distribution."""
     assert _get_peak_hour([0] * 24) == (None, 0)
 
 
 def test_recommendations_are_empty_without_entries():
+    """Verify recommendations are empty without entries."""
     analytics = make_analytics(total_entries=0)
 
     assert _build_recommendations(analytics) == []
 
 
 def test_recommendations_include_high_wait_service_and_completion():
+    """Verify recommendations include high wait service and completion."""
     distribution = [0] * 24
     distribution[11] = 4
 
@@ -94,6 +102,7 @@ def test_recommendations_include_high_wait_service_and_completion():
 
 
 def test_get_queue_insights_returns_peak_and_recommendations():
+    """Verify get queue insights returns peak and recommendations."""
     analytics = make_analytics()
     analytics["hourly_distribution"][13] = 2
 
@@ -111,9 +120,8 @@ def test_get_queue_insights_returns_peak_and_recommendations():
 
 @pytest.mark.parametrize("days", [0, 91, -1, True, 7.5, "7"])
 def test_get_queue_insights_rejects_invalid_period(days):
-    with patch(
-        "app.modules.queues.insights_service.get_queue_analytics"
-    ) as analytics:
+    """Verify get queue insights rejects invalid period."""
+    with patch("app.modules.queues.insights_service.get_queue_analytics") as analytics:
         with pytest.raises((TypeError, ValueError)):
             get_queue_insights("queue-123", "campus-123", days)
 
@@ -121,6 +129,7 @@ def test_get_queue_insights_rejects_invalid_period(days):
 
 
 def test_campus_insights_aggregates_queues_and_finds_busiest():
+    """Verify campus insights aggregates queues and finds busiest."""
     first = make_analytics(
         total_entries=3,
         completed_count=3,
@@ -170,6 +179,7 @@ def test_campus_insights_aggregates_queues_and_finds_busiest():
 
 
 def test_campus_insights_handles_no_queues():
+    """Verify campus insights handles no queues."""
     with patch(
         "app.modules.queues.insights_service.list_queues",
         return_value=[],
@@ -186,9 +196,8 @@ def test_campus_insights_handles_no_queues():
 
 @pytest.mark.parametrize("days", [0, 91, -1, True, 7.5, "7"])
 def test_campus_insights_rejects_invalid_period(days):
-    with patch(
-        "app.modules.queues.insights_service.list_queues"
-    ) as queues:
+    """Verify campus insights rejects invalid period."""
+    with patch("app.modules.queues.insights_service.list_queues") as queues:
         with pytest.raises((TypeError, ValueError)):
             get_campus_queue_insights("campus-123", days)
 

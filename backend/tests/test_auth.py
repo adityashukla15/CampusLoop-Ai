@@ -1,4 +1,6 @@
-﻿from unittest.mock import patch
+"""Provide test auth functionality and tests."""
+
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -10,6 +12,7 @@ client = TestClient(app)
 
 
 def test_missing_token():
+    """Verify missing token."""
     response = client.get("/api/v1/auth/me")
 
     assert response.status_code == 401
@@ -17,14 +20,18 @@ def test_missing_token():
 
 
 def test_invalid_token():
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        side_effect=security.auth.InvalidIdTokenError("Invalid token"),
+    """Verify invalid token."""
+    with (
+        patch.object(
+            security,
+            "get_firebase_app",
+            return_value=object(),
+        ),
+        patch.object(
+            security.auth,
+            "verify_id_token",
+            side_effect=security.auth.InvalidIdTokenError("Invalid token"),
+        ),
     ):
         response = client.get(
             "/api/v1/auth/me",
@@ -36,20 +43,24 @@ def test_invalid_token():
 
 
 def test_valid_token_get_me():
+    """Verify valid token get me."""
     claims = {
         "uid": "test-user-123",
         "email": "test@example.com",
         "email_verified": True,
     }
 
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        return_value=claims,
+    with (
+        patch.object(
+            security,
+            "get_firebase_app",
+            return_value=object(),
+        ),
+        patch.object(
+            security.auth,
+            "verify_id_token",
+            return_value=claims,
+        ),
     ):
         response = client.get(
             "/api/v1/auth/me",
@@ -66,20 +77,24 @@ def test_valid_token_get_me():
 
 
 def test_valid_token_verify_endpoint():
+    """Verify valid token verify endpoint."""
     claims = {
         "uid": "test-user-123",
         "email": "test@example.com",
         "email_verified": True,
     }
 
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        return_value=claims,
+    with (
+        patch.object(
+            security,
+            "get_firebase_app",
+            return_value=object(),
+        ),
+        patch.object(
+            security.auth,
+            "verify_id_token",
+            return_value=claims,
+        ),
     ):
         response = client.post(
             "/api/v1/auth/verify",
@@ -92,16 +107,20 @@ def test_valid_token_verify_endpoint():
 
 
 def test_expired_token():
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        side_effect=security.auth.ExpiredIdTokenError(
-            "Token expired",
-            None,
+    """Verify expired token."""
+    with (
+        patch.object(
+            security,
+            "get_firebase_app",
+            return_value=object(),
+        ),
+        patch.object(
+            security.auth,
+            "verify_id_token",
+            side_effect=security.auth.ExpiredIdTokenError(
+                "Token expired",
+                None,
+            ),
         ),
     ):
         response = client.get(
@@ -114,14 +133,18 @@ def test_expired_token():
 
 
 def test_revoked_token():
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        side_effect=security.auth.RevokedIdTokenError("Token revoked"),
+    """Verify revoked token."""
+    with (
+        patch.object(
+            security,
+            "get_firebase_app",
+            return_value=object(),
+        ),
+        patch.object(
+            security.auth,
+            "verify_id_token",
+            side_effect=security.auth.RevokedIdTokenError("Token revoked"),
+        ),
     ):
         response = client.get(
             "/api/v1/auth/me",
@@ -133,14 +156,18 @@ def test_revoked_token():
 
 
 def test_disabled_user():
-    with patch.object(
-        security,
-        "get_firebase_app",
-        return_value=object(),
-    ), patch.object(
-        security.auth,
-        "verify_id_token",
-        side_effect=security.auth.UserDisabledError("User disabled"),
+    """Verify disabled user."""
+    with (
+        patch.object(
+            security,
+            "get_firebase_app",
+            return_value=object(),
+        ),
+        patch.object(
+            security.auth,
+            "verify_id_token",
+            side_effect=security.auth.UserDisabledError("User disabled"),
+        ),
     ):
         response = client.get(
             "/api/v1/auth/me",
@@ -152,6 +179,7 @@ def test_disabled_user():
 
 
 def test_health_endpoint_is_public():
+    """Verify health endpoint is public."""
     response = client.get("/api/v1/health")
 
     assert response.status_code == 200

@@ -1,3 +1,5 @@
+"""Lost-and-found API routes and claim workflows."""
+
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile
@@ -77,32 +79,41 @@ MAX_MATCH_RESULTS = 100
 
 
 def get_campus_id(campus_user: dict) -> str:
+    """Return campus id."""
     campus_id = campus_user["profile"].get("campusId")
     if not campus_id:
         raise HTTPException(
             status_code=403,
-            detail={"code": "CAMPUS_NOT_ASSIGNED", "message": "Campus is not assigned to this profile."},
+            detail={
+                "code": "CAMPUS_NOT_ASSIGNED",
+                "message": "Campus is not assigned to this profile.",
+            },
         )
     return campus_id
 
 
 def uid(campus_user: dict) -> str:
+    """Perform the uid operation."""
     return campus_user["firebase_user"]["uid"]
 
 
 def role(campus_user: dict) -> str:
+    """Perform the role operation."""
     return campus_user["profile"].get("role")
 
 
 def notify(user_id: str, event_key: str, title: str, body: str, report_id: str) -> None:
-    create_notification_safely(NotificationCreate(
-        user_id=user_id,
-        type=NotificationType.SYSTEM,
-        title=title,
-        body=body,
-        event_key=event_key,
-        data={"reportId": report_id},
-    ))
+    """Perform the notify operation."""
+    create_notification_safely(
+        NotificationCreate(
+            user_id=user_id,
+            type=NotificationType.SYSTEM,
+            title=title,
+            body=body,
+            event_key=event_key,
+            data={"reportId": report_id},
+        )
+    )
 
 
 @router.post(
@@ -115,6 +126,7 @@ def create_lost_found_report(
     payload: ReportCreate,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Create lost found report."""
     campus_id = get_campus_id(campus_user)
     try:
         return create_report(uid(campus_user), campus_id, payload.model_dump())
@@ -138,6 +150,7 @@ def list_lost_found_reports(
     start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """List lost found reports."""
     campus_id = get_campus_id(campus_user)
     try:
         options = dict(
@@ -167,6 +180,7 @@ def get_my_reports(
     start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return my reports."""
     try:
         if start_after is None:
             return list_my_reports(
@@ -188,7 +202,10 @@ def get_my_reports(
 
 
 @router.get("/reports/{report_id}", response_model=ReportResponse)
-def retrieve_report(report_id: str, campus_user: dict = Depends(get_active_campus_user)):
+def retrieve_report(
+    report_id: str, campus_user: dict = Depends(get_active_campus_user)
+):
+    """Perform the retrieve report operation."""
     try:
         report = get_report(report_id, get_campus_id(campus_user))
     except ReportCampusMismatchError as exc:
@@ -197,7 +214,10 @@ def retrieve_report(report_id: str, campus_user: dict = Depends(get_active_campu
             detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
         ) from exc
     if report is None:
-        raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": "Report does not exist."})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "REPORT_NOT_FOUND", "message": "Report does not exist."},
+        )
     return report
 
 
@@ -206,7 +226,12 @@ def retrieve_report(report_id: str, campus_user: dict = Depends(get_active_campu
     response_model=ReportResponse,
     dependencies=[Depends(write_rate_limit)],
 )
-def patch_report(report_id: str, payload: ReportUpdate, campus_user: dict = Depends(get_active_campus_user)):
+def patch_report(
+    report_id: str,
+    payload: ReportUpdate,
+    campus_user: dict = Depends(get_active_campus_user),
+):
+    """Perform the patch report operation."""
     try:
         return update_report(
             report_id,
@@ -243,9 +268,18 @@ def patch_report(report_id: str, payload: ReportUpdate, campus_user: dict = Depe
     dependencies=[Depends(write_rate_limit)],
 )
 def delete_report(report_id: str, campus_user: dict = Depends(get_active_campus_user)):
+    """Delete report."""
     try:
-        report = close_report(report_id, get_campus_id(campus_user), uid(campus_user), role(campus_user))
-        notify(report["reporter_uid"], f"lost-found-report-resolved:{report_id}", "Report resolved", "A lost and found report was resolved.", report_id)
+        report = close_report(
+            report_id, get_campus_id(campus_user), uid(campus_user), role(campus_user)
+        )
+        notify(
+            report["reporter_uid"],
+            f"lost-found-report-resolved:{report_id}",
+            "Report resolved",
+            "A lost and found report was resolved.",
+            report_id,
+        )
         return report
     except ReportNotFoundError as exc:
         raise HTTPException(
@@ -280,6 +314,7 @@ async def upload_report_image_endpoint(
     file: UploadFile,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Perform the upload report image endpoint operation."""
     try:
         report = get_report(report_id, get_campus_id(campus_user))
     except ReportCampusMismatchError as exc:
@@ -288,9 +323,21 @@ async def upload_report_image_endpoint(
             detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
         ) from exc
     if report is None:
-        raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": "Report does not exist."})
-    if report["reporter_uid"] != uid(campus_user) and role(campus_user) not in (UserRole.STAFF.value, UserRole.ADMIN.value):
-        raise HTTPException(status_code=403, detail={"code": "REPORT_NOT_OWNED", "message": "You cannot add images to another user's report."})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "REPORT_NOT_FOUND", "message": "Report does not exist."},
+        )
+    if report["reporter_uid"] != uid(campus_user) and role(campus_user) not in (
+        UserRole.STAFF.value,
+        UserRole.ADMIN.value,
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "REPORT_NOT_OWNED",
+                "message": "You cannot add images to another user's report.",
+            },
+        )
     content = bytearray()
     try:
         while True:
@@ -301,7 +348,10 @@ async def upload_report_image_endpoint(
             if len(content) > MAX_UPLOAD_BYTES:
                 raise HTTPException(
                     status_code=413,
-                    detail={"code": "IMAGE_TOO_LARGE", "message": "Image exceeds the 5 MB size limit."},
+                    detail={
+                        "code": "IMAGE_TOO_LARGE",
+                        "message": "Image exceeds the 5 MB size limit.",
+                    },
                 )
     finally:
         await file.close()
@@ -367,6 +417,7 @@ async def upload_report_image_endpoint(
     response_model=PublicImageListResponse,
 )
 def list_images(report_id: str, campus_user: dict = Depends(get_active_campus_user)):
+    """List images."""
     try:
         return {"items": list_report_images(report_id, get_campus_id(campus_user))}
     except FileNotFoundError as exc:
@@ -382,7 +433,10 @@ def list_images(report_id: str, campus_user: dict = Depends(get_active_campus_us
     except ImageKitFileNotFoundError as exc:
         raise HTTPException(
             status_code=404,
-            detail={"code": "IMAGE_NOT_FOUND", "message": "A report image is no longer available."},
+            detail={
+                "code": "IMAGE_NOT_FOUND",
+                "message": "A report image is no longer available.",
+            },
         ) from exc
     except ImageKitConfigurationError as exc:
         raise HTTPException(
@@ -403,7 +457,10 @@ def list_images(report_id: str, campus_user: dict = Depends(get_active_campus_us
     "/reports/{report_id}/images/{image_id}",
     dependencies=[Depends(upload_rate_limit)],
 )
-def delete_image(report_id: str, image_id: str, campus_user: dict = Depends(get_active_campus_user)):
+def delete_image(
+    report_id: str, image_id: str, campus_user: dict = Depends(get_active_campus_user)
+):
+    """Delete image."""
     try:
         report = get_report(report_id, get_campus_id(campus_user))
     except ReportCampusMismatchError as exc:
@@ -412,9 +469,21 @@ def delete_image(report_id: str, image_id: str, campus_user: dict = Depends(get_
             detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
         ) from exc
     if report is None:
-        raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": "Report does not exist."})
-    if report["reporter_uid"] != uid(campus_user) and role(campus_user) not in (UserRole.STAFF.value, UserRole.ADMIN.value):
-        raise HTTPException(status_code=403, detail={"code": "REPORT_NOT_OWNED", "message": "You cannot delete images from another user's report."})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "REPORT_NOT_FOUND", "message": "Report does not exist."},
+        )
+    if report["reporter_uid"] != uid(campus_user) and role(campus_user) not in (
+        UserRole.STAFF.value,
+        UserRole.ADMIN.value,
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "REPORT_NOT_OWNED",
+                "message": "You cannot delete images from another user's report.",
+            },
+        )
     try:
         delete_report_image(
             report_id,
@@ -446,6 +515,7 @@ def get_matches(
     response: Response,
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return matches."""
     campus_id = get_campus_id(campus_user)
     try:
         source = get_report(report_id, campus_id)
@@ -455,10 +525,18 @@ def get_matches(
             detail={"code": "CAMPUS_MISMATCH", "message": str(exc)},
         ) from exc
     if source is None:
-        raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND", "message": "Report does not exist."})
-    opposite = ReportType.FOUND.value if source["report_type"] == ReportType.LOST.value else ReportType.LOST.value
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "REPORT_NOT_FOUND", "message": "Report does not exist."},
+        )
+    opposite = (
+        ReportType.FOUND.value
+        if source["report_type"] == ReportType.LOST.value
+        else ReportType.LOST.value
+    )
 
     def notify_match(match: dict, candidate: dict) -> None:
+        """Perform the notify match operation."""
         if match["confidence_score"] < 0.75:
             return
         if source["reporter_uid"] != candidate["reporter_uid"]:
@@ -485,7 +563,7 @@ def get_matches(
     )
     response.headers["X-Matches-Truncated"] = str(
         len(ranked_matches) > MAX_MATCH_RESULTS
-    ).lower(    )
+    ).lower()
     matches = ranked_matches[:MAX_MATCH_RESULTS]
     return matches
 
@@ -496,11 +574,27 @@ def get_matches(
     status_code=201,
     dependencies=[Depends(write_rate_limit)],
 )
-def create_claim(report_id: str, payload: ClaimCreate, campus_user: dict = Depends(get_active_campus_user)):
+def create_claim(
+    report_id: str,
+    payload: ClaimCreate,
+    campus_user: dict = Depends(get_active_campus_user),
+):
+    """Create claim."""
     try:
-        claim = submit_claim(report_id, uid(campus_user), get_campus_id(campus_user), payload.model_dump())
+        claim = submit_claim(
+            report_id,
+            uid(campus_user),
+            get_campus_id(campus_user),
+            payload.model_dump(),
+        )
         report = get_report(report_id, get_campus_id(campus_user))
-        notify(report["reporter_uid"], f"lost-found-claim:{claim['id']}", "New ownership claim", "A claim was submitted for your report.", report_id)
+        notify(
+            report["reporter_uid"],
+            f"lost-found-claim:{claim['id']}",
+            "New ownership claim",
+            "A claim was submitted for your report.",
+            report_id,
+        )
         return claim
     except ReportNotFoundError as exc:
         raise HTTPException(
@@ -531,6 +625,7 @@ def get_report_claims(
     start_after: str | None = Query(default=None, min_length=1, max_length=1500),
     campus_user: dict = Depends(get_active_campus_user),
 ):
+    """Return report claims."""
     try:
         if limit == 50 and start_after is None:
             return list_claims(
@@ -571,6 +666,7 @@ def get_report_claims(
 
 @router.get("/claims/{claim_id}", response_model=ClaimResponse)
 def retrieve_claim(claim_id: str, campus_user: dict = Depends(get_active_campus_user)):
+    """Perform the retrieve claim operation."""
     try:
         claim = get_claim(
             claim_id,
@@ -589,7 +685,10 @@ def retrieve_claim(claim_id: str, campus_user: dict = Depends(get_active_campus_
             detail={"code": "CLAIM_ACCESS_FORBIDDEN", "message": str(exc)},
         ) from exc
     if claim is None:
-        raise HTTPException(status_code=404, detail={"code": "CLAIM_NOT_FOUND", "message": "Claim does not exist."})
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "CLAIM_NOT_FOUND", "message": "Claim does not exist."},
+        )
     return claim
 
 
@@ -598,7 +697,12 @@ def retrieve_claim(claim_id: str, campus_user: dict = Depends(get_active_campus_
     response_model=ClaimResponse,
     dependencies=[Depends(write_rate_limit)],
 )
-def review_lost_found_claim(claim_id: str, payload: ClaimReview, campus_user: dict = Depends(get_active_campus_user)):
+def review_lost_found_claim(
+    claim_id: str,
+    payload: ClaimReview,
+    campus_user: dict = Depends(get_active_campus_user),
+):
+    """Perform the review lost found claim operation."""
     try:
         claim = review_claim(
             claim_id,
@@ -608,17 +712,30 @@ def review_lost_found_claim(claim_id: str, payload: ClaimReview, campus_user: di
             payload.model_dump(),
         )
         decision = claim["status"]
-        notify(claim["claimant_uid"], f"lost-found-claim-{decision.lower()}:{claim_id}", f"Claim {decision.lower()}", f"Your lost and found claim was {decision.lower()}.", claim["report_id"])
+        notify(
+            claim["claimant_uid"],
+            f"lost-found-claim-{decision.lower()}:{claim_id}",
+            f"Claim {decision.lower()}",
+            f"Your lost and found claim was {decision.lower()}.",
+            claim["report_id"],
+        )
         report = get_report(claim["report_id"], get_campus_id(campus_user))
         if report is not None and report["reporter_uid"] != claim["claimant_uid"]:
-            notify(report["reporter_uid"], f"lost-found-claim-{decision.lower()}-owner:{claim_id}", f"Claim {decision.lower()}", f"A claim for your report was {decision.lower()}.", claim["report_id"])
+            notify(
+                report["reporter_uid"],
+                f"lost-found-claim-{decision.lower()}-owner:{claim_id}",
+                f"Claim {decision.lower()}",
+                f"A claim for your report was {decision.lower()}.",
+                claim["report_id"],
+            )
         for competing_uid in claim.pop("_competing_claimant_uids", []):
             if decision == "APPROVED":
                 notify(
                     competing_uid,
                     f"lost-found-claim-rejected-competing:{claim_id}:{competing_uid}",
                     "Claim rejected",
-                    "Your competing lost and found claim was rejected after another claim was approved.",
+                    "Your competing lost and found claim was rejected "
+                    "after another claim was approved.",
                     claim["report_id"],
                 )
         return claim
@@ -660,7 +777,10 @@ def review_lost_found_claim(claim_id: str, payload: ClaimReview, campus_user: di
     response_model=ClaimResponse,
     dependencies=[Depends(write_rate_limit)],
 )
-def cancel_lost_found_claim(claim_id: str, campus_user: dict = Depends(get_active_campus_user)):
+def cancel_lost_found_claim(
+    claim_id: str, campus_user: dict = Depends(get_active_campus_user)
+):
+    """Perform the cancel lost found claim operation."""
     try:
         claim = cancel_claim(
             claim_id,
@@ -668,10 +788,22 @@ def cancel_lost_found_claim(claim_id: str, campus_user: dict = Depends(get_activ
             role(campus_user),
             get_campus_id(campus_user),
         )
-        notify(claim["claimant_uid"], f"lost-found-claim-cancelled:{claim_id}", "Claim cancelled", "A lost and found claim was cancelled.", claim["report_id"])
+        notify(
+            claim["claimant_uid"],
+            f"lost-found-claim-cancelled:{claim_id}",
+            "Claim cancelled",
+            "A lost and found claim was cancelled.",
+            claim["report_id"],
+        )
         report = get_report(claim["report_id"], get_campus_id(campus_user))
         if report is not None and report["reporter_uid"] != claim["claimant_uid"]:
-            notify(report["reporter_uid"], f"lost-found-claim-cancelled-owner:{claim_id}", "Claim cancelled", "A claim for your report was cancelled.", claim["report_id"])
+            notify(
+                report["reporter_uid"],
+                f"lost-found-claim-cancelled-owner:{claim_id}",
+                "Claim cancelled",
+                "A claim for your report was cancelled.",
+                claim["report_id"],
+            )
         return claim
     except ClaimNotFoundError as exc:
         raise HTTPException(

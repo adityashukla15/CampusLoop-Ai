@@ -1,4 +1,6 @@
-﻿from math import sqrt
+"""Provide evaluation application functionality."""
+
+from math import sqrt
 
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
@@ -26,16 +28,10 @@ def evaluate_wait_time_model(
 
     predictions = model.predict(test_features)
 
-    ml_mae = float(
-        mean_absolute_error(actual_wait_seconds, predictions)
-    )
-    ml_rmse = float(
-        sqrt(mean_squared_error(actual_wait_seconds, predictions))
-    )
+    ml_mae = float(mean_absolute_error(actual_wait_seconds, predictions))
+    ml_rmse = float(sqrt(mean_squared_error(actual_wait_seconds, predictions)))
 
-    baseline_mae = float(
-        mean_absolute_error(actual_wait_seconds, baseline_predictions)
-    )
+    baseline_mae = float(mean_absolute_error(actual_wait_seconds, baseline_predictions))
 
     r2 = (
         float(r2_score(actual_wait_seconds, predictions))

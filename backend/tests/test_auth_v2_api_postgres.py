@@ -1,3 +1,5 @@
+"""Provide test auth v2 api postgres functionality and tests."""
+
 import asyncio
 import os
 from datetime import datetime, timedelta, timezone
@@ -24,8 +26,10 @@ pytestmark = pytest.mark.skipif(
     reason="Set RUN_AUTH_V2_TESTS=1 for disposable PostgreSQL auth-v2 tests.",
 )
 
+
 @pytest.fixture
 def client():
+    """Perform the client operation."""
     names = (
         "AUTH_V2_ENABLED",
         "AUTH_V2_COOKIE_SECURE",
@@ -48,6 +52,7 @@ def client():
 
 
 def test_register_login_profile_and_duplicate_email(client):
+    """Verify register login profile and duplicate email."""
     email = f"api-{uuid4().hex}@example.com"
 
     registered = client.post(
@@ -69,26 +74,35 @@ def test_register_login_profile_and_duplicate_email(client):
     assert registered.headers["access-control-allow-origin"] == "http://localhost:5173"
     assert registered.headers["access-control-allow-credentials"] == "true"
 
-    duplicate = client.post("/api/v1/auth-v2/register", json={
-        "name": "Duplicate Student",
-        "email": email,
-        "password": "Another-Password-123",
-        "password_confirmation": "Another-Password-123",
-    })
+    duplicate = client.post(
+        "/api/v1/auth-v2/register",
+        json={
+            "name": "Duplicate Student",
+            "email": email,
+            "password": "Another-Password-123",
+            "password_confirmation": "Another-Password-123",
+        },
+    )
     assert duplicate.status_code == 409
     assert duplicate.json()["detail"]["code"] == "EMAIL_ALREADY_EXISTS"
 
-    failed = client.post("/api/v1/auth-v2/login", json={
-        "email": email,
-        "password": "Wrong-Password-123",
-    })
+    failed = client.post(
+        "/api/v1/auth-v2/login",
+        json={
+            "email": email,
+            "password": "Wrong-Password-123",
+        },
+    )
     assert failed.status_code == 401
     assert failed.json()["detail"]["code"] == "INVALID_CREDENTIALS"
 
-    logged_in = client.post("/api/v1/auth-v2/login", json={
-        "email": email,
-        "password": "Strong-Password-123",
-    })
+    logged_in = client.post(
+        "/api/v1/auth-v2/login",
+        json={
+            "email": email,
+            "password": "Strong-Password-123",
+        },
+    )
     assert logged_in.status_code == 200
 
     profile = client.get(
@@ -107,19 +121,27 @@ def test_register_login_profile_and_duplicate_email(client):
 
 
 def test_profile_update_rbac_and_refresh_cookies(client):
+    """Verify profile update rbac and refresh cookies."""
     email = f"rbac-{uuid4().hex}@example.com"
-    registered = client.post("/api/v1/auth-v2/register", json={
-        "name": "RBAC Student",
-        "email": email,
-        "password": "Strong-Password-123",
-        "password_confirmation": "Strong-Password-123",
-    })
+    registered = client.post(
+        "/api/v1/auth-v2/register",
+        json={
+            "name": "RBAC Student",
+            "email": email,
+            "password": "Strong-Password-123",
+            "password_confirmation": "Strong-Password-123",
+        },
+    )
     token = registered.json()["access_token"]
 
     updated = client.patch(
         "/api/v1/auth-v2/profile",
         headers={"Authorization": f"Bearer {token}"},
-        json={"display_name": "Updated Student", "department": "Computer Science", "year": 3},
+        json={
+            "display_name": "Updated Student",
+            "department": "Computer Science",
+            "year": 3,
+        },
     )
     assert updated.status_code == 200
     assert updated.json()["display_name"] == "Updated Student"
@@ -148,6 +170,7 @@ def test_profile_update_rbac_and_refresh_cookies(client):
 
 
 def test_refresh_without_refresh_cookie_returns_unauthorized(client):
+    """Verify refresh without refresh cookie returns unauthorized."""
     csrf = "valid-csrf-token"
     client.cookies.set(settings.AUTH_V2_CSRF_COOKIE_NAME, csrf, path="/")
 
@@ -161,20 +184,26 @@ def test_refresh_without_refresh_cookie_returns_unauthorized(client):
 
 
 def test_refresh_rejects_missing_csrf_and_password_reset_is_explicit(client):
+    """Verify refresh rejects missing csrf and password reset is explicit."""
     email = f"csrf-{uuid4().hex}@example.com"
-    registered = client.post("/api/v1/auth-v2/register", json={
-        "name": "CSRF Student",
-        "email": email,
-        "password": "Strong-Password-123",
-        "password_confirmation": "Strong-Password-123",
-    })
+    registered = client.post(
+        "/api/v1/auth-v2/register",
+        json={
+            "name": "CSRF Student",
+            "email": email,
+            "password": "Strong-Password-123",
+            "password_confirmation": "Strong-Password-123",
+        },
+    )
     assert registered.status_code == 201
 
     rejected = client.post("/api/v1/auth-v2/refresh")
     assert rejected.status_code == 403
     assert rejected.json()["detail"]["code"] == "CSRF_TOKEN_INVALID"
 
-    reset_request = client.post("/api/v1/auth-v2/password-reset/request", json={"email": email})
+    reset_request = client.post(
+        "/api/v1/auth-v2/password-reset/request", json={"email": email}
+    )
     assert reset_request.status_code == 200
     assert reset_request.json()["message"] == (
         "If an account exists, password reset instructions will be sent."
@@ -192,6 +221,7 @@ def test_imported_user_recovers_password_without_losing_identity(
     monkeypatch,
     caplog,
 ):
+    """Verify imported user recovers password without losing identity."""
     database_url = os.environ.get("TEST_DATABASE_URL")
     if not database_url:
         pytest.fail("TEST_DATABASE_URL is required for disposable PostgreSQL.")
@@ -202,31 +232,36 @@ def test_imported_user_recovers_password_without_losing_identity(
     email = f"imported-{uuid4().hex}@example.com"
 
     async def seed_imported_user():
+        """Perform the seed imported user operation."""
         engine = create_async_engine(database_url, poolclass=NullPool)
         factory = async_sessionmaker(engine, expire_on_commit=False)
         try:
             async with factory() as db:
-                db.add(Campus(
-                    id=campus_id,
-                    name="Recovery Test Campus",
-                    code=f"REC-{uuid4().hex[:8]}",
-                    address_line1="1 Test Road",
-                    city="Test City",
-                    state="Test State",
-                    postal_code="100001",
-                    country="Testland",
-                ))
-                db.add(User(
-                    id=user_id,
-                    legacy_firebase_uid=legacy_uid,
-                    email=email,
-                    password_hash=None,
-                    display_name="Imported Faculty",
-                    role=UserRole.FACULTY,
-                    status=UserStatus.ACTIVE,
-                    email_verified=True,
-                    campus_id=campus_id,
-                ))
+                db.add(
+                    Campus(
+                        id=campus_id,
+                        name="Recovery Test Campus",
+                        code=f"REC-{uuid4().hex[:8]}",
+                        address_line1="1 Test Road",
+                        city="Test City",
+                        state="Test State",
+                        postal_code="100001",
+                        country="Testland",
+                    )
+                )
+                db.add(
+                    User(
+                        id=user_id,
+                        legacy_firebase_uid=legacy_uid,
+                        email=email,
+                        password_hash=None,
+                        display_name="Imported Faculty",
+                        role=UserRole.FACULTY,
+                        status=UserStatus.ACTIVE,
+                        email_verified=True,
+                        campus_id=campus_id,
+                    )
+                )
                 await db.commit()
         finally:
             await engine.dispose()
@@ -236,6 +271,7 @@ def test_imported_user_recovers_password_without_losing_identity(
     delivered_tokens = []
 
     async def capture_email(recipient, token):
+        """Perform the capture email operation."""
         delivered_tokens.append((recipient, token))
 
     monkeypatch.setattr(auth_v2, "send_password_reset_email", capture_email)
@@ -263,6 +299,7 @@ def test_imported_user_recovers_password_without_losing_identity(
     assert email not in caplog.text
 
     async def read_reset_record():
+        """Perform the read reset record operation."""
         engine = create_async_engine(database_url, poolclass=NullPool)
         factory = async_sessionmaker(engine, expire_on_commit=False)
         try:
@@ -318,6 +355,7 @@ def test_imported_user_recovers_password_without_losing_identity(
     expired_token = delivered_tokens[0][1]
 
     async def expire_reset_record():
+        """Perform the expire reset record operation."""
         engine = create_async_engine(database_url, poolclass=NullPool)
         factory = async_sessionmaker(engine, expire_on_commit=False)
         try:
@@ -346,13 +384,17 @@ def test_imported_user_recovers_password_without_losing_identity(
 
 
 def test_logout_all_revokes_sessions_and_logout_requires_csrf(client):
+    """Verify logout all revokes sessions and logout requires csrf."""
     email = f"logout-{uuid4().hex}@example.com"
-    registered = client.post("/api/v1/auth-v2/register", json={
-        "name": "Logout Student",
-        "email": email,
-        "password": "Strong-Password-123",
-        "password_confirmation": "Strong-Password-123",
-    })
+    registered = client.post(
+        "/api/v1/auth-v2/register",
+        json={
+            "name": "Logout Student",
+            "email": email,
+            "password": "Strong-Password-123",
+            "password_confirmation": "Strong-Password-123",
+        },
+    )
     token = registered.json()["access_token"]
 
     missing_csrf = client.post("/api/v1/auth-v2/logout")

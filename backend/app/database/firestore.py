@@ -1,3 +1,4 @@
+"""Provide firestore application functionality."""
 
 from functools import lru_cache
 

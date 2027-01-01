@@ -1,4 +1,6 @@
-﻿from unittest.mock import MagicMock
+"""Provide test queue alert service functionality and tests."""
+
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -14,6 +16,7 @@ def setup_alert_dependencies(
     max_capacity=10,
     waiting_entries=None,
 ):
+    """Perform the setup alert dependencies operation."""
     queue = {
         "id": "queue-123",
         "campus_id": "campus-123",
@@ -68,6 +71,7 @@ def setup_alert_dependencies(
     db = MagicMock()
 
     def get_collection(name):
+        """Return collection."""
         if name == alert_service.QUEUE_COUNTERS_COLLECTION:
             return counter_collection
         return entries_collection
@@ -83,6 +87,7 @@ def setup_alert_dependencies(
     notification_calls = []
 
     def fake_create_notification(notification_data):
+        """Perform the fake create notification operation."""
         notification_calls.append(notification_data)
         return {"id": "notification-123"}
 
@@ -105,6 +110,7 @@ def setup_alert_dependencies(
 
 
 def test_delay_alert_targets_only_waiting_students(monkeypatch):
+    """Verify delay alert targets only waiting students."""
     notifications = setup_alert_dependencies(
         monkeypatch,
         estimated_wait=35,
@@ -126,18 +132,18 @@ def test_delay_alert_targets_only_waiting_students(monkeypatch):
     assert result.recipients_targeted == 2
     assert len(notifications) == 2
 
-    assert {
-        notification.user_id
-        for notification in notifications
-    } == {"student-1", "student-2"}
+    assert {notification.user_id for notification in notifications} == {
+        "student-1",
+        "student-2",
+    }
 
     assert all(
-        notification.type.value == "QUEUE_DELAYED"
-        for notification in notifications
+        notification.type.value == "QUEUE_DELAYED" for notification in notifications
     )
 
 
 def test_overload_alert_uses_capacity_utilization(monkeypatch):
+    """Verify overload alert uses capacity utilization."""
     notifications = setup_alert_dependencies(
         monkeypatch,
         estimated_wait=5,
@@ -161,6 +167,7 @@ def test_overload_alert_uses_capacity_utilization(monkeypatch):
 
 
 def test_no_alert_when_thresholds_are_not_reached(monkeypatch):
+    """Verify no alert when thresholds are not reached."""
     notifications = setup_alert_dependencies(
         monkeypatch,
         estimated_wait=10,
@@ -184,6 +191,7 @@ def test_no_alert_when_thresholds_are_not_reached(monkeypatch):
 
 
 def test_no_overload_alert_when_capacity_is_unlimited(monkeypatch):
+    """Verify no overload alert when capacity is unlimited."""
     notifications = setup_alert_dependencies(
         monkeypatch,
         estimated_wait=5,
@@ -206,6 +214,7 @@ def test_no_overload_alert_when_capacity_is_unlimited(monkeypatch):
 
 
 def test_historical_insights_are_included(monkeypatch):
+    """Verify historical insights are included."""
     setup_alert_dependencies(monkeypatch)
 
     result = alert_service.evaluate_queue_alerts(
@@ -222,9 +231,11 @@ def test_historical_insights_are_included(monkeypatch):
 def test_historical_insights_failure_does_not_break_evaluation(
     monkeypatch,
 ):
+    """Verify historical insights failure does not break evaluation."""
     setup_alert_dependencies(monkeypatch)
 
     def fail_to_get_insights(**kwargs):
+        """Perform the fail to get insights operation."""
         raise RuntimeError("Analytics temporarily unavailable")
 
     monkeypatch.setattr(
@@ -256,6 +267,7 @@ def test_invalid_thresholds_are_rejected(
     delay_threshold,
     overload_threshold,
 ):
+    """Verify invalid thresholds are rejected."""
     setup_alert_dependencies(monkeypatch)
 
     with pytest.raises(ValueError):
@@ -267,6 +279,7 @@ def test_invalid_thresholds_are_rejected(
 
 
 def test_missing_queue_is_rejected(monkeypatch):
+    """Verify missing queue is rejected."""
     setup_alert_dependencies(monkeypatch)
 
     monkeypatch.setattr(
@@ -282,6 +295,7 @@ def test_missing_queue_is_rejected(monkeypatch):
 
 
 def test_campus_mismatch_is_rejected(monkeypatch):
+    """Verify campus mismatch is rejected."""
     setup_alert_dependencies(monkeypatch)
 
     with pytest.raises(PermissionError):

@@ -1,4 +1,6 @@
-﻿from functools import lru_cache
+"""Provide config application functionality."""
+
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
@@ -8,6 +10,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """Represent Settings data and behavior."""
+
     APP_NAME: str = "CampusLoop AI"
     APP_ENV: Literal["development", "testing", "production"] = "development"
     APP_COMPONENT: Literal["api", "notification-worker"] = "api"
@@ -32,8 +36,12 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
 
     DATABASE_URL: str | None = None
-    DEVELOPMENT_DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/campusloop_dev"
-    TEST_DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/campusloop_test"
+    DEVELOPMENT_DATABASE_URL: str = (
+        "postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/campusloop_dev"
+    )
+    TEST_DATABASE_URL: str = (
+        "postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/campusloop_test"
+    )
     POSTGRES_READY_CHECK_ENABLED: bool = False
 
     AUTH_V2_ENABLED: bool = True
@@ -124,13 +132,17 @@ class Settings(BaseSettings):
     @field_validator("ML_ARTIFACTS_DIR", mode="before")
     @classmethod
     def validate_ml_artifacts_dir(cls, value: object) -> Path:
+        """Validate ml artifacts dir."""
         if value is None or not str(value).strip():
             raise ValueError("ML_ARTIFACTS_DIR must be a non-empty path.")
         return Path(value).expanduser()
 
-    @field_validator("DATABASE_URL", "DEVELOPMENT_DATABASE_URL", "TEST_DATABASE_URL", mode="before")
+    @field_validator(
+        "DATABASE_URL", "DEVELOPMENT_DATABASE_URL", "TEST_DATABASE_URL", mode="before"
+    )
     @classmethod
     def normalize_database_url(cls, value: object) -> str | None:
+        """Perform the normalize database url operation."""
         if value is None:
             return None
         normalized = str(value).strip()
@@ -145,6 +157,7 @@ class Settings(BaseSettings):
         return normalized
 
     def get_database_url(self) -> str | None:
+        """Return database url."""
         if self.DATABASE_URL:
             return self.DATABASE_URL
         if self.APP_ENV == "testing":
@@ -155,6 +168,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_environment(self) -> "Settings":
+        """Validate environment."""
         env = self.APP_ENV
 
         if self.FIREBASE_COMPATIBILITY_ROUTES_ENABLED is None:
@@ -179,13 +193,13 @@ class Settings(BaseSettings):
         self.MIGRATION_FEATURES = normalized_features
 
         if self.MIGRATION_MODE == "postgres" and "auth" not in normalized_features:
-            raise ValueError("PostgreSQL migration mode requires auth in MIGRATION_FEATURES.")
+            raise ValueError(
+                "PostgreSQL migration mode requires auth in MIGRATION_FEATURES."
+            )
 
         if self.DEBUG is not None:
             if env == "production" and self.DEBUG:
-                raise ValueError(
-                    "DEBUG must be false or omitted in production."
-                )
+                raise ValueError("DEBUG must be false or omitted in production.")
         else:
             self.DEBUG = env == "development"
 
@@ -248,7 +262,9 @@ class Settings(BaseSettings):
             )
 
         if bool(self.SMTP_USERNAME) != bool(self.SMTP_PASSWORD):
-            raise ValueError("SMTP_USERNAME and SMTP_PASSWORD must be configured together.")
+            raise ValueError(
+                "SMTP_USERNAME and SMTP_PASSWORD must be configured together."
+            )
         if self.SMTP_USE_SSL and self.SMTP_STARTTLS:
             raise ValueError("SMTP_USE_SSL and SMTP_STARTTLS cannot both be enabled.")
 
@@ -267,9 +283,8 @@ class Settings(BaseSettings):
                         "Firebase emulators cannot be enabled in production."
                     )
                 if (
-                    (self.FCM_ENABLED or self.WEB_PUSH_ENABLED)
-                    and not self.get_database_url()
-                ):
+                    self.FCM_ENABLED or self.WEB_PUSH_ENABLED
+                ) and not self.get_database_url():
                     raise ValueError(
                         "DATABASE_URL is required when a production push worker is enabled."
                     )
@@ -293,11 +308,16 @@ class Settings(BaseSettings):
 
             if not self.AUTH_V2_COOKIE_SECURE:
                 raise ValueError("AUTH_V2_COOKIE_SECURE must be true in production.")
-            if self.AUTH_V2_COOKIE_SAMESITE == "none" and not self.AUTH_V2_COOKIE_SECURE:
+            if (
+                self.AUTH_V2_COOKIE_SAMESITE == "none"
+                and not self.AUTH_V2_COOKIE_SECURE
+            ):
                 raise ValueError("SameSite=None cookies require Secure cookies.")
 
             if not self.SMTP_HOST or not self.SMTP_FROM_EMAIL:
-                raise ValueError("SMTP_HOST and SMTP_FROM_EMAIL are required in production.")
+                raise ValueError(
+                    "SMTP_HOST and SMTP_FROM_EMAIL are required in production."
+                )
             if not (self.SMTP_USE_SSL or self.SMTP_STARTTLS):
                 raise ValueError("Production SMTP delivery must use TLS.")
 
@@ -317,23 +337,20 @@ class Settings(BaseSettings):
                 raise ValueError("FRONTEND_URL must be an HTTPS URL in production.")
 
             if not self.CORS_ORIGINS:
-                raise ValueError(
-                    "CORS_ORIGINS must be configured in production."
-                )
+                raise ValueError("CORS_ORIGINS must be configured in production.")
             if (
                 self.USE_FIREBASE_EMULATORS
                 or self.FIRESTORE_EMULATOR_HOST
                 or self.FIREBASE_AUTH_EMULATOR_HOST
             ):
-                raise ValueError(
-                    "Firebase emulators cannot be enabled in production."
-                )
+                raise ValueError("Firebase emulators cannot be enabled in production.")
 
         return self
 
 
 @lru_cache
 def get_settings() -> Settings:
+    """Return settings."""
     return Settings()
 
 

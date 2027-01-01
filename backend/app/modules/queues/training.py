@@ -1,4 +1,6 @@
-﻿from datetime import datetime, timezone
+"""Provide training application functionality."""
+
+from datetime import datetime, timezone
 from typing import Any
 
 from sklearn.ensemble import RandomForestRegressor
@@ -15,6 +17,7 @@ TEST_RATIO = 0.20
 
 
 def _as_utc_datetime(value: Any) -> datetime | None:
+    """Perform the as utc datetime operation."""
     if not isinstance(value, datetime):
         return None
 
@@ -67,17 +70,17 @@ def prepare_training_dataset(
 
         wait_seconds = (started_at - joined_at).total_seconds()
 
-        dataset.append({
-            "joined_at": joined_at,
-            "queueLoadAtJoin": queue_load,
-            "estimatedServiceMinutesAtJoin": service_minutes,
-            "joinedHourUtc": hour,
-            "joinedDayOfWeekUtc": weekday,
-            "actualWaitSeconds": wait_seconds,
-            "baselineWaitSeconds": (
-                queue_load * service_minutes * 60
-            ),
-        })
+        dataset.append(
+            {
+                "joined_at": joined_at,
+                "queueLoadAtJoin": queue_load,
+                "estimatedServiceMinutesAtJoin": service_minutes,
+                "joinedHourUtc": hour,
+                "joinedDayOfWeekUtc": weekday,
+                "actualWaitSeconds": wait_seconds,
+                "baselineWaitSeconds": (queue_load * service_minutes * 60),
+            }
+        )
 
     return sorted(dataset, key=lambda record: record["joined_at"])
 
@@ -95,10 +98,7 @@ def train_wait_time_model(
         .stream()
     )
 
-    entries = [
-        snapshot.to_dict() or {}
-        for snapshot in snapshots
-    ]
+    entries = [snapshot.to_dict() or {} for snapshot in snapshots]
 
     dataset = prepare_training_dataset(entries)
 
@@ -126,29 +126,18 @@ def train_wait_time_model(
     testing_records = dataset[split_index:]
 
     train_features = [
-        [record[column] for column in FEATURE_COLUMNS]
-        for record in training_records
+        [record[column] for column in FEATURE_COLUMNS] for record in training_records
     ]
 
     test_features = [
-        [record[column] for column in FEATURE_COLUMNS]
-        for record in testing_records
+        [record[column] for column in FEATURE_COLUMNS] for record in testing_records
     ]
 
-    train_targets = [
-        record["actualWaitSeconds"]
-        for record in training_records
-    ]
+    train_targets = [record["actualWaitSeconds"] for record in training_records]
 
-    test_targets = [
-        record["actualWaitSeconds"]
-        for record in testing_records
-    ]
+    test_targets = [record["actualWaitSeconds"] for record in testing_records]
 
-    baseline_predictions = [
-        record["baselineWaitSeconds"]
-        for record in testing_records
-    ]
+    baseline_predictions = [record["baselineWaitSeconds"] for record in testing_records]
 
     model = RandomForestRegressor(
         n_estimators=200,
@@ -168,9 +157,7 @@ def train_wait_time_model(
     )
 
     return {
-        "status": (
-            "approved" if evaluation["approved"] else "rejected"
-        ),
+        "status": ("approved" if evaluation["approved"] else "rejected"),
         "queue_id": queue_id,
         "total_records": total_records,
         "training_records": len(training_records),

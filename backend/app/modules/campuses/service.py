@@ -1,4 +1,5 @@
-﻿
+"""Provide service application functionality."""
+
 from typing import Any
 
 from firebase_admin import firestore
@@ -14,18 +15,26 @@ AUDIT_COLLECTION = "campus_assignment_audit"
 
 
 class CampusNotFoundError(Exception):
+    """Represent CampusNotFoundError data and behavior."""
+
     pass
 
 
 class CampusCodeAlreadyExistsError(Exception):
+    """Represent CampusCodeAlreadyExistsError data and behavior."""
+
     pass
 
 
 class UserNotFoundError(Exception):
+    """Represent UserNotFoundError data and behavior."""
+
     pass
 
 
 class CampusInactiveError(Exception):
+    """Represent CampusInactiveError data and behavior."""
+
     pass
 
 
@@ -52,9 +61,7 @@ def create_campus(campus_data: dict[str, Any]) -> dict[str, Any]:
     db = get_firestore_client()
 
     campus_ref = db.collection(CAMPUSES_COLLECTION).document()
-    code_ref = db.collection(CAMPUS_CODES_COLLECTION).document(
-        campus_data["code"]
-    )
+    code_ref = db.collection(CAMPUS_CODES_COLLECTION).document(campus_data["code"])
 
     document_data = {
         "name": campus_data["name"],
@@ -72,6 +79,7 @@ def create_campus(campus_data: dict[str, Any]) -> dict[str, Any]:
 
     @firestore.transactional
     def create_transaction(transaction):
+        """Create transaction."""
         existing_code = code_ref.get(transaction=transaction)
 
         if existing_code.exists:
@@ -97,11 +105,7 @@ def get_campus(campus_id: str) -> dict[str, Any] | None:
 
     db = get_firestore_client()
 
-    snapshot = (
-        db.collection(CAMPUSES_COLLECTION)
-        .document(campus_id)
-        .get()
-    )
+    snapshot = db.collection(CAMPUSES_COLLECTION).document(campus_id).get()
 
     if not snapshot.exists:
         return None
@@ -116,11 +120,7 @@ def list_campuses(
 ) -> list[dict[str, Any]]:
     """List campuses with a bounded result size."""
 
-    if (
-        isinstance(limit, bool)
-        or not isinstance(limit, int)
-        or not 1 <= limit <= 100
-    ):
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("Campus limit must be between 1 and 100.")
 
     db = get_firestore_client()
@@ -139,10 +139,7 @@ def list_campuses(
     )
     snapshots = query.limit(limit).stream()
 
-    return [
-        serialize_campus(snapshot.id, snapshot.to_dict())
-        for snapshot in snapshots
-    ]
+    return [serialize_campus(snapshot.id, snapshot.to_dict()) for snapshot in snapshots]
 
 
 def update_campus(
@@ -156,15 +153,13 @@ def update_campus(
 
     db = get_firestore_client()
 
-    campus_ref = (
-        db.collection(CAMPUSES_COLLECTION)
-        .document(campus_id)
-    )
+    campus_ref = db.collection(CAMPUSES_COLLECTION).document(campus_id)
 
     transaction = db.transaction()
 
     @firestore.transactional
     def update_transaction(transaction):
+        """Update transaction."""
         campus_snapshot = campus_ref.get(transaction=transaction)
 
         if not campus_snapshot.exists:
@@ -174,10 +169,7 @@ def update_campus(
         old_code = current_data["code"]
         new_code = update_data.get("code", old_code)
 
-        new_code_ref = (
-            db.collection(CAMPUS_CODES_COLLECTION)
-            .document(new_code)
-        )
+        new_code_ref = db.collection(CAMPUS_CODES_COLLECTION).document(new_code)
 
         if new_code != old_code:
             existing_code = new_code_ref.get(transaction=transaction)
@@ -197,18 +189,12 @@ def update_campus(
             "is_active": "isActive",
         }
 
-        payload = {
-            field_mapping[key]: value
-            for key, value in update_data.items()
-        }
+        payload = {field_mapping[key]: value for key, value in update_data.items()}
 
         payload["updatedAt"] = firestore.SERVER_TIMESTAMP
 
         if new_code != old_code:
-            old_code_ref = (
-                db.collection(CAMPUS_CODES_COLLECTION)
-                .document(old_code)
-            )
+            old_code_ref = db.collection(CAMPUS_CODES_COLLECTION).document(old_code)
 
             transaction.delete(old_code_ref)
             transaction.set(
@@ -240,20 +226,15 @@ def assign_user_to_campus(
 
     db = get_firestore_client()
 
-    campus_ref = (
-        db.collection(CAMPUSES_COLLECTION)
-        .document(campus_id)
-    )
+    campus_ref = db.collection(CAMPUSES_COLLECTION).document(campus_id)
 
-    user_ref = (
-        db.collection(USERS_COLLECTION)
-        .document(uid)
-    )
+    user_ref = db.collection(USERS_COLLECTION).document(uid)
 
     transaction = db.transaction()
 
     @firestore.transactional
     def assign_transaction(transaction):
+        """Perform the assign transaction operation."""
         campus_snapshot = campus_ref.get(transaction=transaction)
 
         if not campus_snapshot.exists:
