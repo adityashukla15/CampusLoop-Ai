@@ -286,6 +286,33 @@ def test_list_report_images_resolves_file_id_and_returns_public_schema():
     )
 
 
+def test_list_report_images_rejects_boolean_file_size():
+    """Verify persisted image metadata rejects bool as an integer file size."""
+    db = MagicMock()
+    report_ref = db.collection.return_value.document.return_value
+    report_ref.get.return_value = MagicMock(
+        exists=True,
+        to_dict=lambda: {
+            "campusId": "campus",
+            "images": [
+                {
+                    "image_id": "image-1",
+                    "file_id": "provider-file-id",
+                    "file_size": True,
+                    "mime_type": "image/png",
+                    "uploaded_at": "2026-12-01T00:00:00Z",
+                }
+            ],
+        },
+    )
+    with patch(
+        "app.modules.lost_found.image_service.get_firestore_client",
+        return_value=db,
+    ):
+        with pytest.raises(ImageKitSigningError, match="metadata is invalid"):
+            list_report_images("report-1", "campus")
+
+
 def test_image_over_size_limit_rejected():
     """Verify image over size limit rejected."""
     with pytest.raises(InvalidImageError, match="5 MB"):

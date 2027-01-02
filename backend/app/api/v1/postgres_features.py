@@ -6,6 +6,7 @@ import binascii
 from hashlib import sha256
 import logging
 import re
+from typing import NamedTuple
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -76,6 +77,10 @@ from app.models.notifications import (
     UserDevice,
 )
 from app.models.queues import Queue, QueueCounter, QueueEntry, QueueEntryStatus
+from app.modules.announcements.schemas import (
+    PostgresAnnouncementUpdateValidationMixin,
+    PostgresAnnouncementValidationMixin,
+)
 from app.modules.queues.reconciliation_schemas import (
     QueueCounterReconciliationRequest,
     QueueCounterReconciliationResponse,
@@ -92,6 +97,7 @@ from app.modules.lost_found.image_service import (
     ImageKitSigningError,
     ImageKitUploadError,
     build_signed_url,
+    detect_image_format,
     get_imagekit_client,
 )
 
@@ -101,6 +107,69 @@ logger = logging.getLogger(__name__)
 write_rate_limit = rate_limit_dependency(WRITE_POLICY)
 queue_write_rate_limit = rate_limit_dependency(QUEUE_WRITE_POLICY)
 MAX_QUEUE_RECONCILIATION_ENTRIES = 5000
+
+
+class QueueCounterReconciliationState(NamedTuple):
+    """Hold the observed queue counter values used by the reconciliation endpoint."""
+
+    complete: bool
+    scanned_entries: int
+    stored_active_count: int | None
+    actual_waiting_count: int | None
+    actual_serving_count: int | None
+    actual_active_count: int | None
+    stored_last_token_number: int | None
+    highest_token_number: int | None
+    needs_repair: bool | None
+
+
+def _queue_counter_reconciliation_state(
+    entries: list[QueueEntry],
+    counter: QueueCounter | None,
+) -> QueueCounterReconciliationState:
+    """Calculate the observed and stored values for queue counter reconciliation."""
+    complete = len(entries) <= MAX_QUEUE_RECONCILIATION_ENTRIES
+    inspected_entries = entries[:MAX_QUEUE_RECONCILIATION_ENTRIES]
+    stored_active_count = (
+        counter.waiting_count + counter.serving_count if counter else None
+    )
+    stored_last_token_number = counter.next_token - 1 if counter else None
+
+    if complete:
+        actual_waiting_count = sum(
+            entry.status == QueueEntryStatus.WAITING for entry in inspected_entries
+        )
+        actual_serving_count = sum(
+            entry.status == QueueEntryStatus.SERVING for entry in inspected_entries
+        )
+        actual_active_count = actual_waiting_count + actual_serving_count
+        highest_token_number = max(
+            (entry.token_number for entry in inspected_entries),
+            default=0,
+        )
+        needs_repair = (
+            stored_active_count != actual_active_count
+            or stored_last_token_number is None
+            or stored_last_token_number < highest_token_number
+        )
+    else:
+        actual_waiting_count = None
+        actual_serving_count = None
+        actual_active_count = None
+        highest_token_number = None
+        needs_repair = None
+
+    return QueueCounterReconciliationState(
+        complete=complete,
+        scanned_entries=len(inspected_entries),
+        stored_active_count=stored_active_count,
+        actual_waiting_count=actual_waiting_count,
+        actual_serving_count=actual_serving_count,
+        actual_active_count=actual_active_count,
+        stored_last_token_number=stored_last_token_number,
+        highest_token_number=highest_token_number,
+        needs_repair=needs_repair,
+    )
 
 
 def error(status_code: int, code: str, message: str) -> HTTPException:
@@ -169,27 +238,12 @@ async def persist_notification_batch_safely(
 
 async def persist_notification_safely(
     db: AsyncSession,
-    *,
-    user_id: UUID,
-    notification_type: NotificationType,
-    title: str,
-    body: str,
-    event_key: str,
-    data: dict,
+    notification: Notification,
 ) -> None:
-    """Perform the persist notification safely operation."""
+    """Persist one notification with its durable push job."""
     await persist_notification_batch_safely(
         db,
-        [
-            Notification(
-                user_id=user_id,
-                type=notification_type,
-                title=title,
-                body=body,
-                event_key=event_key,
-                data=data,
-            )
-        ],
+        [notification],
     )
 
 
@@ -515,16 +569,18 @@ async def join_queue(
     await db.commit()
     await persist_notification_safely(
         db,
-        user_id=user.id,
-        notification_type=NotificationType.QUEUE_JOINED,
-        title="Queue joined",
-        body=f"You joined {queue_row.name} with token {token}.",
-        event_key=f"queue-entry:{entry.id}:queue_joined",
-        data={
-            "entry_id": str(entry.id),
-            "queue_id": str(queue_id),
-            "token_number": token,
-        },
+        Notification(
+            user_id=user.id,
+            type=NotificationType.QUEUE_JOINED,
+            title="Queue joined",
+            body=f"You joined {queue_row.name} with token {token}.",
+            event_key=f"queue-entry:{entry.id}:queue_joined",
+            data={
+                "entry_id": str(entry.id),
+                "queue_id": str(queue_id),
+                "token_number": token,
+            },
+        ),
     )
     await db.refresh(entry)
     return queue_entry_dict(entry)
@@ -588,16 +644,18 @@ async def cancel_entry(
     await db.commit()
     await persist_notification_safely(
         db,
-        user_id=entry.user_id,
-        notification_type=NotificationType.QUEUE_CANCELLED,
-        title="Queue entry cancelled",
-        body=f"Your entry in {queue.name} was cancelled.",
-        event_key=f"queue-entry:{entry.id}:queue_cancelled",
-        data={
-            "entry_id": str(entry.id),
-            "queue_id": str(entry.queue_id),
-            "token_number": entry.token_number,
-        },
+        Notification(
+            user_id=entry.user_id,
+            type=NotificationType.QUEUE_CANCELLED,
+            title="Queue entry cancelled",
+            body=f"Your entry in {queue.name} was cancelled.",
+            event_key=f"queue-entry:{entry.id}:queue_cancelled",
+            data={
+                "entry_id": str(entry.id),
+                "queue_id": str(entry.queue_id),
+                "token_number": entry.token_number,
+            },
+        ),
     )
     await db.refresh(entry)
     return queue_entry_dict(entry)
@@ -636,16 +694,18 @@ async def serve_entry(
     await db.commit()
     await persist_notification_safely(
         db,
-        user_id=entry.user_id,
-        notification_type=NotificationType.QUEUE_SERVING,
-        title="Your turn is being served",
-        body=f"Token {entry.token_number} at {queue.name} is now being served.",
-        event_key=f"queue-entry:{entry.id}:queue_serving",
-        data={
-            "entry_id": str(entry.id),
-            "queue_id": str(entry.queue_id),
-            "token_number": entry.token_number,
-        },
+        Notification(
+            user_id=entry.user_id,
+            type=NotificationType.QUEUE_SERVING,
+            title="Your turn is being served",
+            body=f"Token {entry.token_number} at {queue.name} is now being served.",
+            event_key=f"queue-entry:{entry.id}:queue_serving",
+            data={
+                "entry_id": str(entry.id),
+                "queue_id": str(entry.queue_id),
+                "token_number": entry.token_number,
+            },
+        ),
     )
     await db.refresh(entry)
     return queue_entry_dict(entry)
@@ -692,16 +752,18 @@ async def complete_entry(
     await db.commit()
     await persist_notification_safely(
         db,
-        user_id=entry.user_id,
-        notification_type=NotificationType.QUEUE_COMPLETED,
-        title="Queue service completed",
-        body=f"Your service at {queue.name} is complete.",
-        event_key=f"queue-entry:{entry.id}:queue_completed",
-        data={
-            "entry_id": str(entry.id),
-            "queue_id": str(entry.queue_id),
-            "token_number": entry.token_number,
-        },
+        Notification(
+            user_id=entry.user_id,
+            type=NotificationType.QUEUE_COMPLETED,
+            title="Queue service completed",
+            body=f"Your service at {queue.name} is complete.",
+            event_key=f"queue-entry:{entry.id}:queue_completed",
+            data={
+                "entry_id": str(entry.id),
+                "queue_id": str(entry.queue_id),
+                "token_number": entry.token_number,
+            },
+        ),
     )
     await db.refresh(entry)
     return queue_entry_dict(entry)
@@ -735,44 +797,15 @@ async def reconcile_queue_counters(
         .with_for_update()
     )
     entries = entry_result.scalars().all()
-    complete = len(entries) <= MAX_QUEUE_RECONCILIATION_ENTRIES
-    inspected_entries = entries[:MAX_QUEUE_RECONCILIATION_ENTRIES]
 
     counter_result = await db.execute(
         select(QueueCounter).where(QueueCounter.queue_id == queue_id).with_for_update()
     )
     counter = counter_result.scalar_one_or_none()
-    stored_active_count = (
-        counter.waiting_count + counter.serving_count if counter else None
-    )
-    stored_last_token_number = counter.next_token - 1 if counter else None
-
-    if complete:
-        actual_waiting_count = sum(
-            entry.status == QueueEntryStatus.WAITING for entry in inspected_entries
-        )
-        actual_serving_count = sum(
-            entry.status == QueueEntryStatus.SERVING for entry in inspected_entries
-        )
-        actual_active_count = actual_waiting_count + actual_serving_count
-        highest_token_number = max(
-            (entry.token_number for entry in inspected_entries),
-            default=0,
-        )
-        needs_repair = (
-            stored_active_count != actual_active_count
-            or stored_last_token_number is None
-            or stored_last_token_number < highest_token_number
-        )
-    else:
-        actual_waiting_count = None
-        actual_serving_count = None
-        actual_active_count = None
-        highest_token_number = None
-        needs_repair = None
+    state = _queue_counter_reconciliation_state(entries, counter)
 
     repaired = False
-    if payload.apply and complete and needs_repair:
+    if payload.apply and state.complete and state.needs_repair:
         if counter is None:
             counter = QueueCounter(
                 queue_id=queue_id,
@@ -782,12 +815,12 @@ async def reconcile_queue_counters(
                 version=1,
             )
             db.add(counter)
-        assert actual_waiting_count is not None
-        assert actual_serving_count is not None
-        assert highest_token_number is not None
-        counter.waiting_count = actual_waiting_count
-        counter.serving_count = actual_serving_count
-        counter.next_token = max(counter.next_token, highest_token_number + 1)
+        assert state.actual_waiting_count is not None
+        assert state.actual_serving_count is not None
+        assert state.highest_token_number is not None
+        counter.waiting_count = state.actual_waiting_count
+        counter.serving_count = state.actual_serving_count
+        counter.next_token = max(counter.next_token, state.highest_token_number + 1)
         counter.version += 1
         db.add(
             AuditLog(
@@ -797,11 +830,11 @@ async def reconcile_queue_counters(
                 entity_id=str(queue_id),
                 campus_id=queue_row.campus_id,
                 details={
-                    "stored_active_count": stored_active_count,
-                    "actual_active_count": actual_active_count,
-                    "stored_last_token_number": stored_last_token_number,
-                    "highest_token_number": highest_token_number,
-                    "scanned_entries": len(inspected_entries),
+                    "stored_active_count": state.stored_active_count,
+                    "actual_active_count": state.actual_active_count,
+                    "stored_last_token_number": state.stored_last_token_number,
+                    "highest_token_number": state.highest_token_number,
+                    "scanned_entries": state.scanned_entries,
                 },
             )
         )
@@ -812,14 +845,14 @@ async def reconcile_queue_counters(
 
     return {
         "queue_id": str(queue_id),
-        "stored_active_count": stored_active_count,
-        "actual_active_count": actual_active_count,
-        "stored_last_token_number": stored_last_token_number,
-        "highest_token_number": highest_token_number,
-        "scanned_entries": len(inspected_entries),
+        "stored_active_count": state.stored_active_count,
+        "actual_active_count": state.actual_active_count,
+        "stored_last_token_number": state.stored_last_token_number,
+        "highest_token_number": state.highest_token_number,
+        "scanned_entries": state.scanned_entries,
         "scan_limit": MAX_QUEUE_RECONCILIATION_ENTRIES,
-        "complete": complete,
-        "needs_repair": needs_repair,
+        "complete": state.complete,
+        "needs_repair": state.needs_repair,
         "repaired": repaired,
     }
 
@@ -975,16 +1008,18 @@ async def create_claim(
     await db.commit()
     await persist_notification_safely(
         db,
-        user_id=report.reporter_user_id,
-        notification_type=NotificationType.SYSTEM,
-        title="New Lost & Found claim",
-        body=f"A user submitted a claim for {report.item_title}.",
-        event_key=f"lost-found-claim:{claim.id}:created",
-        data={
-            "report_id": str(report_id),
-            "claim_id": str(claim.id),
-            "action": "CLAIM_CREATED",
-        },
+        Notification(
+            user_id=report.reporter_user_id,
+            type=NotificationType.SYSTEM,
+            title="New Lost & Found claim",
+            body=f"A user submitted a claim for {report.item_title}.",
+            event_key=f"lost-found-claim:{claim.id}:created",
+            data={
+                "report_id": str(report_id),
+                "claim_id": str(claim.id),
+                "action": "CLAIM_CREATED",
+            },
+        ),
     )
     await db.refresh(claim)
     return {
@@ -1101,20 +1136,22 @@ async def review_claim(
     await db.commit()
     await persist_notification_safely(
         db,
-        user_id=claim.claimant_user_id,
-        notification_type=NotificationType.SYSTEM,
-        title="Lost & Found claim reviewed",
-        body=(
-            f"Your claim for {report.item_title if report else 'a reported item'} "
-            f"was {claim.status.value.lower()}."
+        Notification(
+            user_id=claim.claimant_user_id,
+            type=NotificationType.SYSTEM,
+            title="Lost & Found claim reviewed",
+            body=(
+                f"Your claim for {report.item_title if report else 'a reported item'} "
+                f"was {claim.status.value.lower()}."
+            ),
+            event_key=f"lost-found-claim:{claim.id}:reviewed",
+            data={
+                "report_id": str(claim.report_id),
+                "claim_id": str(claim.id),
+                "action": "CLAIM_REVIEWED",
+                "status": claim.status.value,
+            },
         ),
-        event_key=f"lost-found-claim:{claim.id}:reviewed",
-        data={
-            "report_id": str(claim.report_id),
-            "claim_id": str(claim.id),
-            "action": "CLAIM_REVIEWED",
-            "status": claim.status.value,
-        },
     )
     await db.refresh(claim)
     return {
@@ -1265,20 +1302,10 @@ async def upload_report_image(
     content = await file.read()
     if len(content) > 5 * 1024 * 1024:
         raise error(413, "IMAGE_TOO_LARGE", "Image exceeds the 5 MB size limit.")
-    detected = None
-    extension = None
-    if content.startswith(b"\xff\xd8\xff"):
-        detected, extension = "image/jpeg", "jpg"
-    elif content.startswith(b"\x89PNG\r\n\x1a\n"):
-        detected, extension = "image/png", "png"
-    elif content.startswith((b"GIF87a", b"GIF89a")):
-        detected, extension = "image/gif", "gif"
-    elif (
-        len(content) >= 12 and content.startswith(b"RIFF") and content[8:12] == b"WEBP"
-    ):
-        detected, extension = "image/webp", "webp"
-    if detected is None:
+    detected_image = detect_image_format(content)
+    if detected_image is None:
         raise error(415, "INVALID_IMAGE", "Unsupported or invalid image content.")
+    detected, extension = detected_image
     try:
         client = get_imagekit_client()
         response = client.files.upload(
@@ -1326,7 +1353,7 @@ async def upload_report_image(
         await db.rollback()
         try:
             client.files.delete(file_id)
-        except Exception:
+        except Exception:  # pylint: disable=broad-exception-caught
             # Keep provider cleanup failures from masking the database exception.
             logger.error(
                 "ImageKit cleanup after metadata failure needs attention "
@@ -1405,7 +1432,7 @@ async def delete_report_image(
     return {"deleted": True}
 
 
-class AnnouncementCreate(BaseModel):
+class AnnouncementCreate(PostgresAnnouncementValidationMixin):
     """Represent AnnouncementCreate data and behavior."""
 
     title: str = Field(min_length=2, max_length=180)
@@ -1415,40 +1442,7 @@ class AnnouncementCreate(BaseModel):
     target_roles: list[UserRole] = Field(default_factory=lambda: [UserRole.STUDENT])
     expires_at: datetime | None = None
 
-    @field_validator("title", "body")
-    @classmethod
-    def normalize_announcement_text(cls, value: str) -> str:
-        """Perform the normalize announcement text operation."""
-        normalized = value.strip()
-        if not normalized:
-            raise ValueError("This field cannot be empty.")
-        return normalized
-
-    @field_validator("target_roles")
-    @classmethod
-    def validate_announcement_target_roles(
-        cls,
-        value: list[UserRole],
-    ) -> list[UserRole]:
-        """Validate announcement target roles."""
-        if not value:
-            raise ValueError("At least one target role is required.")
-        return list(dict.fromkeys(value))
-
-    @field_validator("expires_at")
-    @classmethod
-    def validate_announcement_expiry(cls, value: datetime | None):
-        """Validate announcement expiry."""
-        if value is not None:
-            if value.tzinfo is None or value.utcoffset() is None:
-                raise ValueError("Expiry datetime must include a timezone.")
-            if value <= datetime.now(timezone.utc):
-                raise ValueError("Expiry datetime must be in the future.")
-            return value.astimezone(timezone.utc)
-        return value
-
-
-class AnnouncementUpdate(BaseModel):
+class AnnouncementUpdate(PostgresAnnouncementUpdateValidationMixin):
     """Represent AnnouncementUpdate data and behavior."""
 
     title: str | None = Field(default=None, min_length=2, max_length=180)
@@ -1457,58 +1451,6 @@ class AnnouncementUpdate(BaseModel):
     priority: AnnouncementPriority | None = None
     target_roles: list[UserRole] | None = None
     expires_at: datetime | None = None
-
-    @field_validator("title", "body")
-    @classmethod
-    def validate_announcement_text_update(cls, value: str | None):
-        """Validate announcement text update."""
-        if value is None:
-            raise ValueError("This field cannot be null.")
-        normalized = value.strip()
-        if not normalized:
-            raise ValueError("This field cannot be empty.")
-        return normalized
-
-    @field_validator("category", "priority", "target_roles", mode="before")
-    @classmethod
-    def reject_null_announcement_updates(cls, value):
-        """Perform the reject null announcement updates operation."""
-        if value is None:
-            raise ValueError("This field cannot be null.")
-        return value
-
-    @field_validator("target_roles")
-    @classmethod
-    def validate_announcement_target_roles_update(
-        cls,
-        value: list[UserRole] | None,
-    ):
-        """Validate announcement target roles update."""
-        if value is not None:
-            if not value:
-                raise ValueError("At least one target role is required.")
-            return list(dict.fromkeys(value))
-        return value
-
-    @field_validator("expires_at")
-    @classmethod
-    def validate_announcement_expiry_update(cls, value: datetime | None):
-        """Validate announcement expiry update."""
-        if value is not None:
-            if value.tzinfo is None or value.utcoffset() is None:
-                raise ValueError("Expiry datetime must include a timezone.")
-            if value <= datetime.now(timezone.utc):
-                raise ValueError("Expiry datetime must be in the future.")
-            return value.astimezone(timezone.utc)
-        return value
-
-    @model_validator(mode="after")
-    def validate_non_empty_announcement_update(self):
-        """Validate non empty announcement update."""
-        if not self.model_fields_set:
-            raise ValueError("At least one field must be provided.")
-        return self
-
 
 def announcement_dict(item: Announcement) -> dict:
     """Perform the announcement dict operation."""
@@ -1951,15 +1893,17 @@ async def register_event(
     if item.created_by_user_id != user.id:
         await persist_notification_safely(
             db,
-            user_id=item.created_by_user_id,
-            notification_type=NotificationType.SYSTEM,
-            title="New event registration",
-            body=f"A user registered for {item.title}.",
-            event_key=f"event-registration:{event_id}:{user.id}",
-            data={
-                "event_id": str(event_id),
-                "action": "EVENT_REGISTERED",
-            },
+            Notification(
+                user_id=item.created_by_user_id,
+                type=NotificationType.SYSTEM,
+                title="New event registration",
+                body=f"A user registered for {item.title}.",
+                event_key=f"event-registration:{event_id}:{user.id}",
+                data={
+                    "event_id": str(event_id),
+                    "action": "EVENT_REGISTERED",
+                },
+            ),
         )
     await db.refresh(registration)
     return {"id": str(registration.id), "event_id": str(event_id), "registered": True}
@@ -1998,15 +1942,17 @@ async def cancel_event_registration(
     if item.created_by_user_id != user.id:
         await persist_notification_safely(
             db,
-            user_id=item.created_by_user_id,
-            notification_type=NotificationType.SYSTEM,
-            title="Event registration cancelled",
-            body=f"A user cancelled their registration for {item.title}.",
-            event_key=f"event-registration-cancelled:{event_id}:{user.id}",
-            data={
-                "event_id": str(event_id),
-                "action": "EVENT_REGISTRATION_CANCELLED",
-            },
+            Notification(
+                user_id=item.created_by_user_id,
+                type=NotificationType.SYSTEM,
+                title="Event registration cancelled",
+                body=f"A user cancelled their registration for {item.title}.",
+                event_key=f"event-registration-cancelled:{event_id}:{user.id}",
+                data={
+                    "event_id": str(event_id),
+                    "action": "EVENT_REGISTRATION_CANCELLED",
+                },
+            ),
         )
     return {"event_id": str(event_id), "registered": False}
 
@@ -2190,14 +2136,17 @@ class WebPushSubscription(BaseModel):
             or hostname == "web.push.apple.com"
             or hostname.endswith(".notify.windows.com")
         )
-        if (
-            parsed.scheme != "https"
-            or not allowed_host
-            or parsed.username
-            or parsed.password
-            or parsed.fragment
-            or parsed.port not in (None, 443)
-        ):
+        valid_endpoint = all(
+            (
+                parsed.scheme == "https",
+                allowed_host,
+                parsed.username is None,
+                parsed.password is None,
+                not parsed.fragment,
+                parsed.port in (None, 443),
+            )
+        )
+        if not valid_endpoint:
             raise ValueError("Push endpoint must use an approved HTTPS push service.")
         return value
 

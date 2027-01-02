@@ -15,6 +15,8 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Create resumable Firestore migration tracking tables."""
+
     op.create_table(
         "firestore_migration_documents",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -28,7 +30,11 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("source_collection", "source_document_id", name="uq_firestore_migration_source"),
+        sa.UniqueConstraint(
+            "source_collection",
+            "source_document_id",
+            name="uq_firestore_migration_source",
+        ),
     )
     op.create_index(
         "ix_firestore_migration_status",
@@ -38,5 +44,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Remove Firestore migration tracking tables."""
+
     op.drop_index("ix_firestore_migration_status", table_name="firestore_migration_documents")
     op.drop_table("firestore_migration_documents")

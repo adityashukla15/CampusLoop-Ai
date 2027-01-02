@@ -47,17 +47,21 @@ def _db_engine_fixture():
         settings.AUTH_V2_REFRESH_TOKEN_SECRET,
         settings.AUTH_V2_PASSWORD_RESET_SECRET,
     )
-    settings.AUTH_V2_ACCESS_TOKEN_SECRET = "feature-access-" + ("a" * 32)
-    settings.AUTH_V2_REFRESH_TOKEN_SECRET = "feature-refresh-" + ("b" * 32)
-    settings.AUTH_V2_PASSWORD_RESET_SECRET = "feature-reset-" + ("c" * 32)
+    setattr(settings, "AUTH_V2_ACCESS_TOKEN_SECRET", "feature-access-" + ("a" * 32))
+    setattr(settings, "AUTH_V2_REFRESH_TOKEN_SECRET", "feature-refresh-" + ("b" * 32))
+    setattr(settings, "AUTH_V2_PASSWORD_RESET_SECRET", "feature-reset-" + ("c" * 32))
     engine = create_async_engine(DATABASE_URL, poolclass=NullPool, pool_pre_ping=True)
     yield engine
     asyncio.run(engine.dispose())
-    (
-        settings.AUTH_V2_ACCESS_TOKEN_SECRET,
-        settings.AUTH_V2_REFRESH_TOKEN_SECRET,
-        settings.AUTH_V2_PASSWORD_RESET_SECRET,
-    ) = original
+    for name, value in zip(
+        (
+            "AUTH_V2_ACCESS_TOKEN_SECRET",
+            "AUTH_V2_REFRESH_TOKEN_SECRET",
+            "AUTH_V2_PASSWORD_RESET_SECRET",
+        ),
+        original,
+    ):
+        setattr(settings, name, value)
 
 
 @pytest.fixture(scope="module", name="feature_client")

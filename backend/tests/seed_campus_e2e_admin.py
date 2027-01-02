@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+# pylint: disable=wrong-import-position
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.core.auth_v2 import hash_password
 from app.models.campus import Campus
 from app.models.identity import User, UserRole, UserStatus
+# pylint: enable=wrong-import-position
 
 
 ROLE_NAMES = ("admin", "faculty", "staff", "student")

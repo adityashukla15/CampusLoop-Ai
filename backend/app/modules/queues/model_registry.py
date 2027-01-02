@@ -4,6 +4,7 @@ import hashlib
 import importlib
 import json
 import os
+import pickle
 import re
 import tempfile
 import uuid
@@ -24,6 +25,7 @@ _MANIFEST_SCHEMA_VERSION = 1
 _MODEL_SCHEMA_VERSION = 2
 _VERSION_PATTERN = re.compile(r"^\d{8}T\d{12}Z-[0-9a-f]{12}$")
 _CHECKSUM_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+msvcrt = importlib.import_module("msvcrt") if os.name == "nt" else None
 
 
 def _queue_hash(queue_id: str) -> str:
@@ -115,9 +117,7 @@ def _manifest_write_lock(manifest_path: Path) -> Iterator[None]:
     """Perform the manifest write lock operation."""
     lock_path = manifest_path.with_suffix(".lock")
     with lock_path.open("a+b") as lock_file:
-        if os.name == "nt":
-            import msvcrt
-
+        if msvcrt is not None:
             lock_file.seek(0, os.SEEK_END)
             if lock_file.tell() == 0:
                 lock_file.write(b"\0")
@@ -276,7 +276,16 @@ def _deserialize_artifact(
     """Perform the deserialize artifact operation."""
     try:
         artifact = joblib.load(artifact_path)
-    except Exception:
+    except (
+        OSError,
+        EOFError,
+        ImportError,
+        AttributeError,
+        KeyError,
+        TypeError,
+        ValueError,
+        pickle.UnpicklingError,
+    ):
         return None
 
     return _validate_loaded_artifact(artifact, queue_id, model_version)

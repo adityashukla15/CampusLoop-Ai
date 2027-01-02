@@ -5,6 +5,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from pydantic import ValidationError
 
+from app.api.v1.postgres_features import (
+    AnnouncementCreate as PostgresAnnouncementCreate,
+    AnnouncementUpdate as PostgresAnnouncementUpdate,
+)
 from app.modules.announcements.enums import (
     AnnouncementPriority,
     AudienceRole,
@@ -15,6 +19,7 @@ from app.modules.announcements.schemas import (
 )
 from app.modules.events.enums import EventCategory
 from app.modules.events.schemas import EventCreate, EventUpdate
+from app.models.identity import UserRole
 
 
 def future_datetime(hours=2):
@@ -153,6 +158,25 @@ def test_announcement_update_allows_clearing_expiry():
     data = AnnouncementUpdate(expires_at=None)
     assert "expires_at" in data.model_fields_set
     assert data.expires_at is None
+
+
+def test_postgres_announcement_schemas_preserve_validation_contracts():
+    """Verify PostgreSQL announcement schemas normalize text, roles, and expiry."""
+    expiry = datetime.now(timezone(timedelta(hours=5))) + timedelta(days=1)
+    data = PostgresAnnouncementCreate(
+        title="  Important Notice  ",
+        body="  Please check the portal.  ",
+        target_roles=[UserRole.ADMIN, UserRole.ADMIN],
+        expires_at=expiry,
+    )
+    update = PostgresAnnouncementUpdate(title="  Updated Notice  ")
+
+    assert data.title == "Important Notice"
+    assert data.body == "Please check the portal."
+    assert data.target_roles == [UserRole.ADMIN]
+    assert data.expires_at is not None
+    assert data.expires_at.utcoffset() == timedelta(0)
+    assert update.title == "Updated Notice"
 
 
 # EVENT TESTS

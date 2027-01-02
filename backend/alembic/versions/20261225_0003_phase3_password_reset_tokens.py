@@ -16,6 +16,8 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Add PostgreSQL password reset token persistence."""
+
     op.create_table(
         "password_reset_tokens",
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
@@ -38,4 +40,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Remove PostgreSQL password reset token persistence."""
+
     op.drop_table("password_reset_tokens")

@@ -13,7 +13,9 @@ QUEUE_ENTRIES_COLLECTION = "queue_entries"
 
 def get_firestore_client():
     """Return firestore client."""
-    from app.database.firestore import get_firestore_client as get_client
+    from app.database.firestore import (  # pylint: disable=import-outside-toplevel
+        get_firestore_client as get_client,
+    )
 
     return get_client()
 
@@ -53,7 +55,15 @@ def _predict_with_approved_model(
         process_metrics.record_ml_prediction("ml")
         return ceil(prediction / 60)
 
-    except Exception:
+    except (
+        AttributeError,
+        ArithmeticError,
+        ImportError,
+        KeyError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+    ):
         process_metrics.record_ml_prediction("fallback")
         return None
 
@@ -81,7 +91,7 @@ def get_queue_status(
 ) -> dict:
     """Return queue status with ML prediction and baseline fallback."""
 
-    from app.modules.queues.service import (
+    from app.modules.queues.service import (  # pylint: disable=import-outside-toplevel
         QUEUES_COLLECTION,
         QueueCampusMismatchError,
         QueueNotFoundError,

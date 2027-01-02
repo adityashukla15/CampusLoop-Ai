@@ -167,7 +167,7 @@ def _emulator_firestore_fixture(monkeypatch):
                 entry.reference.delete()
                 active_id = entry.to_dict().get(
                     "studentUid"
-                ) and queue_entry_service._active_entry_document_id(
+                ) and queue_entry_service.active_entry_document_id(
                     queue_id,
                     entry.to_dict()["studentUid"],
                 )
@@ -815,7 +815,7 @@ def test_firestore_device_tokens_are_encrypted_and_legacy_tokens_remain_delivera
     assert raw_token not in str(notification_service.list_user_devices(user_id))
 
     legacy_token = f"legacy-device-token-{uuid4().hex}"
-    legacy_device_id = notification_service._device_document_id(legacy_token)
+    legacy_device_id = notification_service.device_document_id(legacy_token)
     emulator_firestore["device_ids"].add(legacy_device_id)
     (
         emulator_firestore["db"]

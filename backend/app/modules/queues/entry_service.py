@@ -77,7 +77,7 @@ class DuplicateActiveQueueEntryError(Exception):
 
 
 
-def _active_entry_document_id(
+def active_entry_document_id(
     queue_id: str,
     student_uid: str,
 ) -> str:
@@ -141,7 +141,7 @@ def join_queue(
 
     counter_ref = db.collection(QUEUE_COUNTERS_COLLECTION).document(queue_id)
 
-    active_id = _active_entry_document_id(
+    active_id = active_entry_document_id(
         queue_id,
         student_uid,
     )
@@ -326,7 +326,7 @@ def _notify_next_waiting_student(queue_id: str) -> None:
             ),
         )
 
-    except Exception:
+    except Exception:  # pylint: disable=broad-exception-caught
         # An approaching alert must never interrupt queue operations.
         return
 
@@ -369,7 +369,7 @@ def _transition_queue_entry(
 
         counter_ref = db.collection(QUEUE_COUNTERS_COLLECTION).document(queue_id)
 
-        active_id = _active_entry_document_id(
+        active_id = active_entry_document_id(
             queue_id,
             entry_student_uid,
         )

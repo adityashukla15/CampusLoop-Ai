@@ -1,7 +1,6 @@
 """Provide identity application functionality."""
 
 from datetime import datetime
-from enum import Enum
 from typing import Optional
 from uuid import UUID
 
@@ -11,22 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
 from app.models.base import TimestampMixin, UUIDMixin
-
-
-class UserRole(str, Enum):
-    """Represent UserRole data and behavior."""
-
-    STUDENT = "STUDENT"
-    FACULTY = "FACULTY"
-    STAFF = "STAFF"
-    ADMIN = "ADMIN"
-
-
-class UserStatus(str, Enum):
-    """Represent UserStatus data and behavior."""
-
-    ACTIVE = "ACTIVE"
-    SUSPENDED = "SUSPENDED"
+from app.modules.auth.enums import UserRole, UserStatus
 
 
 class User(UUIDMixin, TimestampMixin, Base):

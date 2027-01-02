@@ -16,7 +16,7 @@ from app.modules.notifications.schemas import (
 )
 from app.modules.notifications.service import (
     DeviceNotFoundError,
-    _device_document_id,
+    device_document_id,
     list_user_devices,
     register_device,
     remove_device,
@@ -75,9 +75,9 @@ def test_device_document_id_is_deterministic():
 
     expected = hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-    assert _device_document_id(token) == expected
-    assert _device_document_id(token) == _device_document_id(token)
-    assert len(_device_document_id(token)) == 64
+    assert device_document_id(token) == expected
+    assert device_document_id(token) == device_document_id(token)
+    assert len(device_document_id(token)) == 64
 
 
 def test_serialize_device_does_not_expose_token():
@@ -127,7 +127,7 @@ def test_register_new_device(mock_device_firestore, caplog):
     stored_data = document_ref.create.call_args.args[0]
 
     assert stored_data["userId"] == "student-123"
-    assert stored_data["tokenHash"] == _device_document_id("valid-fcm-token")
+    assert stored_data["tokenHash"] == device_document_id("valid-fcm-token")
     assert "token" not in stored_data
     assert decrypt_device_token(stored_data["encryptedToken"]) == "valid-fcm-token"
     assert stored_data["isActive"] is True
@@ -135,7 +135,7 @@ def test_register_new_device(mock_device_firestore, caplog):
     assert "token" not in result
     assert "valid-fcm-token" not in caplog.text
 
-    collection.document.assert_called_once_with(_device_document_id("valid-fcm-token"))
+    collection.document.assert_called_once_with(device_document_id("valid-fcm-token"))
 
 
 def test_register_existing_device_updates_metadata(

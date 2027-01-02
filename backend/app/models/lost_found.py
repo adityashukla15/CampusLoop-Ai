@@ -1,7 +1,6 @@
 """Provide lost found application functionality."""
 
 from datetime import date, datetime
-from enum import Enum
 from uuid import UUID
 
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text
@@ -10,47 +9,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
 from app.models.base import TimestampMixin, UUIDMixin
-
-
-class ReportType(str, Enum):
-    """Represent ReportType data and behavior."""
-
-    LOST = "LOST"
-    FOUND = "FOUND"
-
-
-class ReportCategory(str, Enum):
-    """Represent ReportCategory data and behavior."""
-
-    ELECTRONICS = "ELECTRONICS"
-    CLOTHING = "CLOTHING"
-    BOOKS = "BOOKS"
-    ACCESSORIES = "ACCESSORIES"
-    DOCUMENTS = "DOCUMENTS"
-    KEYS = "KEYS"
-    BAGS = "BAGS"
-    WATER_BOTTLES = "WATER_BOTTLES"
-    OTHER = "OTHER"
-
-
-class ReportStatus(str, Enum):
-    """Represent ReportStatus data and behavior."""
-
-    OPEN = "OPEN"
-    MATCHED = "MATCHED"
-    CLAIM_PENDING = "CLAIM_PENDING"
-    RESOLVED = "RESOLVED"
-    CLOSED = "CLOSED"
-
-
-class ClaimStatus(str, Enum):
-    """Represent ClaimStatus data and behavior."""
-
-    PENDING = "PENDING"
-    APPROVED = "APPROVED"
-    REJECTED = "REJECTED"
-    CANCELLED = "CANCELLED"
-    DISPUTED = "DISPUTED"
+from app.modules.lost_found.enums import (
+    ClaimStatus,
+    ReportCategory,
+    ReportStatus,
+    ReportType,
+)
 
 
 class LostFoundReport(UUIDMixin, TimestampMixin, Base):

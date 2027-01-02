@@ -25,9 +25,13 @@ def create_fcm_provider() -> FCMProvider:
         raise FCMDisabledError("FCM is disabled.")
 
     try:
-        from firebase_admin import messaging
+        from firebase_admin import (  # pylint: disable=import-outside-toplevel
+            messaging,
+        )
 
-        from app.core.firebase import get_firebase_app
+        from app.core.firebase import (  # pylint: disable=import-outside-toplevel
+            get_firebase_app,
+        )
 
         app = get_firebase_app()
     except Exception as exc:

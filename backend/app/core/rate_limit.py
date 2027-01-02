@@ -68,6 +68,12 @@ class InMemoryRateLimiter:
         for key in expired_keys:
             del self._entries[key]
 
+    @property
+    def tracked_key_count(self) -> int:
+        """Return the number of currently tracked identity keys."""
+        with self._lock:
+            return len(self._entries)
+
     def check(
         self,
         policy: RateLimitPolicy,

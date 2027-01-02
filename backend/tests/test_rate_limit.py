@@ -191,12 +191,12 @@ def test_expired_entries_are_cleaned_and_key_storage_is_bounded():
     assert limiter.check(policy, "user-a").allowed
     assert limiter.check(policy, "user-b").allowed
     assert not limiter.check(policy, "user-c").allowed
-    assert len(limiter._entries) == 2
+    assert limiter.tracked_key_count == 2
 
     now[0] = 10.0
     limiter.cleanup()
 
-    assert not limiter._entries
+    assert limiter.tracked_key_count == 0
     assert limiter.check(policy, "user-c").allowed
 
 
@@ -220,7 +220,7 @@ def test_disabled_rate_limiting_preserves_endpoint_behavior(monkeypatch):
 
     assert client.get("/limited").status_code == 200
     assert client.get("/limited").status_code == 200
-    assert not limiter._entries
+    assert limiter.tracked_key_count == 0
 
 
 def test_actual_write_routes_are_limited_but_health_is_not():

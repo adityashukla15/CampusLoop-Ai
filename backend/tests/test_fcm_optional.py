@@ -1,6 +1,7 @@
 """Provide test fcm optional functionality and tests."""
 
 import asyncio
+import builtins
 import os
 import subprocess
 import sys
@@ -26,8 +27,6 @@ def test_fcm_defaults_to_disabled():
 
 def test_disabled_provider_does_not_import_firebase_admin(monkeypatch):
     """Verify disabled provider does not import firebase admin."""
-    import builtins
-
     monkeypatch.setattr(settings, "FCM_ENABLED", False)
     original_import = builtins.__import__
 
@@ -46,8 +45,6 @@ def test_enabled_provider_reports_missing_optional_sdk_without_startup_failure(
     monkeypatch,
 ):
     """Verify enabled provider reports missing optional sdk without startup failure."""
-    import builtins
-
     monkeypatch.setattr(settings, "FCM_ENABLED", True)
     original_import = builtins.__import__
 

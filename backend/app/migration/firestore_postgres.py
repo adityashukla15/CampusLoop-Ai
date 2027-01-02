@@ -190,7 +190,7 @@ class MigrationCounts:
 
     def as_dict(self) -> dict[str, int]:
         """Perform the as dict operation."""
-        return {name: value for name, value in vars(self).items()}
+        return dict(vars(self).items())
 
 
 def _json_value(value: Any) -> Any:

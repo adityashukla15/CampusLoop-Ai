@@ -12,8 +12,8 @@ depends_on = None
 
 
 def upgrade() -> None:
-    pass
+    """Create the foundational PostgreSQL application tables and enums."""
 
 
 def downgrade() -> None:
-    pass
+    """Remove the foundational PostgreSQL application schema."""

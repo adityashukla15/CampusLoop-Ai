@@ -38,11 +38,15 @@ def _client_fixture():
         "AUTH_V2_PASSWORD_RESET_SECRET",
     )
     previous_settings = {name: getattr(settings, name) for name in names}
-    settings.AUTH_V2_ENABLED = True
-    settings.AUTH_V2_COOKIE_SECURE = False
-    settings.AUTH_V2_ACCESS_TOKEN_SECRET = "test-access-secret-" + ("a" * 32)
-    settings.AUTH_V2_REFRESH_TOKEN_SECRET = "test-refresh-secret-" + ("b" * 32)
-    settings.AUTH_V2_PASSWORD_RESET_SECRET = "test-reset-secret-" + ("c" * 32)
+    test_settings = {
+        "AUTH_V2_ENABLED": True,
+        "AUTH_V2_COOKIE_SECURE": False,
+        "AUTH_V2_ACCESS_TOKEN_SECRET": "test-access-secret-" + ("a" * 32),
+        "AUTH_V2_REFRESH_TOKEN_SECRET": "test-refresh-secret-" + ("b" * 32),
+        "AUTH_V2_PASSWORD_RESET_SECRET": "test-reset-secret-" + ("c" * 32),
+    }
+    for name, value in test_settings.items():
+        setattr(settings, name, value)
     try:
         with TestClient(app, raise_server_exceptions=False) as test_client:
             yield test_client

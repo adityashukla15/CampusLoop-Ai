@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import httpx
 from sqlalchemy import text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -46,7 +47,7 @@ def _admin_url() -> URL:
         raise ProvisioningError("LOCAL_DISPOSABLE_POSTGRES_URL_REQUIRED")
     try:
         url = make_url(raw_url)
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught
         raise ProvisioningError("INVALID_ADMIN_DATABASE_URL") from exc
 
     if url.drivername in {"postgres", "postgresql"}:
@@ -178,9 +179,7 @@ async def _verify_auth_logins(
     expected: dict[str, Any],
 ) -> None:
     """Perform the verify auth logins operation."""
-    import httpx
-
-    from app.main import app
+    from app.main import app  # pylint: disable=import-outside-toplevel
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
@@ -229,7 +228,9 @@ async def provision(run_id: str) -> dict[str, Any]:
             FIREBASE_COMPATIBILITY_ROUTES_ENABLED="false",
             USE_FIREBASE_EMULATORS="false",
         )
-        from seed_campus_e2e_admin import seed_roles
+        from seed_campus_e2e_admin import (  # pylint: disable=import-outside-toplevel
+            seed_roles,
+        )
 
         seeded = await seed_roles()
         credentials = {
@@ -280,7 +281,7 @@ def main() -> int:
     except ProvisioningError as exc:
         print(json.dumps({"error": exc.code}))
         return 1
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught
         print(
             json.dumps({"error": "E2E_PROVISIONING_FAILED", "type": type(exc).__name__})
         )

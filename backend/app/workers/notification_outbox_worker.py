@@ -55,7 +55,7 @@ class _CallableFCMProvider:
             raise ProviderError("FCM_TOKEN_INVALID", retryable=False)
         try:
             return self.callback(token, title, body, dict(data))
-        except Exception as exc:
+        except Exception as exc:  # pylint: disable=broad-exception-caught
             code = getattr(exc, "code", "")
             normalized = str(getattr(code, "value", code)).upper().replace("-", "_")
             if "UNREGISTERED" in normalized or "NOT_REGISTERED" in normalized:
@@ -311,7 +311,7 @@ async def process_postgres_notification_outbox(
                             sent_any = True
                     except ProviderError as exc:
                         failure = exc
-                    except Exception as exc:
+                    except Exception as exc:  # pylint: disable=broad-exception-caught
                         logger.warning(
                             "Notification provider adapter failed provider=%s error_type=%s.",
                             provider_name,
@@ -458,7 +458,7 @@ def run_worker(
                 if result.get("processed", 0) >= size and result.get("skipped", 0) == 0
                 else interval
             )
-        except Exception as exc:
+        except Exception as exc:  # pylint: disable=broad-exception-caught
             process_metrics.record_worker_heartbeat(
                 healthy=False,
                 timestamp_seconds=time.time(),

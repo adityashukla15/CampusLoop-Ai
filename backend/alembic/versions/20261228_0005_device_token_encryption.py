@@ -15,8 +15,12 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Add encrypted device-token storage to notification devices."""
+
     op.add_column("user_devices", sa.Column("encrypted_token", sa.Text(), nullable=True))
 
 
 def downgrade() -> None:
+    """Remove encrypted device-token storage columns."""
+
     op.drop_column("user_devices", "encrypted_token")

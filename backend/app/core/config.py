@@ -172,8 +172,18 @@ class Settings(BaseSettings):
         env = self.APP_ENV
 
         if self.FIREBASE_COMPATIBILITY_ROUTES_ENABLED is None:
-            self.FIREBASE_COMPATIBILITY_ROUTES_ENABLED = env == "testing"
+            # Keep the Pydantic setting name aligned with its environment variable.
+            self.FIREBASE_COMPATIBILITY_ROUTES_ENABLED = env == "testing"  # pylint: disable=invalid-name
 
+        self._validate_migration_features()
+        self._apply_environment_defaults(env)
+        self._validate_cors_origins(env)
+        self._validate_delivery_settings()
+        self._validate_production_settings(env)
+        return self
+
+    def _validate_migration_features(self) -> None:
+        """Normalize and validate the configured migration feature names."""
         normalized_features = []
         allowed_features = {
             "auth",
@@ -190,18 +200,22 @@ class Settings(BaseSettings):
                 raise ValueError(f"Unsupported MIGRATION_FEATURES value: {feature}")
             if normalized not in normalized_features:
                 normalized_features.append(normalized)
-        self.MIGRATION_FEATURES = normalized_features
+        # Keep the Pydantic setting name aligned with its environment variable.
+        self.MIGRATION_FEATURES = normalized_features  # pylint: disable=invalid-name
 
         if self.MIGRATION_MODE == "postgres" and "auth" not in normalized_features:
             raise ValueError(
                 "PostgreSQL migration mode requires auth in MIGRATION_FEATURES."
             )
 
+    def _apply_environment_defaults(self, env: str) -> None:
+        """Set environment-dependent debug, CORS, and cookie defaults."""
         if self.DEBUG is not None:
             if env == "production" and self.DEBUG:
                 raise ValueError("DEBUG must be false or omitted in production.")
         else:
-            self.DEBUG = env == "development"
+            # Keep the Pydantic setting name aligned with its environment variable.
+            self.DEBUG = env == "development"  # pylint: disable=invalid-name
 
         if env == "testing":
             self.DEBUG = False
@@ -210,8 +224,13 @@ class Settings(BaseSettings):
                     self.CORS_ORIGINS.append(origin)
 
         if self.AUTH_V2_COOKIE_SAMESITE is None:
-            self.AUTH_V2_COOKIE_SAMESITE = "none" if env == "production" else "lax"
+            # Keep the Pydantic setting name aligned with its environment variable.
+            self.AUTH_V2_COOKIE_SAMESITE = (  # pylint: disable=invalid-name
+                "none" if env == "production" else "lax"
+            )
 
+    def _validate_cors_origins(self, env: str) -> None:
+        """Require configured CORS values to be exact HTTP(S) origins."""
         if self.APP_COMPONENT == "api":
             for origin in [*self.CORS_ORIGINS, *self.CORS_PREVIEW_ORIGINS]:
                 try:
@@ -244,13 +263,16 @@ class Settings(BaseSettings):
                     )
                     raise ValueError(message)
 
+    def _validate_delivery_settings(self) -> None:
+        """Validate log level, notification retry, and SMTP settings."""
         normalized_log_level = self.LOG_LEVEL.upper()
         valid_levels = {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"}
         if normalized_log_level not in valid_levels:
             raise ValueError(
                 "LOG_LEVEL must be one of CRITICAL, ERROR, WARNING, INFO, or DEBUG."
             )
-        self.LOG_LEVEL = normalized_log_level
+        # Keep the Pydantic setting name aligned with its environment variable.
+        self.LOG_LEVEL = normalized_log_level  # pylint: disable=invalid-name
 
         if (
             self.NOTIFICATION_OUTBOX_MAX_BACKOFF_SECONDS
@@ -268,84 +290,98 @@ class Settings(BaseSettings):
         if self.SMTP_USE_SSL and self.SMTP_STARTTLS:
             raise ValueError("SMTP_USE_SSL and SMTP_STARTTLS cannot both be enabled.")
 
-        if env == "production":
-            if self.FIREBASE_COMPATIBILITY_ROUTES_ENABLED:
+    def _validate_production_settings(self, env: str) -> None:
+        """Enforce production-only API and notification-worker requirements."""
+        if env != "production":
+            return
+        if self.FIREBASE_COMPATIBILITY_ROUTES_ENABLED:
+            raise ValueError(
+                "Firebase compatibility routes cannot be enabled in production."
+            )
+        if self.APP_COMPONENT == "notification-worker":
+            self._validate_production_worker()
+            return
+        self._validate_production_api()
+
+    def _validate_production_worker(self) -> None:
+        """Validate production notification-worker dependencies."""
+        if (
+            self.USE_FIREBASE_EMULATORS
+            or self.FIRESTORE_EMULATOR_HOST
+            or self.FIREBASE_AUTH_EMULATOR_HOST
+        ):
+            raise ValueError("Firebase emulators cannot be enabled in production.")
+        if (
+            self.FCM_ENABLED or self.WEB_PUSH_ENABLED
+        ) and not self.get_database_url():
+            raise ValueError(
+                "DATABASE_URL is required when a production push worker is enabled."
+            )
+
+    def _validate_production_api(self) -> None:
+        """Validate production API database, authentication, and delivery settings."""
+        if self.MIGRATION_MODE != "postgres":
+            raise ValueError("MIGRATION_MODE must be postgres in production.")
+        if not self.get_database_url():
+            raise ValueError("DATABASE_URL is required in production.")
+        if not self.AUTH_V2_ENABLED:
+            raise ValueError("AUTH_V2_ENABLED must be true in production.")
+        self._validate_production_auth_secrets()
+
+        if not self.AUTH_V2_COOKIE_SECURE:
+            raise ValueError("AUTH_V2_COOKIE_SECURE must be true in production.")
+        if (
+            self.AUTH_V2_COOKIE_SAMESITE == "none"
+            and not self.AUTH_V2_COOKIE_SECURE
+        ):
+            raise ValueError("SameSite=None cookies require Secure cookies.")
+
+        if not self.SMTP_HOST or not self.SMTP_FROM_EMAIL:
+            raise ValueError(
+                "SMTP_HOST and SMTP_FROM_EMAIL are required in production."
+            )
+        if not (self.SMTP_USE_SSL or self.SMTP_STARTTLS):
+            raise ValueError("Production SMTP delivery must use TLS.")
+        self._validate_production_frontend_url()
+
+        if not self.CORS_ORIGINS:
+            raise ValueError("CORS_ORIGINS must be configured in production.")
+        if (
+            self.USE_FIREBASE_EMULATORS
+            or self.FIRESTORE_EMULATOR_HOST
+            or self.FIREBASE_AUTH_EMULATOR_HOST
+        ):
+            raise ValueError("Firebase emulators cannot be enabled in production.")
+
+    def _validate_production_auth_secrets(self) -> None:
+        """Require sufficiently long authentication secrets in production."""
+        for secret_name in (
+            "AUTH_V2_ACCESS_TOKEN_SECRET",
+            "AUTH_V2_REFRESH_TOKEN_SECRET",
+            "AUTH_V2_PASSWORD_RESET_SECRET",
+        ):
+            secret = getattr(self, secret_name)
+            if not secret or len(secret) < 32:
                 raise ValueError(
-                    "Firebase compatibility routes cannot be enabled in production."
+                    f"{secret_name} must contain at least 32 characters in production."
                 )
-            if self.APP_COMPONENT == "notification-worker":
-                if (
-                    self.USE_FIREBASE_EMULATORS
-                    or self.FIRESTORE_EMULATOR_HOST
-                    or self.FIREBASE_AUTH_EMULATOR_HOST
-                ):
-                    raise ValueError(
-                        "Firebase emulators cannot be enabled in production."
-                    )
-                if (
-                    self.FCM_ENABLED or self.WEB_PUSH_ENABLED
-                ) and not self.get_database_url():
-                    raise ValueError(
-                        "DATABASE_URL is required when a production push worker is enabled."
-                    )
-                return self
-            if self.MIGRATION_MODE != "postgres":
-                raise ValueError("MIGRATION_MODE must be postgres in production.")
-            if not self.get_database_url():
-                raise ValueError("DATABASE_URL is required in production.")
-            if not self.AUTH_V2_ENABLED:
-                raise ValueError("AUTH_V2_ENABLED must be true in production.")
-            for secret_name in (
-                "AUTH_V2_ACCESS_TOKEN_SECRET",
-                "AUTH_V2_REFRESH_TOKEN_SECRET",
-                "AUTH_V2_PASSWORD_RESET_SECRET",
-            ):
-                secret = getattr(self, secret_name)
-                if not secret or len(secret) < 32:
-                    raise ValueError(
-                        f"{secret_name} must contain at least 32 characters in production."
-                    )
 
-            if not self.AUTH_V2_COOKIE_SECURE:
-                raise ValueError("AUTH_V2_COOKIE_SECURE must be true in production.")
-            if (
-                self.AUTH_V2_COOKIE_SAMESITE == "none"
-                and not self.AUTH_V2_COOKIE_SECURE
-            ):
-                raise ValueError("SameSite=None cookies require Secure cookies.")
-
-            if not self.SMTP_HOST or not self.SMTP_FROM_EMAIL:
-                raise ValueError(
-                    "SMTP_HOST and SMTP_FROM_EMAIL are required in production."
-                )
-            if not (self.SMTP_USE_SSL or self.SMTP_STARTTLS):
-                raise ValueError("Production SMTP delivery must use TLS.")
-
-            try:
-                frontend_url = urlsplit(self.FRONTEND_URL)
-                valid_frontend_url = (
-                    frontend_url.scheme.lower() == "https"
-                    and bool(frontend_url.hostname)
-                    and frontend_url.username is None
-                    and frontend_url.password is None
-                    and not frontend_url.query
-                    and not frontend_url.fragment
-                )
-            except ValueError:
-                valid_frontend_url = False
-            if not valid_frontend_url:
-                raise ValueError("FRONTEND_URL must be an HTTPS URL in production.")
-
-            if not self.CORS_ORIGINS:
-                raise ValueError("CORS_ORIGINS must be configured in production.")
-            if (
-                self.USE_FIREBASE_EMULATORS
-                or self.FIRESTORE_EMULATOR_HOST
-                or self.FIREBASE_AUTH_EMULATOR_HOST
-            ):
-                raise ValueError("Firebase emulators cannot be enabled in production.")
-
-        return self
+    def _validate_production_frontend_url(self) -> None:
+        """Require the production frontend URL to be an exact HTTPS URL."""
+        try:
+            frontend_url = urlsplit(self.FRONTEND_URL)
+            valid_frontend_url = (
+                frontend_url.scheme.lower() == "https"
+                and bool(frontend_url.hostname)
+                and frontend_url.username is None
+                and frontend_url.password is None
+                and not frontend_url.query
+                and not frontend_url.fragment
+            )
+        except ValueError:
+            valid_frontend_url = False
+        if not valid_frontend_url:
+            raise ValueError("FRONTEND_URL must be an HTTPS URL in production.")
 
 
 @lru_cache

@@ -11,7 +11,11 @@ from app.modules.notifications.service import create_notification_safely
 from app.modules.queues.alert_schemas import QueueAlertEvaluationResponse
 from app.modules.queues.insights_service import get_queue_insights
 from app.modules.queues.prediction_service import get_queue_status
-from app.modules.queues.service import get_queue
+from app.modules.queues.service import (
+    QueueCampusMismatchError,
+    QueueNotFoundError,
+    get_queue,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +161,13 @@ def evaluate_queue_alerts(
         historical_average_wait = historical_insights["average_wait_seconds"]
         historical_recommendations = historical_insights["recommendations"]
 
-    except Exception:
+    except (
+        QueueNotFoundError,
+        QueueCampusMismatchError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+    ):
         logger.exception(
             "Historical insights unavailable during queue alert evaluation."
         )

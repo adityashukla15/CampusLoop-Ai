@@ -1294,7 +1294,7 @@ def _field_value(data: dict[str, Any], path: str) -> Any:
     return value
 
 
-def _display_value(path: str, value: Any) -> Any:
+def display_value(path: str, value: Any) -> Any:
     """Perform the display value operation."""
     if _SENSITIVE_PATH.search(path):
         return "[redacted]"
@@ -1331,7 +1331,7 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def _normalized_pair(
+def normalized_pair(
     entity: str,
     source_path: str,
     target_field: str,
@@ -1440,8 +1440,8 @@ def _mismatch(
         "field_path": field_path,
         "target_path": target_path or field_path,
         "category": category,
-        "source_value": _display_value(field_path, source_value),
-        "target_value": _display_value(target_path or field_path, target_value),
+        "source_value": display_value(field_path, source_value),
+        "target_value": display_value(target_path or field_path, target_value),
     }
 
 
@@ -1971,7 +1971,7 @@ async def reconcile_jsonl_export(session: Any, export: OfflineExport) -> dict[st
                             ],
                         }
                     )
-                expected, actual, transforms = _normalized_pair(
+                expected, actual, transforms = normalized_pair(
                     entity, source_path, target_field, source_value, target_value
                 )
                 for transform in transforms:

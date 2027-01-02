@@ -3,17 +3,21 @@
 import argparse
 import asyncio
 import json
-import sys
 import os
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
-from sqlalchemy.exc import ArgumentError
+
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_ROOT))
 
+# pylint: disable=wrong-import-position
+from app.core.config import settings
 from app.database.session import dispose_database, get_async_session_factory
+from app.database.firestore import get_firestore_client
 from app.migration.service import (
     inventory_firestore,
     reconcile_domain_documents,
@@ -26,7 +30,7 @@ from app.migration.offline_export import (
     reconcile_jsonl_export,
     validation_report,
 )
-from app.core.config import settings
+# pylint: enable=wrong-import-position
 
 
 def validate_execution_target(
@@ -102,8 +106,6 @@ def validate_reconciliation_target(app_env: str, database_url: str | None) -> No
 
 
 def _get_firestore_client():
-    from app.database.firestore import get_firestore_client
-
     return get_firestore_client()
 
 

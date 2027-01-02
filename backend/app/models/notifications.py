@@ -1,7 +1,6 @@
 """Provide notifications application functionality."""
 
 from datetime import datetime
-from enum import Enum
 from uuid import UUID
 
 from sqlalchemy import (
@@ -19,34 +18,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
 from app.models.base import TimestampMixin, UUIDMixin
-
-
-class NotificationType(str, Enum):
-    """Represent NotificationType data and behavior."""
-
-    QUEUE_JOINED = "QUEUE_JOINED"
-    QUEUE_SERVING = "QUEUE_SERVING"
-    QUEUE_COMPLETED = "QUEUE_COMPLETED"
-    QUEUE_CANCELLED = "QUEUE_CANCELLED"
-    QUEUE_APPROACHING = "QUEUE_APPROACHING"
-    QUEUE_DELAYED = "QUEUE_DELAYED"
-    QUEUE_OVERLOADED = "QUEUE_OVERLOADED"
-    SYSTEM = "SYSTEM"
-
-
-class DevicePlatform(str, Enum):
-    """Represent DevicePlatform data and behavior."""
-
-    ANDROID = "ANDROID"
-    IOS = "IOS"
-    WEB = "WEB"
-
-
-class DeviceProvider(str, Enum):
-    """Represent DeviceProvider data and behavior."""
-
-    FCM = "FCM"
-    WEB_PUSH = "WEB_PUSH"
+from app.modules.notifications.enums import DevicePlatform, DeviceProvider, NotificationType
 
 
 class Notification(UUIDMixin, TimestampMixin, Base):

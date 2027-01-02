@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
+from scripts import migrate_firestore_to_postgres as cli
 
 from app.migration import offline_export
 
@@ -358,7 +359,7 @@ def test_validation_report_requires_zero_counts_for_missing_known_collections(tm
 
 def test_value_comparison_normalizes_timestamps_and_signed_urls():
     """Verify value comparison normalizes timestamps and signed urls."""
-    expected, actual, transforms = offline_export._normalized_pair(
+    expected, actual, transforms = offline_export.normalized_pair(
         "lost_found_images",
         "url",
         "source_url",
@@ -368,7 +369,7 @@ def test_value_comparison_normalizes_timestamps_and_signed_urls():
     assert expected == actual
     assert transforms == ["IMAGE_URL_QUERY_AND_FRAGMENT_REMOVED"]
 
-    expected, actual, transforms = offline_export._normalized_pair(
+    expected, actual, transforms = offline_export.normalized_pair(
         "events",
         "startsAt",
         "starts_at",
@@ -381,11 +382,11 @@ def test_value_comparison_normalizes_timestamps_and_signed_urls():
 
 def test_sensitive_values_are_redacted_from_mismatch_values():
     """Verify sensitive values are redacted from mismatch values."""
-    assert offline_export._display_value("passwordHash", "private-hash") == "[redacted]"
-    assert offline_export._display_value("deviceToken", "private-token") == "[redacted]"
-    assert offline_export._display_value("email", "person@example.test") == "[redacted]"
-    assert offline_export._display_value("unknownField", "ALICE") == "[redacted]"
-    assert offline_export._display_value("status", "PROCESSING") == "PROCESSING"
+    assert offline_export.display_value("passwordHash", "private-hash") == "[redacted]"
+    assert offline_export.display_value("deviceToken", "private-token") == "[redacted]"
+    assert offline_export.display_value("email", "person@example.test") == "[redacted]"
+    assert offline_export.display_value("unknownField", "ALICE") == "[redacted]"
+    assert offline_export.display_value("status", "PROCESSING") == "PROCESSING"
     assert (
         offline_export.TRANSFORMATION_POLICY["AUTH_PASSWORD_RECOVERY_REQUIRED"][
             "status"
@@ -396,8 +397,6 @@ def test_sensitive_values_are_redacted_from_mismatch_values():
 
 def test_offline_cli_branch_never_requests_a_firestore_client(monkeypatch, tmp_path):
     """Verify offline cli branch never requests a firestore client."""
-    from scripts import migrate_firestore_to_postgres as cli
-
     factory_calls = []
 
     class SessionContext:

@@ -1,22 +1,10 @@
 """Provide schemas application functionality."""
 
 from datetime import datetime
-from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-
-class NotificationType(str, Enum):
-    """Represent NotificationType data and behavior."""
-
-    QUEUE_JOINED = "QUEUE_JOINED"
-    QUEUE_SERVING = "QUEUE_SERVING"
-    QUEUE_COMPLETED = "QUEUE_COMPLETED"
-    QUEUE_CANCELLED = "QUEUE_CANCELLED"
-    QUEUE_APPROACHING = "QUEUE_APPROACHING"
-    QUEUE_DELAYED = "QUEUE_DELAYED"
-    QUEUE_OVERLOADED = "QUEUE_OVERLOADED"
-    SYSTEM = "SYSTEM"
+from app.modules.notifications.enums import DevicePlatform, NotificationType
 
 
 class NotificationCreate(BaseModel):
@@ -74,14 +62,6 @@ class NotificationOutboxProcessResponse(BaseModel):
     retried: int = Field(ge=0)
     failed: int = Field(ge=0)
     skipped: int = Field(ge=0)
-
-
-class DevicePlatform(str, Enum):
-    """Represent DevicePlatform data and behavior."""
-
-    ANDROID = "ANDROID"
-    IOS = "IOS"
-    WEB = "WEB"
 
 
 class DeviceRegisterRequest(BaseModel):

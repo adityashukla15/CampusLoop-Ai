@@ -58,8 +58,7 @@ async def get_db(settings: Settings | None = None) -> AsyncIterator[AsyncSession
         except Exception:
             await session.rollback()
             raise
-        else:
-            await session.commit()
+        await session.commit()
 
 
 async def dispose_database() -> None:

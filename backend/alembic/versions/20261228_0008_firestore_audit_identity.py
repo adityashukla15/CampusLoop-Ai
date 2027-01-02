@@ -15,6 +15,8 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Add stable source identity fields to migrated audit events."""
+
     op.add_column(
         "audit_logs",
         sa.Column("source_collection", sa.String(length=100), nullable=True),
@@ -31,6 +33,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Remove stable source identity fields from migrated audit events."""
+
     op.drop_constraint(
         "uq_audit_logs_source_document",
         "audit_logs",

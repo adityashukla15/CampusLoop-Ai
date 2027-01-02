@@ -12,7 +12,7 @@ from app.modules.notifications.schemas import (
 )
 from app.modules.notifications.service import (
     NotificationNotFoundError,
-    _notification_document_id,
+    notification_document_id,
     create_notification,
     create_notification_with_status,
     create_notification_safely,
@@ -119,11 +119,11 @@ def _mock_notification_firestore_fixture():
 
 def test_notification_document_id_is_deterministic():
     """Verify notification document id is deterministic."""
-    first = _notification_document_id(
+    first = notification_document_id(
         "student-123",
         "entry-123-joined",
     )
-    second = _notification_document_id(
+    second = notification_document_id(
         "student-123",
         "entry-123-joined",
     )
@@ -134,11 +134,11 @@ def test_notification_document_id_is_deterministic():
 
 def test_notification_document_id_differs_between_users():
     """Verify notification document id differs between users."""
-    first = _notification_document_id(
+    first = notification_document_id(
         "student-123",
         "entry-123-joined",
     )
-    second = _notification_document_id(
+    second = notification_document_id(
         "student-456",
         "entry-123-joined",
     )

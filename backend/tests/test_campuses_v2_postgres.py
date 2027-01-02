@@ -65,26 +65,19 @@ def _campus(code: str, name: str) -> Campus:
 @pytest.fixture(scope="module", name="db_engine")
 def _db_engine_fixture():
     """Perform the db engine operation."""
-    original = (
-        settings.AUTH_V2_ACCESS_TOKEN_SECRET,
-        settings.AUTH_V2_REFRESH_TOKEN_SECRET,
-        settings.AUTH_V2_PASSWORD_RESET_SECRET,
-        settings.AUTH_V2_ISSUER,
-        settings.AUTH_V2_AUDIENCE,
-    )
-    settings.AUTH_V2_ACCESS_TOKEN_SECRET = "phase5-access-secret-" + ("a" * 32)
-    settings.AUTH_V2_REFRESH_TOKEN_SECRET = "phase5-refresh-secret-" + ("b" * 32)
-    settings.AUTH_V2_PASSWORD_RESET_SECRET = "phase5-reset-secret-" + ("c" * 32)
+    test_settings = {
+        "AUTH_V2_ACCESS_TOKEN_SECRET": "phase5-access-secret-" + ("a" * 32),
+        "AUTH_V2_REFRESH_TOKEN_SECRET": "phase5-refresh-secret-" + ("b" * 32),
+        "AUTH_V2_PASSWORD_RESET_SECRET": "phase5-reset-secret-" + ("c" * 32),
+    }
+    original = {name: getattr(settings, name) for name in test_settings}
+    for name, value in test_settings.items():
+        setattr(settings, name, value)
     engine = create_async_engine(DATABASE_URL, poolclass=NullPool, pool_pre_ping=True)
     yield engine
     asyncio.run(engine.dispose())
-    (
-        settings.AUTH_V2_ACCESS_TOKEN_SECRET,
-        settings.AUTH_V2_REFRESH_TOKEN_SECRET,
-        settings.AUTH_V2_PASSWORD_RESET_SECRET,
-        settings.AUTH_V2_ISSUER,
-        settings.AUTH_V2_AUDIENCE,
-    ) = original
+    for name, value in original.items():
+        setattr(settings, name, value)
 
 
 @pytest.fixture(scope="module", name="campus_client")

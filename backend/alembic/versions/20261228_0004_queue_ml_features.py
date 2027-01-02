@@ -15,6 +15,8 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Add queue join-time features and actual wait measurements."""
+
     op.add_column(
         "queue_entries",
         sa.Column(
@@ -69,6 +71,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Remove queue join-time and actual wait ML columns."""
+
     op.drop_constraint("ck_queue_entries_actual_wait", "queue_entries", type_="check")
     op.drop_constraint("ck_queue_entries_join_service", "queue_entries", type_="check")
     op.drop_constraint("ck_queue_entries_join_load", "queue_entries", type_="check")

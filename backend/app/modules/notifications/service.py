@@ -55,7 +55,7 @@ class NotificationNotFoundError(Exception):
     """Raised when a notification does not exist or is not owned by a user."""
 
 
-def _notification_document_id(
+def notification_document_id(
     user_id: str,
     event_key: str,
 ) -> str:
@@ -90,7 +90,7 @@ def create_notification_with_status(
 
     db = get_firestore_client()
 
-    notification_id = _notification_document_id(
+    notification_id = notification_document_id(
         notification_data.user_id,
         notification_data.event_key,
     )
@@ -175,7 +175,7 @@ def create_notification_safely(
 
     try:
         notification, _created = create_notification_with_status(notification_data)
-    except Exception:
+    except Exception:  # pylint: disable=broad-exception-caught
         logger.exception("Queue event notification could not be delivered.")
         return None
 
@@ -338,7 +338,7 @@ class DeviceNotFoundError(Exception):
     """Raised when a device does not exist or is not owned by a user."""
 
 
-def _device_document_id(token: str) -> str:
+def device_document_id(token: str) -> str:
     """Generate a deterministic document ID from an FCM token."""
 
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -386,7 +386,7 @@ def register_device(
 
     db = get_firestore_client()
 
-    device_id = _device_document_id(device_data.token)
+    device_id = device_document_id(device_data.token)
     encrypted_token = encrypt_device_token(device_data.token)
 
     device_ref = db.collection(DEVICES_COLLECTION).document(device_id)
@@ -493,7 +493,7 @@ def _deactivate_device(device_id: str) -> bool:
             }
         )
         return True
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught
         logger.exception(
             "Failed to deactivate invalid FCM device (%s).",
             type(exc).__name__,
@@ -564,7 +564,7 @@ def _record_delivery_status(
             .document(_delivery_document_id(notification_id, device_id))
             .set(delivery_data, merge=True)
         )
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught
         logger.exception(
             "Could not persist notification delivery status (%s).",
             type(exc).__name__,
@@ -608,7 +608,7 @@ def send_push_notification(
             .where("isActive", "==", True)
             .stream()
         )
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught
         if raise_on_failure:
             raise PushDeliveryError(
                 retryable=True,
@@ -627,7 +627,7 @@ def send_push_notification(
             try:
                 if _delivery_was_sent(db, notification_id, device.id):
                     continue
-            except Exception as exc:
+            except Exception as exc:  # pylint: disable=broad-exception-caught
                 logger.warning(
                     "Could not check prior notification delivery (%s).",
                     type(exc).__name__,
@@ -761,7 +761,7 @@ def send_push_notification(
                 type(error).__name__,
             )
 
-        except Exception as error:
+        except Exception as error:  # pylint: disable=broad-exception-caught
             result["failed"] += 1
             retryable_failure = True
             if notification_id:
@@ -801,7 +801,7 @@ def _eligible_timestamp(value: Any, cutoff: datetime) -> bool:
     return value <= cutoff
 
 
-def _claim_outbox_job(
+def claim_outbox_job(
     job_ref: Any,
     *,
     now: datetime,
@@ -837,7 +837,13 @@ def _claim_outbox_job(
             return
 
         attempts = job.get("attempts", 0)
-        attempts = attempts if type(attempts) is int and attempts >= 0 else 0
+        attempts = (
+            attempts
+            if isinstance(attempts, int)
+            and not isinstance(attempts, bool)
+            and attempts >= 0
+            else 0
+        )
         if attempts >= settings.NOTIFICATION_OUTBOX_MAX_ATTEMPTS:
             tx.update(
                 job_ref,
@@ -874,7 +880,7 @@ def _claim_outbox_job(
     return claimed, exhausted
 
 
-def _finish_outbox_job(
+def finish_outbox_job(
     job_ref: Any,
     status_value: str,
     *,
@@ -930,7 +936,7 @@ def _retry_or_fail_outbox_job(
             settings.NOTIFICATION_OUTBOX_BASE_BACKOFF_SECONDS * (2**exponent),
             settings.NOTIFICATION_OUTBOX_MAX_BACKOFF_SECONDS,
         )
-        finished = _finish_outbox_job(
+        finished = finish_outbox_job(
             job_ref,
             OUTBOX_PENDING,
             claim_token=claim_token,
@@ -939,7 +945,7 @@ def _retry_or_fail_outbox_job(
         )
         return True if finished else None
 
-    finished = _finish_outbox_job(
+    finished = finish_outbox_job(
         job_ref,
         OUTBOX_FAILED,
         claim_token=claim_token,
@@ -1016,7 +1022,7 @@ def process_notification_outbox(
         job_ref = candidate.reference
         claimed = None
         try:
-            claimed, exhausted = _claim_outbox_job(
+            claimed, exhausted = claim_outbox_job(
                 job_ref,
                 now=now,
                 stale_before=stale_before,
@@ -1031,7 +1037,7 @@ def process_notification_outbox(
             notification_id = claimed.get("notificationId")
             user_id = claimed.get("userId")
             if not notification_id or not user_id:
-                finished = _finish_outbox_job(
+                finished = finish_outbox_job(
                     job_ref,
                     OUTBOX_FAILED,
                     claim_token=claimed["claimToken"],
@@ -1044,7 +1050,7 @@ def process_notification_outbox(
                 db.collection(NOTIFICATIONS_COLLECTION).document(notification_id).get()
             )
             if not notification_snapshot.exists:
-                finished = _finish_outbox_job(
+                finished = finish_outbox_job(
                     job_ref,
                     OUTBOX_FAILED,
                     claim_token=claimed["claimToken"],
@@ -1056,7 +1062,7 @@ def process_notification_outbox(
             notification = notification_snapshot.to_dict() or {}
             try:
                 preferences = get_notification_preferences(user_id)
-            except Exception as exc:
+            except Exception as exc:  # pylint: disable=broad-exception-caught
                 logger.error(
                     "Notification outbox preference lookup failed (%s).",
                     type(exc).__name__,
@@ -1082,7 +1088,7 @@ def process_notification_outbox(
                 notification_type,
                 True,
             ):
-                finished = _finish_outbox_job(
+                finished = finish_outbox_job(
                     job_ref,
                     OUTBOX_SUPPRESSED,
                     claim_token=claimed["claimToken"],
@@ -1116,7 +1122,7 @@ def process_notification_outbox(
                     result["retried" if retried else "failed"] += 1
                 continue
 
-            finished = _finish_outbox_job(
+            finished = finish_outbox_job(
                 job_ref,
                 OUTBOX_SENT,
                 claim_token=claimed["claimToken"],
@@ -1124,7 +1130,7 @@ def process_notification_outbox(
                 lastErrorCode=None,
             )
             result["sent" if finished else "skipped"] += 1
-        except Exception as exc:
+        except Exception as exc:  # pylint: disable=broad-exception-caught
             logger.error(
                 "Notification outbox job processing failed (%s).",
                 type(exc).__name__,
@@ -1143,7 +1149,7 @@ def process_notification_outbox(
                         result["skipped"] += 1
                     else:
                         result["retried" if retried else "failed"] += 1
-                except Exception as state_error:
+                except Exception as state_error:  # pylint: disable=broad-exception-caught
                     logger.error(
                         "Notification outbox job state could not be updated (%s).",
                         type(state_error).__name__,

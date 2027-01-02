@@ -288,9 +288,12 @@ def test_suspended_users_and_revoked_sessions_are_rejected():
 
         async with factory() as db:
             service = AuthV2Service(db, settings)
-            global_settings.AUTH_V2_ACCESS_TOKEN_SECRET = "a" * 32
-            global_settings.AUTH_V2_REFRESH_TOKEN_SECRET = "b" * 32
-            global_settings.AUTH_V2_PASSWORD_RESET_SECRET = "c" * 32
+            for name, value in (
+                ("AUTH_V2_ACCESS_TOKEN_SECRET", "a" * 32),
+                ("AUTH_V2_REFRESH_TOKEN_SECRET", "b" * 32),
+                ("AUTH_V2_PASSWORD_RESET_SECRET", "c" * 32),
+            ):
+                setattr(global_settings, name, value)
 
             user, session, _, _ = await service.register(
                 "Suspended User",

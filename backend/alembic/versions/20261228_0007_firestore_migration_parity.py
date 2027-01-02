@@ -16,6 +16,8 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Preserve migration parity for source identity and image metadata."""
+
     op.alter_column(
         "firestore_migration_documents",
         "source_document_id",
@@ -89,6 +91,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Remove Firestore migration parity metadata."""
+
     op.drop_column("notification_deliveries", "sent_at")
     op.drop_column("notification_deliveries", "notification_type")
     op.drop_column("user_devices", "last_seen_at")

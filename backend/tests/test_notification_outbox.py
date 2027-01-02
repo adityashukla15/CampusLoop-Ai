@@ -214,7 +214,7 @@ def test_outbox_limits_are_validated():
 
 def make_pending_job(db, *, attempts=0, status="PENDING", claimed_at=None):
     """Perform the make pending job operation."""
-    notification_id = service._notification_document_id(
+    notification_id = service.notification_document_id(
         "student-1",
         "event-1:updated",
     )
@@ -240,7 +240,7 @@ def make_pending_job(db, *, attempts=0, status="PENDING", claimed_at=None):
 @pytest.mark.usefixtures("direct_transaction_callbacks")
 def test_notification_and_outbox_are_created_atomically_and_minimally(worker_db):
     """Verify notification and outbox are created atomically and minimally."""
-    notification_id = service._notification_document_id(
+    notification_id = service.notification_document_id(
         "student-1",
         "event-1:updated",
     )
@@ -286,7 +286,7 @@ def test_event_notification_trigger_persists_outbox_job(worker_db):
             action="EVENT_REGISTERED",
         )
 
-    notification_id = service._notification_document_id(
+    notification_id = service.notification_document_id(
         "event-owner",
         "event-registration:event-1:student-1",
     )
@@ -300,7 +300,7 @@ def test_event_notification_trigger_persists_outbox_job(worker_db):
 @pytest.mark.usefixtures("direct_transaction_callbacks")
 def test_duplicate_idempotency_key_does_not_create_another_job(worker_db):
     """Verify duplicate idempotency key does not create another job."""
-    notification_id = service._notification_document_id(
+    notification_id = service.notification_document_id(
         "student-1",
         "event-1:updated",
     )
@@ -491,12 +491,12 @@ def test_second_worker_cannot_claim_current_processing_job(worker_db):
         "app.modules.notifications.service.get_firestore_client",
         return_value=worker_db,
     ):
-        first, exhausted = service._claim_outbox_job(
+        first, exhausted = service.claim_outbox_job(
             job,
             now=NOW,
             stale_before=stale_before,
         )
-        second, second_exhausted = service._claim_outbox_job(
+        second, second_exhausted = service.claim_outbox_job(
             job,
             now=NOW,
             stale_before=stale_before,
@@ -532,7 +532,7 @@ def test_concurrent_workers_atomically_claim_job_once(worker_db):
         """Perform the claim operation."""
         start_barrier.wait()
         claims.append(
-            service._claim_outbox_job(
+            service.claim_outbox_job(
                 job,
                 now=NOW,
                 stale_before=NOW - timedelta(seconds=300),
@@ -598,12 +598,12 @@ def test_stale_worker_cannot_finish_job_after_reclaim(worker_db):
         "app.modules.notifications.service.get_firestore_client",
         return_value=worker_db,
     ):
-        first_claim, _ = service._claim_outbox_job(
+        first_claim, _ = service.claim_outbox_job(
             job,
             now=NOW,
             stale_before=NOW - timedelta(seconds=300),
         )
-        second_claim, exhausted = service._claim_outbox_job(
+        second_claim, exhausted = service.claim_outbox_job(
             job,
             now=NOW + timedelta(hours=1),
             stale_before=NOW + timedelta(minutes=55),
@@ -614,7 +614,7 @@ def test_stale_worker_cannot_finish_job_after_reclaim(worker_db):
             raise AssertionError("Second claim must be available.")
         first_claim_data = cast(dict[str, Any], first_claim)
         second_claim_data = cast(dict[str, Any], second_claim)
-        old_worker_finished = service._finish_outbox_job(
+        old_worker_finished = service.finish_outbox_job(
             job,
             service.OUTBOX_SENT,
             claim_token=first_claim_data["claimToken"],

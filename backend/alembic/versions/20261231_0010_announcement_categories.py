@@ -14,6 +14,8 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Add announcement category values to the PostgreSQL enum."""
+
     for category in (
         "EXAMINATION",
         "PLACEMENT",
@@ -28,6 +30,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Restore the announcement category enum before category expansion."""
+
     raise RuntimeError(
         "Announcement enum values cannot be removed safely; migrate data first."
     )

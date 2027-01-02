@@ -23,6 +23,8 @@ def _timestamps():
 
 
 def upgrade() -> None:
+    """Apply the main PostgreSQL application schema for CampusLoop domains."""
+
     op.create_table(
         "campuses",
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
@@ -834,6 +836,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Remove the main PostgreSQL application schema tables and enums."""
+
     for table in (
         "audit_logs",
         "notification_deliveries",

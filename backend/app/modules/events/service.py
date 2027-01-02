@@ -174,7 +174,11 @@ def _ensure_registration_open(
 def _event_registered_count(event_data: dict[str, Any]) -> int:
     """Perform the event registered count operation."""
     count = event_data.get("registeredCount", 0)
-    if type(count) is not int or count < 0:
+    if (
+        not isinstance(count, int)
+        or isinstance(count, bool)
+        or count < 0
+    ):
         raise InvalidEventStateError("Event registration count is invalid.")
     return count
 
@@ -208,7 +212,7 @@ def _send_event_notification(
                 },
             )
         )
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught
         # Notification failures must not roll back registration or cancellation.
         logger.exception(
             "Event notification delivery failed (%s).",
@@ -251,7 +255,7 @@ def _notify_event_registrants(
             if len(page) < EVENT_NOTIFICATION_PAGE_SIZE:
                 return
             cursor = page[-1]
-    except Exception as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught
         logger.exception(
             "Could not enumerate event registrants after cancellation (%s).",
             type(exc).__name__,
@@ -722,7 +726,14 @@ def register_for_event(
 
         registered_count = _event_registered_count(event_data)
         capacity = event_data.get("capacity")
-        if capacity is not None and (type(capacity) is not int or capacity < 1):
+        if (
+            capacity is not None
+            and (
+                not isinstance(capacity, int)
+                or isinstance(capacity, bool)
+                or capacity < 1
+            )
+        ):
             raise InvalidEventStateError("Event registration capacity is invalid.")
         if capacity is not None and registered_count >= capacity:
             raise EventCapacityReachedError(
@@ -909,7 +920,11 @@ def reconcile_event_registration_count(
         raw_stored_count = event_data.get("registeredCount")
         stored_count = (
             raw_stored_count
-            if type(raw_stored_count) is int and raw_stored_count >= 0
+            if (
+                isinstance(raw_stored_count, int)
+                and not isinstance(raw_stored_count, bool)
+                and raw_stored_count >= 0
+            )
             else None
         )
         changed = stored_count != actual_count

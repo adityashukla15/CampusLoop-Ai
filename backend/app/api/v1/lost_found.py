@@ -153,17 +153,17 @@ def list_lost_found_reports(
     """List lost found reports."""
     campus_id = get_campus_id(campus_user)
     try:
-        options = dict(
-            campus_id=campus_id,
-            report_type=report_type.value if report_type else None,
-            category=category.value if category else None,
-            status=report_status.value if report_status else None,
-            date_from=date_from,
-            date_to=date_to,
-            location=location,
-            search=search,
-            limit=limit,
-        )
+        options = {
+            "campus_id": campus_id,
+            "report_type": report_type.value if report_type else None,
+            "category": category.value if category else None,
+            "status": report_status.value if report_status else None,
+            "date_from": date_from,
+            "date_to": date_to,
+            "location": location,
+            "search": search,
+            "limit": limit,
+        }
         if start_after is not None:
             options["start_after"] = start_after
         return list_reports(**options)

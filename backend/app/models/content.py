@@ -18,39 +18,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
 from app.models.base import TimestampMixin, UUIDMixin
-
-
-class AnnouncementCategory(str, Enum):
-    """Represent AnnouncementCategory data and behavior."""
-
-    GENERAL = "GENERAL"
-    ACADEMIC = "ACADEMIC"
-    EXAMINATION = "EXAMINATION"
-    PLACEMENT = "PLACEMENT"
-    HOLIDAY = "HOLIDAY"
-    EMERGENCY = "EMERGENCY"
-    OTHER = "OTHER"
-    EXAM = "EXAM"
-    EVENT = "EVENT"
-    SAFETY = "SAFETY"
-    MAINTENANCE = "MAINTENANCE"
-
-
-class AnnouncementPriority(str, Enum):
-    """Represent AnnouncementPriority data and behavior."""
-
-    LOW = "LOW"
-    NORMAL = "NORMAL"
-    HIGH = "HIGH"
-    URGENT = "URGENT"
-
-
-class AnnouncementStatus(str, Enum):
-    """Represent AnnouncementStatus data and behavior."""
-
-    DRAFT = "DRAFT"
-    PUBLISHED = "PUBLISHED"
-    ARCHIVED = "ARCHIVED"
+from app.modules.announcements.enums import (
+    AnnouncementCategory,
+    AnnouncementPriority,
+    AnnouncementStatus,
+)
+from app.modules.events.enums import EventCategory, EventStatus
 
 
 class AudienceRole(str, Enum):
@@ -99,27 +72,6 @@ class Announcement(UUIDMixin, TimestampMixin, Base):
             "published_at",
         ),
     )
-
-
-class EventStatus(str, Enum):
-    """Represent EventStatus data and behavior."""
-
-    DRAFT = "DRAFT"
-    PUBLISHED = "PUBLISHED"
-    CANCELLED = "CANCELLED"
-    COMPLETED = "COMPLETED"
-
-
-class EventCategory(str, Enum):
-    """Represent EventCategory data and behavior."""
-
-    ACADEMIC = "ACADEMIC"
-    WORKSHOP = "WORKSHOP"
-    HACKATHON = "HACKATHON"
-    CULTURAL = "CULTURAL"
-    SPORTS = "SPORTS"
-    SEMINAR = "SEMINAR"
-    OTHER = "OTHER"
 
 
 class Event(UUIDMixin, TimestampMixin, Base):

@@ -127,7 +127,10 @@ class WebPushProvider:
             raise ProviderError("WEB_PUSH_PAYLOAD_TOO_LARGE", retryable=False)
 
         try:
-            from pywebpush import WebPushException, webpush
+            from pywebpush import (  # pylint: disable=import-outside-toplevel
+                WebPushException,
+                webpush,
+            )
         except ImportError as exc:
             raise ProviderError("WEB_PUSH_LIBRARY_UNAVAILABLE") from exc
 
@@ -196,7 +199,7 @@ class FCMProvider:
                 invalid_subscription=True,
             )
         try:
-            from app.modules.notifications.fcm_provider import (
+            from app.modules.notifications.fcm_provider import (  # pylint: disable=import-outside-toplevel
                 FCMProviderUnavailable,
                 create_fcm_provider,
             )

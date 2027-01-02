@@ -15,6 +15,8 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Add provider-independent push delivery identifiers and subscriptions."""
+
     op.add_column(
         "user_devices",
         sa.Column(
@@ -35,6 +37,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Remove provider-independent push delivery identifiers."""
+
     op.drop_column("notification_deliveries", "provider")
     op.drop_column("user_devices", "encrypted_subscription")
     op.drop_column("user_devices", "provider")

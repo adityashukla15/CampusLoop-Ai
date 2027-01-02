@@ -1,7 +1,6 @@
 """Provide queues application functionality."""
 
 from datetime import datetime
-from enum import Enum
 from uuid import UUID
 
 from sqlalchemy import (
@@ -18,15 +17,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
 from app.models.base import TimestampMixin, UUIDMixin
-
-
-class QueueEntryStatus(str, Enum):
-    """Represent QueueEntryStatus data and behavior."""
-
-    WAITING = "WAITING"
-    SERVING = "SERVING"
-    COMPLETED = "COMPLETED"
-    CANCELLED = "CANCELLED"
+from app.modules.queues.enums import QueueEntryStatus
 
 
 class Queue(UUIDMixin, TimestampMixin, Base):

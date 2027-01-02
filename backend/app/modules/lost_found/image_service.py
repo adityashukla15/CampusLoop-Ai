@@ -21,7 +21,9 @@ class _LazyFirestore:
     """Represent LazyFirestore data and behavior."""
 
     def __getattr__(self, name):
-        from firebase_admin import firestore as firebase_firestore
+        from firebase_admin import (  # pylint: disable=import-outside-toplevel
+            firestore as firebase_firestore,
+        )
 
         return getattr(firebase_firestore, name)
 
@@ -31,7 +33,9 @@ firestore = _LazyFirestore()
 
 def get_firestore_client():
     """Return firestore client."""
-    from app.database.firestore import get_firestore_client as get_client
+    from app.database.firestore import (  # pylint: disable=import-outside-toplevel
+        get_firestore_client as get_client,
+    )
 
     return get_client()
 
@@ -71,8 +75,8 @@ class ImageKitDeleteError(RuntimeError):
 
 
 
-def _detect_image(content: bytes) -> tuple[str, str] | None:
-    """Perform the detect image operation."""
+def detect_image_format(content: bytes) -> tuple[str, str] | None:
+    """Return a supported image MIME type and extension from its file signature."""
     if content.startswith(b"\xff\xd8\xff"):
         return "image/jpeg", "jpg"
     if content.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -176,7 +180,7 @@ def _safe_delete(
     try:
         get_imagekit_client().files.delete(file_id)
         return True
-    except Exception:
+    except Exception:  # pylint: disable=broad-exception-caught
         logger.error(
             "ImageKit cleanup failed after an upload error "
             "(report_id=%s, image_id=%s); manual provider cleanup may be required.",
@@ -198,7 +202,7 @@ def _safe_delete(
                     "createdAt": firestore.SERVER_TIMESTAMP,
                 }
             )
-        except Exception:
+        except Exception:  # pylint: disable=broad-exception-caught
             logger.error(
                 "ImageKit upload cleanup recovery record could not be saved "
                 "(report_id=%s, image_id=%s).",
@@ -217,7 +221,7 @@ def upload_report_image(
     """Perform the upload report image operation."""
     if len(content) > MAX_IMAGE_SIZE:
         raise InvalidImageError("Image exceeds the 5 MB size limit.")
-    detected = _detect_image(content)
+    detected = detect_image_format(content)
     if detected is None:
         raise InvalidImageError("Unsupported or invalid image content.")
     mime_type, extension = detected
@@ -235,13 +239,13 @@ def upload_report_image(
     file_name = f"{uuid4().hex}.{extension}"
     client = get_imagekit_client()
     try:
-        upload_args = dict(
-            file=content,
-            file_name=file_name,
-            folder=IMAGE_FOLDER,
-            use_unique_file_name=True,
-            is_private_file=True,
-        )
+        upload_args = {
+            "file": content,
+            "file_name": file_name,
+            "folder": IMAGE_FOLDER,
+            "use_unique_file_name": True,
+            "is_private_file": True,
+        }
         if settings.IMAGEKIT_PUBLIC_KEY:
             upload_args["public_key"] = settings.IMAGEKIT_PUBLIC_KEY
         response = client.files.upload(**upload_args)
@@ -339,24 +343,9 @@ def list_report_images(report_id: str, campus_id: str) -> list[dict[str, Any]]:
         raise PermissionError("Report belongs to another campus.")
     public_images = []
     for image in data.get("images", []):
-        image_id = image.get("image_id")
-        file_id = image.get("file_id")
-        file_size = image.get("file_size", 0)
-        mime_type = image.get("mime_type")
-        uploaded_at = image.get("uploaded_at")
-        if (
-            not isinstance(image_id, str)
-            or not image_id
-            or not isinstance(file_id, str)
-            or not file_id
-            or isinstance(file_size, bool)
-            or not isinstance(file_size, int)
-            or file_size < 0
-            or not isinstance(mime_type, str)
-            or not mime_type
-            or uploaded_at is None
-        ):
-            raise ImageKitSigningError("Stored image metadata is invalid.")
+        image_id, file_id, file_size, mime_type, uploaded_at = (
+            _validated_image_metadata(image)
+        )
         public_images.append(
             {
                 "image_id": image_id,
@@ -367,6 +356,30 @@ def list_report_images(report_id: str, campus_id: str) -> list[dict[str, Any]]:
             }
         )
     return public_images
+
+
+def _validated_image_metadata(
+    image: dict[str, Any],
+) -> tuple[str, str, int, str, Any]:
+    """Validate persisted image fields and return their normalized values."""
+    image_id = image.get("image_id")
+    file_id = image.get("file_id")
+    file_size = image.get("file_size", 0)
+    mime_type = image.get("mime_type")
+    uploaded_at = image.get("uploaded_at")
+    if not all(
+        (
+            isinstance(image_id, str) and bool(image_id),
+            isinstance(file_id, str) and bool(file_id),
+            not isinstance(file_size, bool)
+            and isinstance(file_size, int)
+            and file_size >= 0,
+            isinstance(mime_type, str) and bool(mime_type),
+            uploaded_at is not None,
+        )
+    ):
+        raise ImageKitSigningError("Stored image metadata is invalid.")
+    return image_id, file_id, file_size, mime_type, uploaded_at
 
 
 def delete_report_image(
@@ -484,7 +497,7 @@ def delete_report_image(
                 )
 
             restore_metadata(restore_transaction)
-        except Exception:
+        except Exception:  # pylint: disable=broad-exception-caught
             restoration_failed = True
             logger.error(
                 "Image metadata restoration failed after provider deletion failure "
@@ -503,7 +516,7 @@ def delete_report_image(
                         },
                     }
                 )
-            except Exception:
+            except Exception:  # pylint: disable=broad-exception-caught
                 logger.error(
                     "Could not update the image deletion audit record "
                     "(report_id=%s, image_id=%s).",
@@ -524,7 +537,7 @@ def delete_report_image(
                 "details": {"imageId": image_id},
             }
         )
-    except Exception:
+    except Exception:  # pylint: disable=broad-exception-caught
         logger.error(
             "Image deletion succeeded but its audit record could not be finalized "
             "(report_id=%s, image_id=%s).",
